@@ -364,6 +364,11 @@ background_candidate(const Segmentation& seg, const BackgroundCandidateOptions& 
 [[nodiscard]] Result<std::array<std::uint8_t, 3>>
 region_mean_color(const Segmentation& seg, const image::Image& original, RegionId id);
 
+// Donne à chaque région vivante sa couleur moyenne dans `original`, en UNE passe sur l'image
+// (même valeur que `region_mean_color` région par région, qui relit toute l'image à chaque appel :
+// O(régions x pixels)). Sans effet si `original` n'a pas la taille de la segmentation.
+void assign_region_mean_colors(Segmentation& seg, const image::Image& original);
+
 // Comme `render_map`, avec plusieurs régions éclaircies (sélection multiple).
 [[nodiscard]] image::Image render_map_multi(const Segmentation& seg,
                                             const std::vector<RegionId>& highlights);

@@ -35,14 +35,8 @@ segmentImageSource(const document::ImageSource& source,
     if (task.cancelled()) {
         return cancelled_error();
     }
-    // Même couleur moyenne que l'opération `segment_image`.
-    for (auto& slot : segmented->region_slots) {
-        if (slot) {
-            if (const auto mean = segmentation::region_mean_color(*segmented, *working, slot->id)) {
-                slot->rgb = *mean;
-            }
-        }
-    }
+    // Même couleur moyenne que l'opération `segment_image` (une seule passe sur l'image).
+    segmentation::assign_region_mean_colors(*segmented, *working);
     // La couleur moyenne par région (bruit, anti-aliasing) peut faire exploser le nombre de
     // teintes EXACTES bien au-delà de `max_colors`, même si l'aperçu — qui garde les centres de
     // cluster, pas la moyenne — en montre correctement `max_colors`. On recolore donc

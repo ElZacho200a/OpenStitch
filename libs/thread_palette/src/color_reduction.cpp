@@ -5,6 +5,7 @@
 #include <limits>
 #include <map>
 
+#include "openstitch/core/parallel.hpp"
 #include "openstitch/thread_palette/color_distance.hpp"
 
 namespace openstitch::thread_palette {
@@ -94,12 +95,15 @@ ColorReduction reduce_colors(std::span<const WeightedColor> colors, std::size_t 
             }
         }
     };
+    // Chaque ligne ne lit que les grappes (constantes ici) et n'écrit que sa case : lignes
+    // calculées en parallèle, même résultat quel que soit le nombre de fils. O(n²) appels à
+    // `ciede2000` (9 millions pour une photo à 4 300 teintes, docs/performance-audit.md §22).
     if (aliveCount > 1 && (max_colors > 0 || max_distance > 0.0)) {
-        for (std::size_t i = 0; i < n; ++i) {
+        parallel_for(n, [&](std::size_t i) {
             if (alive[i] != 0) {
                 recomputeRow(i);
             }
-        }
+        });
     }
 
     while (aliveCount > 1) {

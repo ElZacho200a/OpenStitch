@@ -64,4 +64,14 @@ struct FineStructureMap {
 [[nodiscard]] Result<FineStructureMap> detect_fine_structures(const image::Image& img,
                                                               const FineStructureOptions& options);
 
+namespace detail {
+// Exposé pour les tests seulement : max(chapeau noir, chapeau blanc) d'un plan 8 bits (`width` x
+// `height`, ligne par ligne) par l'élément elliptique de diamètre `diameter`, calculé par la
+// décomposition en lignes de `detect_fine_structures` ou, si `opencv_reference`, par
+// `cv::morphologyEx`. Vide si l'élément n'est pas décomposable.
+[[nodiscard]] std::vector<std::uint8_t> ellipse_hat_for_test(const std::vector<std::uint8_t>& plane,
+                                                             int width, int height, int diameter,
+                                                             bool opencv_reference);
+} // namespace detail
+
 } // namespace openstitch::segmentation

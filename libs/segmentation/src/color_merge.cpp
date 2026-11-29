@@ -180,11 +180,54 @@ Result<void> apply_color_merge(Segmentation& seg, const ColorMergePlan& plan) {
             return std::unexpected(r.error());
         }
     }
-    for (const auto& [keep, absorb] : plan.merges) {
-        if (auto r = merge_regions(seg, keep, absorb); !r) {
-            return std::unexpected(r.error());
+    if (plan.merges.empty()) {
+        return {};
+    }
+    // Même effet que `merge_regions` appelé fusion après fusion, qui réétiquetait toute l'image à
+    // chaque fois (O(fusions x pixels), plusieurs secondes sur une photo à milliers de régions) :
+    // les fusions sont rejouées sur une table « étiquette d'origine -> étiquette courante », dans
+    // le même ordre et avec les mêmes comptes de pixels, puis appliquées en UNE passe.
+    const std::size_t slots = seg.region_slots.size();
+    std::vector<std::uint32_t> owner(slots + 1);
+    std::iota(owner.begin(), owner.end(), std::uint32_t{0});
+    std::vector<std::vector<std::uint32_t>> members(slots + 1);
+    for (std::uint32_t l = 1; l <= slots; ++l) {
+        members[l] = {l};
+    }
+    std::vector<std::size_t> pixels(slots + 1, 0); // pixels portant chaque étiquette courante
+    for (const std::uint32_t label : seg.labels) {
+        if (label != 0 && label <= slots) {
+            ++pixels[label];
         }
     }
+    const auto flush = [&] {
+        for (std::uint32_t& label : seg.labels) {
+            if (label != 0 && label <= slots) {
+                label = owner[label];
+            }
+        }
+    };
+    for (const auto& [keep, absorb] : plan.merges) {
+        if (keep == absorb || seg.find(keep) == nullptr || seg.find(absorb) == nullptr) {
+            flush(); // état identique à l'ancien arrêt en cours de plan
+            if (auto r = merge_regions(seg, keep, absorb); !r) {
+                return std::unexpected(r.error());
+            }
+            return {}; // inatteignable : la fusion invalide renvoie toujours une erreur
+        }
+        const auto k = static_cast<std::uint32_t>(keep.value);
+        const auto a = static_cast<std::uint32_t>(absorb.value);
+        for (const std::uint32_t original : members[a]) {
+            owner[original] = k;
+        }
+        members[k].insert(members[k].end(), members[a].begin(), members[a].end());
+        members[a].clear();
+        seg.find(keep)->pixel_count += pixels[a];
+        pixels[k] += pixels[a];
+        pixels[a] = 0;
+        seg.region_slots[static_cast<std::size_t>(absorb.value - 1)].reset();
+    }
+    flush();
     return {};
 }
 

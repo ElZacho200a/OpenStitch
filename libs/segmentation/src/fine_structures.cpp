@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace openstitch::segmentation {
@@ -28,6 +29,192 @@ float delta_e(const cv::Mat& lab, int x1, int y1, int x2, int y2) {
     const float da = static_cast<float>(p[1]) - static_cast<float>(q[1]);
     const float db = static_cast<float>(p[2]) - static_cast<float>(q[2]);
     return std::sqrt(dl * dl + da * da + db * db);
+}
+
+// --- Chapeaux haut-de-forme par l'élément elliptique, décomposé en lignes ---------------------
+//
+// `cv::morphologyEx` avec un élément non rectangulaire visite chaque case de l'élément pour
+// chaque pixel (225 cases pour un diamètre de 17) : 1,1 s sur 1,6 Mpx pour les quatre diamètres
+// (docs/performance-audit.md §22). L'élément elliptique d'OpenCV est une suite de rangées
+// CONTIGUËS et centrées : l'érosion est le minimum, sur les rangées dy, du minimum horizontal de
+// demi-largeur a(dy) ; ces minimums horizontaux se calculent pour toutes les demi-largeurs en
+// a_max passes (H_a(x) = min(H_{a-1}(x), s(x-a), s(x+a))). Min et max sont exacts : même résultat
+// octet pour octet que `cv::morphologyEx`, bords compris (pixels hors image ignorés, valeur de bord
+// par défaut d'OpenCV), vérifié par le test « ellipse hats match OpenCV ».
+
+// Demi-largeur de chaque rangée de l'élément (-1 = rangée vide), ou nullopt si l'élément n'a pas
+// la forme attendue (carré impair, rangées contiguës et centrées, symétrie haut/bas) : repli sur
+// OpenCV.
+std::optional<std::vector<int>> ellipse_half_widths(const cv::Mat& kernel) {
+    const int d = kernel.rows;
+    if (kernel.cols != d || d % 2 == 0 || kernel.type() != CV_8U) {
+        return std::nullopt;
+    }
+    const int r = d / 2;
+    std::vector<int> half(static_cast<std::size_t>(d), -1);
+    for (int i = 0; i < d; ++i) {
+        const auto* row = kernel.ptr<std::uint8_t>(i);
+        int first = -1;
+        int last = -1;
+        for (int j = 0; j < d; ++j) {
+            if (row[j] != 0) {
+                first = first < 0 ? j : first;
+                last = j;
+            }
+        }
+        if (first < 0) {
+            continue;
+        }
+        for (int j = first; j <= last; ++j) {
+            if (row[j] == 0) {
+                return std::nullopt;
+            }
+        }
+        if (first + last != 2 * r) {
+            return std::nullopt;
+        }
+        half[static_cast<std::size_t>(i)] = r - first;
+    }
+    for (int i = 0; i < d; ++i) {
+        if (half[static_cast<std::size_t>(i)] != half[static_cast<std::size_t>(d - 1 - i)]) {
+            return std::nullopt;
+        }
+    }
+    return half;
+}
+
+// Lignes [top, top + n) d'un plan 8 bits de largeur `w`.
+struct RowSpan {
+    const std::uint8_t* data;
+    int top;
+    int w;
+    [[nodiscard]] const std::uint8_t* row(int y) const {
+        return data + static_cast<std::size_t>(y - top) * static_cast<std::size_t>(w);
+    }
+};
+
+// Érosion (kMin) ou dilatation des lignes [o0, o1) d'une image de `h` lignes, écrites dans `out`.
+// `in` doit fournir les lignes [o0 - r, o1 + r] qui sont dans l'image ; les lignes et colonnes hors
+// image sont ignorées.
+template <bool kMin>
+void ellipse_morph_rows(const RowSpan& in, int h, const std::vector<int>& half, int o0, int o1,
+                        std::uint8_t* out, std::vector<std::uint8_t>& scratch) {
+    const int w = in.w;
+    const int d = static_cast<int>(half.size());
+    const int r = d / 2;
+    const int maxHalf = std::max(0, *std::max_element(half.begin(), half.end()));
+    const int s0 = std::max(0, o0 - r);
+    const int s1 = std::min(h, o1 + r);
+    const int rows = s1 - s0;
+    const auto uw = static_cast<std::size_t>(w);
+    scratch.resize(static_cast<std::size_t>(maxHalf + 1) * static_cast<std::size_t>(rows) * uw);
+    const auto plane = [&](int a, int y) {
+        return scratch.data() + (static_cast<std::size_t>(a) * static_cast<std::size_t>(rows) +
+                                 static_cast<std::size_t>(y - s0)) *
+                                    uw;
+    };
+    const auto op = [](std::uint8_t a, std::uint8_t b) {
+        return kMin ? std::min(a, b) : std::max(a, b);
+    };
+    for (int y = s0; y < s1; ++y) {
+        const std::uint8_t* src = in.row(y);
+        std::copy(src, src + w, plane(0, y));
+        for (int a = 1; a <= maxHalf; ++a) {
+            const std::uint8_t* prev = plane(a - 1, y);
+            std::uint8_t* cur = plane(a, y);
+            const int lo = std::min(a, w);      // [0, lo) : pas de voisin gauche
+            const int hi = std::max(lo, w - a); // [hi, w) : pas de voisin droit
+            for (int x = 0; x < lo; ++x) {
+                cur[x] = x + a < w ? op(prev[x], src[x + a]) : prev[x];
+            }
+            for (int x = lo; x < hi; ++x) {
+                cur[x] = op(op(prev[x], src[x - a]), src[x + a]);
+            }
+            for (int x = hi; x < w; ++x) {
+                cur[x] = op(prev[x], src[x - a]);
+            }
+        }
+    }
+    const std::uint8_t neutral = kMin ? 255 : 0;
+    for (int y = o0; y < o1; ++y) {
+        std::uint8_t* dst = out + static_cast<std::size_t>(y - o0) * uw;
+        std::fill(dst, dst + w, neutral);
+        for (int i = 0; i < d; ++i) {
+            const int a = half[static_cast<std::size_t>(i)];
+            const int yy = y + i - r;
+            if (a < 0 || yy < 0 || yy >= h) {
+                continue;
+            }
+            const std::uint8_t* hr = plane(a, yy);
+            for (int x = 0; x < w; ++x) {
+                dst[x] = op(dst[x], hr[x]);
+            }
+        }
+    }
+}
+
+// max(chapeau noir, chapeau blanc) des lignes [y0, y1) de `src` (h x w), écrit dans `hat`.
+// Ouverture = dilatation de l'érosion, fermeture = érosion de la dilatation : l'opération
+// intérieure est calculée sur [y0 - r, y1 + r], tout ce dont l'extérieure a besoin.
+void ellipse_hat_rows(const cv::Mat& src, const std::vector<int>& half, int y0, int y1,
+                      cv::Mat& hat) {
+    const int h = src.rows;
+    const int w = src.cols;
+    const int r = static_cast<int>(half.size()) / 2;
+    const int e0 = std::max(0, y0 - r);
+    const int e1 = std::min(h, y1 + r);
+    const auto uw = static_cast<std::size_t>(w);
+    const RowSpan whole{src.ptr<std::uint8_t>(0), 0, w};
+    std::vector<std::uint8_t> scratch;
+    std::vector<std::uint8_t> inner(static_cast<std::size_t>(e1 - e0) * uw);
+    std::vector<std::uint8_t> opened(static_cast<std::size_t>(y1 - y0) * uw);
+    std::vector<std::uint8_t> closed(static_cast<std::size_t>(y1 - y0) * uw);
+    ellipse_morph_rows<true>(whole, h, half, e0, e1, inner.data(), scratch);
+    ellipse_morph_rows<false>(RowSpan{inner.data(), e0, w}, h, half, y0, y1, opened.data(),
+                              scratch);
+    ellipse_morph_rows<false>(whole, h, half, e0, e1, inner.data(), scratch);
+    ellipse_morph_rows<true>(RowSpan{inner.data(), e0, w}, h, half, y0, y1, closed.data(), scratch);
+    for (int y = y0; y < y1; ++y) {
+        const std::uint8_t* s = src.ptr<std::uint8_t>(y);
+        const std::uint8_t* o = opened.data() + static_cast<std::size_t>(y - y0) * uw;
+        const std::uint8_t* c = closed.data() + static_cast<std::size_t>(y - y0) * uw;
+        std::uint8_t* out = hat.ptr<std::uint8_t>(y);
+        for (int x = 0; x < w; ++x) {
+            // Soustractions saturées, comme MORPH_TOPHAT / MORPH_BLACKHAT.
+            const std::uint8_t white = s[x] > o[x] ? static_cast<std::uint8_t>(s[x] - o[x]) : 0;
+            const std::uint8_t black = c[x] > s[x] ? static_cast<std::uint8_t>(c[x] - s[x]) : 0;
+            out[x] = std::max(white, black);
+        }
+    }
+}
+
+// Chapeaux des trois plans Lab pour un élément : par bandes de lignes et par plan en parallèle
+// (chaque tâche écrit ses lignes de son plan), repli sur OpenCV si l'élément n'est pas
+// décomposable.
+void lab_hats(const std::vector<cv::Mat>& planes, const cv::Mat& kernel,
+              std::array<cv::Mat, 3>& hat) {
+    const auto half = ellipse_half_widths(kernel);
+    if (!half) {
+        parallel_for(hat.size(), [&](std::size_t c) {
+            cv::Mat black;
+            cv::Mat white;
+            cv::morphologyEx(planes[c], black, cv::MORPH_BLACKHAT, kernel);
+            cv::morphologyEx(planes[c], white, cv::MORPH_TOPHAT, kernel);
+            hat[c] = cv::max(black, white);
+        });
+        return;
+    }
+    const int h = planes.front().rows;
+    for (auto& m : hat) {
+        m.create(h, planes.front().cols, CV_8U);
+    }
+    constexpr int kBandRows = 64;
+    const int bands = (h + kBandRows - 1) / kBandRows;
+    parallel_for(static_cast<std::size_t>(bands) * hat.size(), [&](std::size_t task) {
+        const auto c = task % hat.size();
+        const int y0 = static_cast<int>(task / hat.size()) * kBandRows;
+        ellipse_hat_rows(planes[c], *half, y0, std::min(h, y0 + kBandRows), hat[c]);
+    });
 }
 
 std::vector<int> kernel_diameters(int max_width_px) {
@@ -106,14 +293,7 @@ Result<FineStructureMap> detect_fine_structures(const image::Image& img,
             const auto bytes = planes.front().total() * hat.size();
             const pipeline_profile::Scope profile(pipeline_profile::Stage::Morphology,
                                                   bytes + kernel.total(), bytes, 2 * hat.size());
-            // Les canaux sont indépendants. Chaque tâche écrit uniquement dans son propre plan.
-            parallel_for(hat.size(), [&](std::size_t c) {
-                cv::Mat black;
-                cv::Mat white;
-                cv::morphologyEx(planes[c], black, cv::MORPH_BLACKHAT, kernel);
-                cv::morphologyEx(planes[c], white, cv::MORPH_TOPHAT, kernel);
-                hat[c] = cv::max(black, white);
-            });
+            lab_hats(planes, kernel, hat);
         }
         const int reachFar = d - 1;
         const int reachNear = std::max(2, reachFar / 2 + 1);
@@ -261,5 +441,33 @@ Result<FineStructureMap> detect_fine_structures(const image::Image& img,
     }
     return map;
 }
+
+namespace detail {
+
+std::vector<std::uint8_t> ellipse_hat_for_test(const std::vector<std::uint8_t>& plane, int width,
+                                               int height, int diameter, bool opencv_reference) {
+    cv::Mat src(height, width, CV_8U);
+    std::copy(plane.begin(), plane.end(), src.ptr<std::uint8_t>(0));
+    const cv::Mat kernel =
+        cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(diameter, diameter));
+    cv::Mat hat;
+    if (opencv_reference) {
+        cv::Mat black;
+        cv::Mat white;
+        cv::morphologyEx(src, black, cv::MORPH_BLACKHAT, kernel);
+        cv::morphologyEx(src, white, cv::MORPH_TOPHAT, kernel);
+        hat = cv::max(black, white);
+    } else {
+        const auto half = ellipse_half_widths(kernel);
+        if (!half) {
+            return {}; // élément non décomposable : le test le signale
+        }
+        hat.create(height, width, CV_8U);
+        ellipse_hat_rows(src, *half, 0, height, hat);
+    }
+    return {hat.ptr<std::uint8_t>(0), hat.ptr<std::uint8_t>(0) + plane.size()};
+}
+
+} // namespace detail
 
 } // namespace openstitch::segmentation

@@ -435,3 +435,42 @@ TEST_CASE("fine structures: couleur rare absente de la palette", "[segmentation]
     CHECK_FALSE(hasRedRegion(*base));
     CHECK(hasRedRegion(*prot));
 }
+
+// Performance (docs/performance-audit.md §22) : les chapeaux haut-de-forme sont calculés par une
+// décomposition de l'élément elliptique en rangées. Min et max sont exacts : le résultat doit être
+// celui de cv::morphologyEx octet pour octet, bords et images plus petites que l'élément compris.
+TEST_CASE("ellipse hats match OpenCV bit for bit") {
+    std::uint32_t state = 12345u;
+    const auto next = [&state] {
+        state = state * 1664525u + 1013904223u;
+        return state >> 8;
+    };
+    const std::array<std::array<int, 2>, 8> sizes{
+        {{1, 1}, {2, 3}, {7, 5}, {16, 16}, {40, 17}, {97, 63}, {5, 130}, {130, 261}}};
+    for (const auto& [w, h] : sizes) {
+        const auto n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+        std::vector<std::vector<std::uint8_t>> planes;
+        std::vector<std::uint8_t> noise(n);
+        std::vector<std::uint8_t> strokes(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            noise[i] = static_cast<std::uint8_t>(next() % 256);
+            const int x = static_cast<int>(i % static_cast<std::size_t>(w));
+            const int y = static_cast<int>(i / static_cast<std::size_t>(w));
+            // Traits fins et aplats : la vraie entrée des chapeaux.
+            strokes[i] = (x % 11 < 2 || (x + y) % 23 == 0) ? 20 : (y < h / 2 ? 200 : 120);
+        }
+        planes.push_back(noise);
+        planes.push_back(strokes);
+        planes.emplace_back(n, std::uint8_t{0});
+        planes.emplace_back(n, std::uint8_t{255});
+        for (const int d : {3, 5, 9, 17, 33}) {
+            for (const auto& plane : planes) {
+                const auto fast = detail::ellipse_hat_for_test(plane, w, h, d, false);
+                const auto ref = detail::ellipse_hat_for_test(plane, w, h, d, true);
+                INFO("w=" << w << " h=" << h << " d=" << d);
+                REQUIRE(fast.size() == n);
+                CHECK(fast == ref);
+            }
+        }
+    }
+}

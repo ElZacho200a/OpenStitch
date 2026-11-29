@@ -195,6 +195,8 @@ private:
     void noteRecentFromStudio();
     void persistRecent();
     void clearAutosaveFile();
+    // Minuteur : écrit la sauvegarde hors du fil d'interface, depuis une copie de la révision.
+    void autosaveInBackground();
     bool ensureCanStartTask();
     template <typename T>
     void runJob(const QString& label, std::function<Result<T>(const TaskContext&)> work,
@@ -230,6 +232,9 @@ private:
     TaskId currentTask_{0};
     // Détruit avant les membres ci-dessus : ses rappels les utilisent.
     TaskManager tasks_;
+    // Sauvegarde automatique en arrière-plan : file à part, elle ne bloque ni n'annule les tâches
+    // de l'utilisateur (`tasks_`). Détruite en premier : son travail lit `autosave_`.
+    TaskManager autosaveTasks_;
 };
 
 } // namespace openstitch::desktop_v2::studio

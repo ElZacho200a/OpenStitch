@@ -292,8 +292,9 @@ FileController::FileController(StudioController& studio, ActionController* actio
         }
     });
     attachTaskPump(tasks_, this);
+    attachTaskPump(autosaveTasks_, this);
     autosaveTimer_.setInterval(60'000);
-    connect(&autosaveTimer_, &QTimer::timeout, this, [this] { (void)autosaveNow(); });
+    connect(&autosaveTimer_, &QTimer::timeout, this, [this] { autosaveInBackground(); });
     if (autosave_) {
         autosaveTimer_.start();
     }
@@ -302,6 +303,7 @@ FileController::FileController(StudioController& studio, ActionController* actio
 FileController::~FileController() {
     autosaveTimer_.stop();
     tasks_.cancelAll();
+    autosaveTasks_.waitIdle(); // sauvegarde en cours : la laisser finir (fichier cohérent)
 }
 
 void FileController::setAutosaveIntervalMs(int ms) {
@@ -1829,11 +1831,36 @@ bool FileController::autosaveNow() {
     if (recoveryPending_) {
         return false; // ne jamais écraser une sauvegarde que l'utilisateur n'a pas tranchée
     }
+    autosaveTasks_.waitIdle(); // un seul écrivain du fichier temporaire à la fois
     return autosave_->write(studio_.session().project()).has_value();
+}
+
+void FileController::autosaveInBackground() {
+    if (!autosave_ || !studio_.dirty() || recoveryPending_ || !autosaveTasks_.idle()) {
+        return;
+    }
+    // `save_project` coûte ~130 ms sur un projet de 1 500 objets (docs/performance-audit.md §22) :
+    // il gelait l'interface à chaque minute. La copie immuable de la révision (quelques ms,
+    // partagée avec les autres tâches) part sur un fil de travail ; le document vivant n'est
+    // jamais lu hors du fil d'interface.
+    const auto snapshot = studio_.session().snapshot();
+    const AutosaveStore* store = autosave_.get();
+    autosaveTasks_.submit<bool>(
+        "Sauvegarde automatique",
+        [snapshot, store](const TaskContext&) -> Result<bool> {
+            if (auto written = store->write(*snapshot); !written) {
+                return std::unexpected(written.error());
+            }
+            return true;
+        },
+        {}); // échec silencieux, comme l'écriture synchrone appelée par le minuteur
 }
 
 void FileController::clearAutosaveFile() {
     if (autosave_ && !recoveryPending_) {
+        // Une écriture encore en cours recréerait le fichier après coup (document enregistré
+        // ou abandonné proposé à la récupération au lancement suivant) : l'attendre d'abord.
+        autosaveTasks_.waitIdle();
         autosave_->clear();
     }
 }

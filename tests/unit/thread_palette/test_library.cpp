@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -305,4 +306,51 @@ TEST_CASE("reduce_colors 2000 colors to 16 (HP-PERF-028 : mesure)") {
     const auto r = reduce_colors(in, 16);
     CHECK(r.palette.size() == 16);
     CHECK(r.mapping.size() == 2000);
+}
+
+namespace {
+// Force le nombre de fils de `parallel_for` le temps d'un bloc (OPENSTITCH_THREADS).
+struct ThreadCountOverride {
+    explicit ThreadCountOverride(const char* value) {
+#ifdef _WIN32
+        _putenv_s("OPENSTITCH_THREADS", value);
+#else
+        setenv("OPENSTITCH_THREADS", value, 1);
+#endif
+    }
+    ~ThreadCountOverride() {
+#ifdef _WIN32
+        _putenv_s("OPENSTITCH_THREADS", "");
+#else
+        unsetenv("OPENSTITCH_THREADS");
+#endif
+    }
+};
+} // namespace
+
+// Lignes des plus proches voisins calculées en parallèle (docs/performance-audit.md §22).
+TEST_CASE("reduce_colors : meme resultat avec un seul fil et avec plusieurs") {
+    std::uint32_t s = 4242U;
+    std::vector<WeightedColor> in;
+    for (int i = 0; i < 1500; ++i) {
+        WeightedColor w;
+        for (auto& c : w.rgb) {
+            s = s * 1664525U + 1013904223U;
+            c = static_cast<std::uint8_t>((s >> 24) & 0xF8U); // doublons et égalités fréquents
+        }
+        w.weight = 1.0 + static_cast<double>(i % 5);
+        in.push_back(w);
+    }
+    ColorReduction one;
+    ColorReduction many;
+    {
+        const ThreadCountOverride threads("1");
+        one = reduce_colors(in, 12);
+    }
+    {
+        const ThreadCountOverride threads("8");
+        many = reduce_colors(in, 12);
+    }
+    CHECK(one.palette == many.palette);
+    CHECK(one.mapping == many.mapping);
 }

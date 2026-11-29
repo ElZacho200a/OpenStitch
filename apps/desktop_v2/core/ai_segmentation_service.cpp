@@ -236,14 +236,7 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     if (!refinedOk) {
         result.segmentation = std::move(*labelMap);
         // Les formes IA portent des teintes de repère : on les remplace par la couleur moyenne.
-        for (auto& slot : result.segmentation.region_slots) {
-            if (slot) {
-                if (const auto mean =
-                        segmentation::region_mean_color(result.segmentation, *working, slot->id)) {
-                    slot->rgb = *mean;
-                }
-            }
-        }
+        segmentation::assign_region_mean_colors(result.segmentation, *working);
     }
     return result;
 }
