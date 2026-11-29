@@ -471,6 +471,12 @@ void StudioDigitize2Test::fillGuideEditingByMouse() {
         const auto mid = pts[pts.size() / 2].toMap();
         QTest::mouseMove(rig.window, at(rig, mid.value("x").toDouble(), mid.value("y").toDouble()));
         QTRY_COMPARE(handlePoints(), static_cast<int>(last.value("nodes").toList().size()));
+        // Le guide survolé est dessiné en trait épais, les autres en trait fin.
+        int hoverLines = 0;
+        for (const auto& item : rig.digitizer.staticItems()) {
+            hoverLines += item.kind == HandleItem::Kind::GuideHover ? 1 : 0;
+        }
+        QCOMPARE(hoverLines, 1);
     }
 
     // Glisser le premier nœud du dernier guide : une étape, la courbe suit le pointeur.

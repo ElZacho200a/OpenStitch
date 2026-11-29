@@ -91,9 +91,10 @@ public:
     [[nodiscard]] bool canGuideFill() const { return canGuideFill_; }
     // [{nodes: [{x,y}], curve: [{x,y}]}] en mm modèle (guides ou lignes de rupture).
     Q_INVOKABLE [[nodiscard]] QVariantList fillGuideCurves(bool breakLines) const;
-    // Indice du guide sous (x, y) à `toleranceMm` près, -1 si aucun.
+    // Indice du guide sous (x, y) à `toleranceMm` près, -1 si aucun ; `preferred` (le guide
+    // survolé) l'emporte s'il est lui-même à portée.
     Q_INVOKABLE [[nodiscard]] int fillGuideAt(bool breakLines, double xMm, double yMm,
-                                              double toleranceMm) const;
+                                              double toleranceMm, int preferred = -1) const;
     Q_INVOKABLE bool moveFillGuidePoint(bool breakLines, int guide, int node, double xMm,
                                         double yMm);
     Q_INVOKABLE bool removeFillGuide(bool breakLines, int guide);

@@ -419,7 +419,10 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
             const bool isBreak = mode_ == QLatin1String("break");
             if (mods.testFlag(Qt::ShiftModifier)) {
                 // Maj+clic : retire le guide (ou la rupture) désigné, sans tracer.
-                const int hit = satin_.fillGuideAt(isBreak, anchor_.x, anchor_.y, kGripPx / scale_);
+                // Le guide survolé (trait épais) l'emporte s'il est sous le pointeur : ce qu'on
+                // voit désigné est ce qu'on retire.
+                const int hit = satin_.fillGuideAt(isBreak, anchor_.x, anchor_.y, kGripPx / scale_,
+                                                   hoverGuide_);
                 if (hit < 0) {
                     note(isBreak ? tr("Aucune ligne de rupture sous le pointeur.")
                                  : tr("Aucun guide sous le pointeur."),
@@ -430,7 +433,8 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
                 note(satin_.message(), ok);
                 return false;
             }
-            hoverGuide_ = satin_.fillGuideAt(isBreak, anchor_.x, anchor_.y, kGripPx / scale_);
+            hoverGuide_ =
+                satin_.fillGuideAt(isBreak, anchor_.x, anchor_.y, kGripPx / scale_, hoverGuide_);
             grip_ = gripAt(anchor_);
             if (grip_ && grip_->type == Grip::Type::FillGuideNode) {
                 drag_ = Drag::GuideNode;
@@ -689,7 +693,8 @@ void DigitizeGestures::rebuildStatic() {
         }
         for (int guide = 0; guide < curves.size(); ++guide) {
             const auto map = curves[guide].toMap();
-            HandleItem line{HandleItem::Kind::Line, {}};
+            HandleItem line{
+                guide == hoverGuide_ ? HandleItem::Kind::GuideHover : HandleItem::Kind::Guide, {}};
             for (const auto& rawPoint : map.value(QStringLiteral("curve")).toList()) {
                 line.points.push_back(toScene(mapPoint(rawPoint.toMap())));
             }

@@ -29,7 +29,20 @@ namespace openstitch::desktop_v2::studio {
 struct HandleItem {
     // Stop : poignées numérotées des fils d'un fondu, une couleur par point (`colors`), le fil
     // désigné dans `selected`.
-    enum class Kind { Line, Closed, Dots, Selected, Handle, Active, Ghost, Stop };
+    // Guide / GuideHover : guide d'un remplissage (trait fin sur liseré sombre, lisible sur
+    // les fils clairs) et guide survolé (trait épais : celui que visent glisser et Maj+clic).
+    enum class Kind {
+        Line,
+        Closed,
+        Dots,
+        Selected,
+        Handle,
+        Active,
+        Ghost,
+        Stop,
+        Guide,
+        GuideHover
+    };
     Kind kind{Kind::Line};
     std::vector<ScenePoint> points;
     std::vector<QString> colors{};

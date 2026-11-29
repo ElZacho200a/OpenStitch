@@ -103,6 +103,13 @@ TEST_CASE("fill guides are listed, reshaped and removed one by one", "[desktop_v
     CHECK(fillGuideAt(f.session.project(), f.tatami, false, mid, 0.5) >= 0);
     CHECK(fillGuideAt(f.session.project(), f.tatami, false, {900, 900}, 0.5) == -1);
     CHECK(fillGuideAt(f.session.project(), f.tatami, true, mid, 0.5) == -1); // aucune rupture
+    // Guide préféré (survolé) : il l'emporte s'il est à portée, même si un autre est plus proche.
+    if (count >= 2) {
+        const auto other = static_cast<int>(last) - 1;
+        CHECK(fillGuideAt(f.session.project(), f.tatami, false, mid, 1000.0, other) == other);
+        CHECK(fillGuideAt(f.session.project(), f.tatami, false, mid, 0.5, 99) ==
+              fillGuideAt(f.session.project(), f.tatami, false, mid, 0.5)); // indice invalide
+    }
 
     // Déplacer un nœud : une étape, la courbe suit, l'annulation rend l'état exact.
     const auto depth = f.session.undoNames().size();

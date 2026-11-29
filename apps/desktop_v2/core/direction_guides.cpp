@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -308,13 +309,26 @@ std::vector<FillGuideCurve> fillGuideCurves(const document::Project& project,
 }
 
 int fillGuideAt(const document::Project& project, std::uint64_t objectId, bool breakLines,
-                PointMm p, double toleranceMm) {
+                PointMm p, double toleranceMm, int preferred) {
     if (!validPoint(p) || !(toleranceMm > 0.0)) {
         return -1;
     }
     const auto curves = fillGuideCurves(project, objectId, breakLines);
+    const double tol2 = toleranceMm * toleranceMm;
+    const auto distance2 = [&](const std::vector<PointMm>& pts) {
+        double d = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < pts.size(); ++k) {
+            d = std::min(d, k + 1 < pts.size() ? segmentDistance2(p, pts[k], pts[k + 1])
+                                               : segmentDistance2(p, pts[k], pts[k]));
+        }
+        return d;
+    };
+    if (preferred >= 0 && static_cast<std::size_t>(preferred) < curves.size() &&
+        distance2(curves[static_cast<std::size_t>(preferred)].curve) <= tol2) {
+        return preferred;
+    }
     int best = -1;
-    double bestD = toleranceMm * toleranceMm;
+    double bestD = tol2;
     for (std::size_t i = 0; i < curves.size(); ++i) {
         const auto& pts = curves[i].curve;
         for (std::size_t k = 0; k < pts.size(); ++k) {

@@ -331,13 +331,13 @@ QVariantList SatinController::fillGuideCurves(bool breakLines) const {
     return result;
 }
 
-int SatinController::fillGuideAt(bool breakLines, double xMm, double yMm,
-                                 double toleranceMm) const {
+int SatinController::fillGuideAt(bool breakLines, double xMm, double yMm, double toleranceMm,
+                                 int preferred) const {
     if (id_ == 0) {
         return -1;
     }
     return desktop_v2::fillGuideAt(studio_.session().project(), id_, breakLines, PointMm{xMm, yMm},
-                                   toleranceMm);
+                                   toleranceMm, preferred);
 }
 
 bool SatinController::moveFillGuidePoint(bool breakLines, int guide, int node, double xMm,

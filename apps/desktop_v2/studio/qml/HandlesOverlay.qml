@@ -73,6 +73,21 @@ Canvas {
                 ctx.strokeStyle = String(Theme.accent)
                 ctx.lineWidth = 1.5
                 ctx.stroke()
+            } else if (it.kind === "guide" || it.kind === "guidehover") {
+                // Guide de remplissage : liseré sombre sous le trait (lisible sur l'écume claire),
+                // trait épais pour le guide survolé (celui que visent glisser et Maj+clic).
+                var wide = it.kind === "guidehover"
+                ctx.moveTo(p[0], p[1])
+                for (j = 2; j + 1 < p.length; j += 2) ctx.lineTo(p[j], p[j + 1])
+                ctx.setLineDash([])
+                ctx.lineJoin = "round"
+                ctx.lineCap = "round"
+                ctx.lineWidth = wide ? 6 : 3.5
+                ctx.strokeStyle = String(Theme.accentInk)
+                ctx.stroke()
+                ctx.lineWidth = wide ? 3 : 1.5
+                ctx.strokeStyle = String(Theme.accent)
+                ctx.stroke()
             } else {
                 ctx.moveTo(p[0], p[1])
                 for (j = 2; j + 1 < p.length; j += 2) ctx.lineTo(p[j], p[j + 1])

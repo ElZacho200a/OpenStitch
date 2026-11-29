@@ -54,9 +54,10 @@ struct FillGuideCurve {
                                                           std::uint64_t objectId, bool breakLines);
 
 // Indice du guide (ou de la rupture) dont le tracé passe à moins de `toleranceMm` de `p` ; le plus
-// proche en cas d'égalité de tolérance, -1 si aucun.
+// proche en cas d'égalité de tolérance, -1 si aucun. `preferred` (guide survolé, -1 : aucun)
+// l'emporte sur un voisin plus proche dès qu'il est lui-même à portée.
 [[nodiscard]] int fillGuideAt(const document::Project& project, std::uint64_t objectId,
-                              bool breakLines, PointMm p, double toleranceMm);
+                              bool breakLines, PointMm p, double toleranceMm, int preferred = -1);
 
 // Déplace le nœud `nodeIndex` du guide `guideIndex` (ses tangentes, relatives, le suivent) : une
 // étape d'annulation.
