@@ -115,12 +115,14 @@ std::vector<LabQ8> deterministic_kmeans(const std::vector<LabQ8>& samples, int k
                 minDist[i] = std::min(minDist[i], dist_q8(samples[i], centers.back()));
             }
         }
-        // Lloyd. Affectation parallèle (chaque échantillon écrit sa case), sommes séquentielles.
+        // Lloyd, séquentiel : au plus 20 000 échantillons x k centres par itération, bien moins
+        // que la création des fils d'un `parallel_for` à chacune des 60 itérations possibles
+        // (mesuré : 12 ms -> 4 ms par segmentation, docs/performance-audit.md §22).
         std::int64_t compactness = 0;
         for (int iter = 0; iter < kMaxIter; ++iter) {
-            parallel_for(n, [&](std::size_t i) {
+            for (std::size_t i = 0; i < n; ++i) {
                 labels[i] = nearest_center(samples[i], centers, &minDist[i]);
-            });
+            }
             std::vector<LabQ8> sums(static_cast<std::size_t>(k), LabQ8{0, 0, 0});
             std::vector<std::int64_t> counts(static_cast<std::size_t>(k), 0);
             for (std::size_t i = 0; i < n; ++i) {
@@ -684,18 +686,27 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
     // HP-AUTO-016 : seuil d'opacité réglable (128 = historique, `kAlphaOpaque`).
     const std::uint8_t alphaThreshold =
         options.alpha_threshold == 0 ? kAlphaOpaque : options.alpha_threshold;
-    for (std::size_t i = 0; i < pixelCount; ++i) {
-        const std::uint8_t* px = img.rgba.data() + i * 4;
-        auto* dst =
-            rgb.ptr<std::uint8_t>(static_cast<int>(i / static_cast<std::size_t>(img.width)),
-                                  static_cast<int>(i % static_cast<std::size_t>(img.width)));
-        dst[0] = px[0];
-        dst[1] = px[1];
-        dst[2] = px[2];
-        if (px[3] >= alphaThreshold) {
-            opaque[i] = 1;
-            ++opaqueCount;
+    // Par ligne en parallèle (chaque ligne écrit les siennes et son compte), somme séquentielle.
+    std::vector<std::size_t> opaqueInRow(static_cast<std::size_t>(img.height), 0);
+    parallel_for(static_cast<std::size_t>(img.height), [&](std::size_t rowIndex) {
+        const std::size_t rowStart = rowIndex * static_cast<std::size_t>(img.width);
+        auto* dst = rgb.ptr<std::uint8_t>(static_cast<int>(rowIndex));
+        std::size_t count = 0;
+        for (int x = 0; x < img.width; ++x) {
+            const std::size_t i = rowStart + static_cast<std::size_t>(x);
+            const std::uint8_t* px = img.rgba.data() + i * 4;
+            dst[x * 3 + 0] = px[0];
+            dst[x * 3 + 1] = px[1];
+            dst[x * 3 + 2] = px[2];
+            if (px[3] >= alphaThreshold) {
+                opaque[i] = 1;
+                ++count;
+            }
         }
+        opaqueInRow[rowIndex] = count;
+    });
+    for (const std::size_t count : opaqueInRow) {
+        opaqueCount += count;
     }
 
     // HP-AUTO-016 : frange alpha. `fringe[i]` = pixel retenu mais semi-transparent (sa couleur ne
@@ -756,17 +767,26 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
     // k-means déterministe sur un échantillon de pixels opaques (pleins, si frange alpha).
     constexpr std::size_t kMaxSamples = 20'000;
     const std::size_t stride = std::max<std::size_t>(1, solidCount / kMaxSamples);
+    // Un pixel retenu sur `stride` (le 1er, le (stride+1)e...) dans l'ordre de balayage : compte à
+    // rebours plutôt qu'un modulo et une division par pixel.
     std::vector<LabQ8> samplesVec;
-    std::size_t seen = 0;
-    for (std::size_t i = 0; i < pixelCount; ++i) {
-        if (!opaque[i] || isFringe(i)) {
-            continue;
-        }
-        if (seen++ % stride == 0) {
-            const auto* px =
-                lab.ptr<std::uint8_t>(static_cast<int>(i / static_cast<std::size_t>(img.width)),
-                                      static_cast<int>(i % static_cast<std::size_t>(img.width)));
-            samplesVec.push_back(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8});
+    samplesVec.reserve(std::min(solidCount, kMaxSamples + 1));
+    std::size_t untilNext = 0;
+    for (int y = 0; y < img.height; ++y) {
+        const std::size_t rowStart =
+            static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width);
+        const auto* labRow = lab.ptr<std::uint8_t>(y);
+        for (int x = 0; x < img.width; ++x) {
+            const std::size_t i = rowStart + static_cast<std::size_t>(x);
+            if (!opaque[i] || isFringe(i)) {
+                continue;
+            }
+            if (untilNext == 0) {
+                const auto* px = labRow + x * 3;
+                samplesVec.push_back(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8});
+                untilNext = stride;
+            }
+            --untilNext;
         }
     }
     const int baseK = std::min<int>(options.max_colors, static_cast<int>(samplesVec.size()));
@@ -1138,34 +1158,42 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                     join_protected_diagonals(components[b], componentCount[b], colorIdx, c, fine);
             }
         });
+        // Identifiants attribués en séquence, dans l'ordre des classes.
+        std::vector<std::size_t> bases(count, 0);
         for (std::size_t b = 0; b < count; ++b) {
             const int c = first + static_cast<int>(b);
             const int n = componentCount[b];
+            bases[b] = seg.region_slots.size();
             if (n <= 1) {
                 continue;
             }
-            const cv::Mat& cc = components[b];
-            const std::size_t base = seg.region_slots.size();
             const auto* rgbPx = centersRgb.ptr<std::uint8_t>(0, c);
             for (int comp = 1; comp < n; ++comp) {
                 Region region;
-                region.id = id_of_slot(base + static_cast<std::size_t>(comp) - 1);
+                region.id = id_of_slot(bases[b] + static_cast<std::size_t>(comp) - 1);
                 region.rgb = {rgbPx[0], rgbPx[1], rgbPx[2]};
                 seg.region_slots.push_back(region);
             }
-            // Recopie simple et rapide : séquentielle (créer des fils coûterait plus qu'elle).
-            for (int y = 0; y < img.height; ++y) {
-                const int* ccRow = cc.ptr<int>(y);
-                std::uint32_t* labels = seg.labels.data() + static_cast<std::size_t>(y) *
-                                                                static_cast<std::size_t>(img.width);
-                for (int x = 0; x < img.width; ++x) {
-                    if (ccRow[x] > 0) {
-                        labels[x] =
-                            static_cast<std::uint32_t>(base + static_cast<std::size_t>(ccRow[x]));
-                    }
+        }
+        // Recopie des étiquettes : UNE passe pour tout le lot (chaque pixel n'appartient qu'à une
+        // classe), par ligne en parallèle ; elle refaisait une passe sur l'image par classe.
+        parallel_for(static_cast<std::size_t>(img.height), [&](std::size_t rowIndex) {
+            const int y = static_cast<int>(rowIndex);
+            const int* idx = colorIdx.ptr<int>(y);
+            std::uint32_t* labels =
+                seg.labels.data() + rowIndex * static_cast<std::size_t>(img.width);
+            for (int x = 0; x < img.width; ++x) {
+                const int b = idx[x] - first;
+                if (b < 0 || b >= static_cast<int>(count)) {
+                    continue;
+                }
+                const int v = components[static_cast<std::size_t>(b)].ptr<int>(y)[x];
+                if (v > 0) {
+                    labels[x] = static_cast<std::uint32_t>(bases[static_cast<std::size_t>(b)] +
+                                                           static_cast<std::size_t>(v));
                 }
             }
-        }
+        });
     }
     for (const std::uint32_t label : seg.labels) {
         if (label != 0) {
@@ -2236,6 +2264,42 @@ Result<std::array<std::uint8_t, 3>> region_mean_color(const Segmentation& seg,
         return static_cast<std::uint8_t>((s + count / 2) / count);
     };
     return std::array<std::uint8_t, 3>{avg(sum[0]), avg(sum[1]), avg(sum[2])};
+}
+
+void assign_region_mean_colors(Segmentation& seg, const image::Image& original) {
+    if (original.width != seg.width || original.height != seg.height ||
+        original.rgba.size() < seg.labels.size() * 4) {
+        return;
+    }
+    // Sommes par étiquette (0 = fond), mêmes entiers et même arrondi que `region_mean_color`.
+    const std::size_t slots = seg.region_slots.size();
+    std::vector<std::array<std::uint64_t, 4>> acc(slots + 1, {0, 0, 0, 0});
+    for (std::size_t i = 0; i < seg.labels.size(); ++i) {
+        const std::uint32_t label = seg.labels[i];
+        if (label == 0 || label > slots) {
+            continue;
+        }
+        const std::uint8_t* px = original.rgba.data() + i * 4;
+        auto& a = acc[label];
+        a[0] += px[0];
+        a[1] += px[1];
+        a[2] += px[2];
+        ++a[3];
+    }
+    for (auto& slot : seg.region_slots) {
+        if (!slot || slot->id.value == 0 || slot->id.value > slots) {
+            continue;
+        }
+        const auto& a = acc[static_cast<std::size_t>(slot->id.value)];
+        if (a[3] == 0) {
+            continue; // région vide : `region_mean_color` échoue, la couleur reste inchangée
+        }
+        const std::uint64_t count = a[3];
+        const auto avg = [count](std::uint64_t v) {
+            return static_cast<std::uint8_t>((v + count / 2) / count);
+        };
+        slot->rgb = {avg(a[0]), avg(a[1]), avg(a[2])};
+    }
 }
 
 image::Image render_map_multi(const Segmentation& seg, const std::vector<RegionId>& highlights) {

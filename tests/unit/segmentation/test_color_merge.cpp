@@ -140,3 +140,77 @@ TEST_CASE("apply_color_merge: region inconnue -> erreur") {
     plan.recolors.emplace_back(RegionId{9}, kRed);
     CHECK_FALSE(apply_color_merge(seg, plan).has_value());
 }
+
+namespace {
+
+// Référence : le plan appliqué opération par opération (ancienne implémentation).
+Result<void> apply_one_by_one(Segmentation& seg, const ColorMergePlan& plan) {
+    for (const auto& [id, rgb] : plan.recolors) {
+        if (auto r = recolor_region(seg, id, rgb); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    for (const auto& [keep, absorb] : plan.merges) {
+        if (auto r = merge_regions(seg, keep, absorb); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    return {};
+}
+
+void check_same(const Segmentation& a, const Segmentation& b) {
+    CHECK(a.labels == b.labels);
+    REQUIRE(a.region_slots.size() == b.region_slots.size());
+    for (std::size_t s = 0; s < a.region_slots.size(); ++s) {
+        REQUIRE(a.region_slots[s].has_value() == b.region_slots[s].has_value());
+        if (a.region_slots[s]) {
+            CHECK(a.region_slots[s]->id == b.region_slots[s]->id);
+            CHECK(a.region_slots[s]->rgb == b.region_slots[s]->rgb);
+            CHECK(a.region_slots[s]->pixel_count == b.region_slots[s]->pixel_count);
+        }
+    }
+}
+
+} // namespace
+
+// Performance (docs/performance-audit.md §22) : les fusions sont rejouées sur une table
+// d'étiquettes puis appliquées en une passe ; même état final que les fusions une à une, y compris
+// pour des fusions enchaînées et un plan interrompu par une fusion invalide.
+TEST_CASE("fusions groupees : meme etat que les fusions une a une") {
+    const Segmentation original =
+        bands({kRed, kRedish, kRed, kBlue, kRedish, kGreen, kRed, kRedish, kBlue, kBlue});
+    SECTION("plan de reduction avec fusion des voisines") {
+        const auto plan = plan_reduce_colors(original, 2, 0.0, true);
+        REQUIRE_FALSE(plan.merges.empty());
+        Segmentation fast = original;
+        Segmentation ref = original;
+        REQUIRE(apply_color_merge(fast, plan).has_value());
+        REQUIRE(apply_one_by_one(ref, plan).has_value());
+        check_same(fast, ref);
+    }
+    SECTION("fusions enchainees : une region absorbee puis absorbante") {
+        ColorMergePlan plan;
+        plan.merges = {{RegionId{2}, RegionId{3}},
+                       {RegionId{4}, RegionId{2}},
+                       {RegionId{4}, RegionId{1}},
+                       {RegionId{10}, RegionId{4}}};
+        Segmentation fast = original;
+        Segmentation ref = original;
+        REQUIRE(apply_color_merge(fast, plan).has_value());
+        REQUIRE(apply_one_by_one(ref, plan).has_value());
+        check_same(fast, ref);
+    }
+    SECTION("fusion invalide en cours de plan : meme erreur, meme etat partiel") {
+        ColorMergePlan plan;
+        plan.merges = {
+            {RegionId{2}, RegionId{3}}, {RegionId{2}, RegionId{3}}, {RegionId{5}, RegionId{6}}};
+        Segmentation fast = original;
+        Segmentation ref = original;
+        const auto a = apply_color_merge(fast, plan);
+        const auto b = apply_one_by_one(ref, plan);
+        REQUIRE_FALSE(a.has_value());
+        REQUIRE_FALSE(b.has_value());
+        CHECK(a.error().message == b.error().message);
+        check_same(fast, ref);
+    }
+}

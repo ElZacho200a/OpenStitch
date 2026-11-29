@@ -1014,3 +1014,77 @@ annulation, en alternance), Release, `RuieGothique.osp` (435 objets), 1440×900.
 Reste (~200 ms par Suppr) : réparti entre `PointsSpaceController` (carte `sources`, jusqu'à 80 ms),
 `scene.apply(UI)` (~60 ms), `EditController` et `StudioController` (20-35 ms chacun). La sonde
 `click` ne sélectionne plus rien sur ce projet (`selected` = 0) : à revoir avant de s'y fier.
+
+## 22. Audit du 2026-11-29 : chaîne de segmentation complète et sauvegarde automatique de Studio
+
+Audit général (Release, Ryzen 7 7700X, médianes à chaud) : moteur de points, rendu GPU de Studio
+(240 000 segments : `render=0 ms`, la cadence de 264 ms par image est la veille d'écran du §12) et
+surcouches dans le budget. Deux défauts réels : la chaîne de segmentation de Studio et la
+sauvegarde automatique synchrone.
+
+**Banc.** `openstitch-bench <image> --seg-only` mesure désormais toute la chaîne de Studio
+(`segmentImageSource`) : `segment`, couleurs moyennes, réduction à 8 teintes, réduction avec
+fusion des voisines (auto-numérisation), plus les traits fins (SEG-FINE-01) et un cas à milliers de
+régions (16 couleurs, min 4 px, sans lissage). Corpus : `tentabrode` (1,6 Mpx), photo `sample/`
+(1,6 Mpx), cette photo agrandie 2x (6,3 Mpx, bicubique). Empreintes (étiquettes, couleurs, comptes
+de pixels) **identiques** avant/après, avec 1 fil et 16 fils ; séquence effective de `tentabrode`
+inchangée (`e9979d98d7f1498e`).
+
+| Étape (médiane, ms) | tentabrode avant | après | photo avant | après | 6,3 Mpx avant | après |
+|---|---:|---:|---:|---:|---:|---:|
+| `segment` 8 coul., lissage 3 (défauts) | 53,6 | **34,8** | 87,6 | **36,9** | 198,9 | **123,9** |
+| `segment` 16 coul., lissage 3 | 89,7 | 63,8 | 89,8 | 78,4 | 266,4 | 198,5 |
+| `segment` + traits fins | 678 | **~180-246** | 782 | **207** | 3 259 | **671** |
+| couleurs moyennes (défauts) | 152 | **1,6** | 104 | **2,1** | 418 | **9,5** |
+| couleurs moyennes (milliers de régions) | 3 447 | **3,3** | 1 093 | **2,9** | 12 825 | **9,6** |
+| réduction 6 teintes + fusion (défauts) | 43,5 | 10,9 | 78,9 | 7,8 | 354 | 19,1 |
+| réduction 6 teintes + fusion (milliers) | 6 389 | 1 164 | 2 234 | 257 | 20 214 | 2 207 |
+| réduction 8 teintes (milliers) | 1 813 | 1 230 | 396 | 254 | 3 232 | 2 112 |
+
+Aperçu de segmentation de Studio aux réglages par défaut (`segment` + couleurs moyennes +
+réduction) : 213 -> 42 ms sur `tentabrode`, 622 -> 139 ms sur 6,3 Mpx.
+
+**Corrections** (sortie identique octet pour octet) :
+
+1. *Couleurs moyennes en une passe* (`assign_region_mean_colors`). Les quatre appelants
+   (`segmentImageSource`, segmentation IA, opération `segment_image`, bureau V1) appelaient
+   `region_mean_color` par région, qui relit toute l'image : O(régions x pixels). Mêmes sommes
+   entières, même arrondi. Test « couleurs moyennes en une passe ».
+2. *Fusions groupées* (`apply_color_merge`). Chaque `merge_regions` réétiquetait toute l'image.
+   Les fusions sont rejouées dans l'ordre sur une table « étiquette d'origine -> courante » avec
+   les mêmes comptes, puis appliquées en une passe ; une fusion invalide laisse le même état
+   partiel et la même erreur qu'avant. Test « fusions groupées ».
+3. *Chapeaux haut-de-forme des traits fins* (`detect_fine_structures`). `cv::morphologyEx` avec
+   l'élément elliptique coûtait 837 ms au seul diamètre 17 (225 cases visitées par pixel, OpenCV
+   sans parallélisme ici). L'élément elliptique d'OpenCV est fait de rangées contiguës centrées :
+   érosion = minimum sur les rangées des minimums horizontaux de demi-largeur a(dy), calculés
+   pour toutes les demi-largeurs en a_max passes ; bandes de 64 lignes x 3 plans en parallèle.
+   Min/max exacts : test « ellipse hats match OpenCV bit for bit » (8 tailles dont 1x1 et images
+   plus petites que l'élément, diamètres 3 à 33, bruit, traits, plans constants) ; repli sur OpenCV
+   si l'élément n'a pas cette forme.
+4. *k-means séquentiel.* L'affectation de 20 000 échantillons lançait un `parallel_for` à chacune
+   des 60 itérations possibles : 12 -> 4 ms par segmentation.
+5. *Recopie des composantes connexes* : une passe parallèle pour toutes les classes au lieu d'une
+   passe séquentielle sur l'image par classe ; RGB/opacité par ligne en parallèle ; échantillonnage
+   du k-means par compte à rebours (sans division ni modulo par pixel), mêmes échantillons.
+6. *`reduce_colors`* : construction initiale des plus proches voisins (O(n²) `ciede2000`) en
+   parallèle par ligne. Test « même résultat avec un seul fil et avec plusieurs ».
+
+**Sauvegarde automatique de Studio.** `FileController::autosaveNow` écrivait le projet sur le fil
+d'interface toutes les 60 s : `save_project` = 129 ms sur `phare_galerie.osp` (1 563 objets),
+au-delà du budget de 50 ms d'une tâche de minuteur. Le minuteur soumet désormais la copie immuable
+de la révision (`DocumentSession::snapshot`, 3,8 ms au plus, partagée) à une file `TaskManager`
+dédiée ; l'écriture atomique (`.tmp` puis renommage) se fait hors du fil d'interface. Effacer la
+sauvegarde (enregistrement, abandon) et l'appel synchrone attendent d'abord une écriture en cours :
+une écriture tardive ne peut pas ressusciter un fichier de récupération. QTest
+`autosaveTimerWritesInBackground` (30 exécutions sans échec).
+
+**Hypothèses écartées (mesurées).** Recalculs de lignes parallèles dans la boucle de fusion de
+`reduce_colors` : 10 à 14 % sur le seul cas à milliers de teintes, retiré (création des fils à
+chaque fusion). Composantes connexes : le reste (15 ms sur 1,6 Mpx, 59 ms sur 6,3 Mpx) est
+`cv::connectedComponents`, séquentiel par classe ; une réécriture devrait reproduire sa
+numérotation : non tenté. Lissage (8-30 ms) : déjà par bandes. Le bureau V1 (`openstitch-v1`) garde
+`refreshImage` à 270 ms par mutation sur `phare_galerie.osp` : application historique, non traitée.
+
+**Reste.** Réduction de palette à milliers de teintes : la boucle de fusion séquentielle
+(~1 s sur `tentabrode`) ; elle ne concerne que la recoloration de photos sans nettoyage.

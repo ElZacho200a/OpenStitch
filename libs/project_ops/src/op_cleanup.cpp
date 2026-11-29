@@ -398,13 +398,7 @@ OpStatus op_segment_image(OpContext& ctx) {
     if (!seg) {
         return refused("segmentation impossible : " + seg.error().message);
     }
-    for (auto& slot : seg->region_slots) {
-        if (slot) {
-            if (const auto mean = segmentation::region_mean_color(*seg, working, slot->id)) {
-                slot->rgb = *mean;
-            }
-        }
-    }
+    segmentation::assign_region_mean_colors(*seg, working);
     const std::size_t regions = seg->region_count();
     ctx.stack.execute(std::make_unique<commands::SetSegmentationCommand>(std::move(*seg)),
                       ctx.project);

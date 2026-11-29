@@ -363,16 +363,8 @@ void MainWindow::segmentWithAi() {
                 return;
             }
         }
-        if (seg->width == processed_.width && seg->height == processed_.height) {
-            for (auto& slot : seg->region_slots) {
-                if (!slot) {
-                    continue;
-                }
-                if (const auto mean = segmentation::region_mean_color(*seg, processed_, slot->id)) {
-                    slot->rgb = *mean;
-                }
-            }
-        }
+        // Sans effet si l'image n'a pas la taille de la segmentation.
+        segmentation::assign_region_mean_colors(*seg, processed_);
         const auto regionCount = seg->region_count();
         undoStack_.execute(std::make_unique<commands::SetSegmentationCommand>(std::move(*seg)),
                            project_);

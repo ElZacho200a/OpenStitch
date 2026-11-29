@@ -32,6 +32,7 @@
 #include "openstitch/image/ops.hpp"
 #include "openstitch/optimization/order.hpp"
 #include "openstitch/project_io/project_io.hpp"
+#include "openstitch/segmentation/color_merge.hpp"
 #include "openstitch/segmentation/segmentation.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/generate.hpp"
@@ -105,6 +106,50 @@ std::uint64_t image_fingerprint(const image::Image& img) {
         h *= 1099511628211ull;
     }
     return h;
+}
+
+// Empreinte des régions vivantes (identifiant, couleur, nombre de pixels).
+std::uint64_t regions_fingerprint(const segmentation::Segmentation& seg) {
+    std::vector<std::uint32_t> v;
+    for (const auto& slot : seg.region_slots) {
+        if (slot) {
+            v.push_back(static_cast<std::uint32_t>(slot->id.value));
+            v.push_back((std::uint32_t{slot->rgb[0]} << 16) | (std::uint32_t{slot->rgb[1]} << 8) |
+                        slot->rgb[2]);
+            v.push_back(static_cast<std::uint32_t>(slot->pixel_count));
+        }
+    }
+    return fnv(v);
+}
+
+// Chaîne de Studio après `segment` (`segmentImageSource`) : couleur moyenne de chaque région, puis
+// réduction à 8 teintes (recoloration seule) ; et réduction avec fusion des régions voisines de
+// même teinte (auto-numérisation). La copie de la segmentation est comprise dans la mesure.
+void bench_region_colors(const char* label, const segmentation::Segmentation& seg,
+                         const image::Image& img, int reps) {
+    segmentation::Segmentation colored;
+    measure((std::string("couleurs moyennes (") + label + ")").c_str(), reps, [&] {
+        colored = seg;
+        segmentation::assign_region_mean_colors(colored, img);
+    });
+    segmentation::Segmentation recolored;
+    measure((std::string("réduction 8 teintes (") + label + ")").c_str(), reps, [&] {
+        recolored = colored;
+        const auto plan = segmentation::plan_reduce_colors(recolored, 8, 0.0, false);
+        (void)segmentation::apply_color_merge(recolored, plan);
+    });
+    segmentation::Segmentation merged;
+    measure((std::string("réduction 6 teintes + fusion (") + label + ")").c_str(), reps, [&] {
+        merged = colored;
+        const auto plan = segmentation::plan_reduce_colors(merged, 6, 0.0, true);
+        (void)segmentation::apply_color_merge(merged, plan);
+    });
+    std::printf("  empreintes : moyennes %016llx | 8 teintes %016llx | fusion %016llx %016llx "
+                "(%zu régions)\n",
+                static_cast<unsigned long long>(regions_fingerprint(colored)),
+                static_cast<unsigned long long>(regions_fingerprint(recolored)),
+                static_cast<unsigned long long>(regions_fingerprint(merged)),
+                static_cast<unsigned long long>(fnv(merged.labels)), merged.region_count());
 }
 
 double dist(Vec2um a, Vec2um b) {
@@ -217,6 +262,7 @@ int main(int argc, char** argv) {
     bool orderOnly = false;
     bool satinBands = false;
     bool knockout = false;
+    bool segOnly = false;
     std::string saveOsp;
     std::string fromOsp;
     for (int i = 2; i < argc; ++i) {
@@ -226,6 +272,8 @@ int main(int argc, char** argv) {
             dpi = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--order") == 0) {
             orderOnly = true;
+        } else if (std::strcmp(argv[i], "--seg-only") == 0) {
+            segOnly = true; // s'arrête après la chaîne de segmentation
         } else if (std::strcmp(argv[i], "--satin-bands") == 0) {
             satinBands =
                 true; // option « Satin automatique » du dialogue (essai de satin par région)
@@ -320,6 +368,36 @@ int main(int argc, char** argv) {
             (void)segmentation::segment(
                 img, {.max_colors = 16, .min_region_px = 16, .smoothing_radius_px = 3});
         });
+        {
+            segmentation::SegmentationOptions fineOptions{
+                .max_colors = 8, .min_region_px = 16, .smoothing_radius_px = 3};
+            fineOptions.fine_structures = segmentation::FineStructureOptions{};
+            segmentation::Segmentation fineSeg;
+            measure("segment (8 coul, lissage 3, traits fins)", reps,
+                    [&] { fineSeg = *segmentation::segment(img, fineOptions); });
+            std::printf("  régions : %zu | empreinte %016llx\n", fineSeg.region_count(),
+                        static_cast<unsigned long long>(fnv(fineSeg.labels)));
+        }
+        {
+            // Beaucoup de petites régions : photo, nettoyage faible.
+            segmentation::Segmentation many;
+            measure("segment (16 coul, min 4, lissage 0)", reps, [&] {
+                many = *segmentation::segment(
+                    img, {.max_colors = 16, .min_region_px = 4, .smoothing_radius_px = 0});
+            });
+            std::printf("  régions : %zu | empreinte %016llx\n", many.region_count(),
+                        static_cast<unsigned long long>(fnv(many.labels)));
+            bench_region_colors("16 coul, min 4", many, img, reps);
+        }
+        std::printf("  empreinte segmentation (défauts) %016llx\n",
+                    static_cast<unsigned long long>(fnv(seg.labels)));
+        bench_region_colors("défauts", seg, img, reps);
+        measure("background_candidate", reps,
+                [&] { (void)segmentation::background_candidate(seg); });
+        measure("render_map", reps, [&] { (void)segmentation::render_map(seg); });
+        if (segOnly) {
+            return 0;
+        }
 
         measure("region_adjacency", reps, [&] { (void)segmentation::region_adjacency(seg); });
         {

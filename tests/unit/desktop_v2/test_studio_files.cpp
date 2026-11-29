@@ -193,6 +193,7 @@ private slots:
     void batchSegmentationSkipsTransparentImage();
     void vectorizeAllLayersIsIdempotent();
     void autosaveRecoveryAndDiscard();
+    void autosaveTimerWritesInBackground();
     void designHoopWarningFlagsOversizedShapes();
     void hoopMachineAndUserHoops();
     void hoopQuickSettingsAreOneUndoStepEach();
@@ -1614,6 +1615,30 @@ void StudioFilesTest::autosaveRecoveryAndDiscard() {
     QVERIFY(last.files->autosaveNow());
     QVERIFY(!last.files->requestQuit());
     last.files->resolveGuard(QStringLiteral("discard"));
+    Rig after(state.path());
+    QVERIFY(!after.files->hasRecovery());
+}
+
+// Le minuteur écrit la sauvegarde sur un fil de travail (docs/performance-audit.md §22) : le
+// fichier apparaît sans appel synchrone, et « Enregistrer » l'efface même si l'écriture vient de
+// partir (pas de sauvegarde ressuscitée après coup).
+void StudioFilesTest::autosaveTimerWritesInBackground() {
+    QTemporaryDir state;
+    QTemporaryDir dir;
+    QVERIFY(state.isValid() && dir.isValid());
+    const QString file = state.filePath(QStringLiteral("autosave/autosave.osp"));
+    {
+        Rig rig(state.path());
+        rig.session.replaceProject(studioFixture(), true);
+        rig.makeDirty();
+        rig.files->setAutosaveIntervalMs(10);
+        QTRY_VERIFY(QFileInfo::exists(file));
+        // Enregistrer pendant que le minuteur continue d'écrire : la sauvegarde disparaît.
+        QVERIFY(rig.studio.saveProjectAs(url(dir, "enregistre.osp")));
+        QVERIFY(!rig.studio.dirty());
+        QVERIFY(!QFileInfo::exists(file));
+        QVERIFY(!rig.files->autosaveNow()); // document propre : plus rien à écrire
+    }
     Rig after(state.path());
     QVERIFY(!after.files->hasRecovery());
 }

@@ -770,6 +770,39 @@ image::Image noisy_image(int w, int h, unsigned seed) {
 
 } // namespace
 
+// Performance (docs/performance-audit.md §22) : une passe pour toutes les régions au lieu d'une
+// passe sur l'image par région ; mêmes couleurs que `region_mean_color`.
+TEST_CASE("couleurs moyennes en une passe : identiques a region_mean_color",
+          "[segmentation][perf]") {
+    const image::Image img = noisy_image(120, 90, 7u);
+    const auto seg = segment(img, {.max_colors = 8, .min_region_px = 4, .smoothing_radius_px = 0});
+    REQUIRE(seg.has_value());
+    REQUIRE(seg->region_count() > 20);
+    Segmentation fast = *seg;
+    assign_region_mean_colors(fast, img);
+    std::size_t changed = 0;
+    for (std::size_t s = 0; s < seg->region_slots.size(); ++s) {
+        REQUIRE(fast.region_slots[s].has_value() == seg->region_slots[s].has_value());
+        if (!seg->region_slots[s]) {
+            continue;
+        }
+        const auto mean = region_mean_color(*seg, img, seg->region_slots[s]->id);
+        REQUIRE(mean.has_value());
+        CHECK(fast.region_slots[s]->rgb == *mean);
+        changed += *mean != seg->region_slots[s]->rgb ? 1 : 0;
+    }
+    CHECK(changed > 0); // le test compare bien des couleurs recalculées
+    CHECK(fast.labels == seg->labels);
+    // Image d'une autre taille : rien ne change.
+    Segmentation untouched = *seg;
+    assign_region_mean_colors(untouched, blank(10, 10));
+    for (std::size_t s = 0; s < seg->region_slots.size(); ++s) {
+        if (seg->region_slots[s]) {
+            CHECK(untouched.region_slots[s]->rgb == seg->region_slots[s]->rgb);
+        }
+    }
+}
+
 TEST_CASE("nettoyage des petites regions : identique a l'implementation de reference",
           "[segmentation][perf]") {
     for (const auto [w, h, seed] :
