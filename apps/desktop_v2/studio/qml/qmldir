@@ -19,6 +19,7 @@ ThemeGallery 1.0 ThemeGallery.qml
 ThemeSection 1.0 ThemeSection.qml
 StudioToolTip 1.0 StudioToolTip.qml
 StudioTextField 1.0 StudioTextField.qml
+StudioTextArea 1.0 StudioTextArea.qml
 StudioCheckBox 1.0 StudioCheckBox.qml
 StudioSwitch 1.0 StudioSwitch.qml
 StudioSlider 1.0 StudioSlider.qml

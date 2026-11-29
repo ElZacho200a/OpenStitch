@@ -135,20 +135,13 @@ Rectangle {
                     Controls.ScrollView {
                         anchors.fill: parent
                         anchors.margins: 1
-                        Controls.TextArea {
+                        StudioTextArea {
                             id: codeEdit
                             objectName: "scriptEditor"
+                            code: true
+                            framed: false
                             text: panel.ready ? panel.controller.source : ""
                             onTextChanged: if (panel.ready && text !== panel.controller.source) panel.controller.source = text
-                            font.family: "Consolas"
-                            font.pixelSize: Theme.smallSize
-                            color: Theme.foreground
-                            selectionColor: Theme.accentSoft
-                            selectedTextColor: Theme.foreground
-                            wrapMode: TextEdit.NoWrap
-                            selectByMouse: true
-                            persistentSelection: true
-                            background: null
                             Accessible.name: qsTr("Script Python")
                             Keys.onTabPressed: function(event) { codeEdit.insert(codeEdit.cursorPosition, "    "); event.accepted = true }
                         }
@@ -183,19 +176,15 @@ Rectangle {
                         visible: changeList.count > 50
                         text: qsTr("… et %1 autres changements").arg(changeList.count - 50)
                     }
-                    Controls.TextArea {
+                    StudioTextArea {
                         id: output
                         objectName: "scriptOutput"
                         Layout.fillWidth: true
                         visible: panel.ready && panel.controller.output.length > 0
                         readOnly: true
-                        selectByMouse: true
                         wrapMode: TextEdit.Wrap
-                        text: panel.ready ? panel.controller.output : ""
                         font.family: "Consolas"
-                        font.pixelSize: Theme.smallSize
-                        color: Theme.muted
-                        background: Rectangle { color: Theme.raised; radius: Theme.radius }
+                        text: panel.ready ? panel.controller.output : ""
                         Accessible.name: qsTr("Sortie du script")
                     }
                 }
