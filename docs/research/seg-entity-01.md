@@ -1,6 +1,6 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 et L2
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L3
 
-*Lots du 2026-11-30 (L1 : banc et baseline ; L2 : regroupement post hoc). Aucun nouveau modèle installé ni exécuté, aucune intégration
+*Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
 AUTO-DIGITIZE, lot AD-9).*
 
@@ -23,7 +23,7 @@ Pas de second banc : on étend `scripts/openstitch_ai_bench.py` (protocole, rapp
 | Témoin `entity_oracle` | `scripts/ai_bench/backends.py` | Une région par famille : 6/6 entités, mais échoue la porte des parties. L'oracle de parties (`oracle`) fait l'inverse (3/6 entités, porte des parties OK). Les deux niveaux sont complémentaires. |
 
     python scripts/openstitch_ai_bench.py --out out --manifest tests/fixtures/ai-benchmark/entity-manifest.json \
-      --backends cielab,sam2,sam2_entities --controls --cli <openstitch-cli> --sam-models <dossier> --sam-python <python avec torch+sam2>
+      --backends cielab,sam2,sam2_entities --sam-profile balanced+detail --controls --cli <openstitch-cli> --sam-models <dossier> --sam-python <python avec torch+sam2>
 
 ## Baseline mesurée (2026-11-30)
 
@@ -132,6 +132,34 @@ fusionnent à aucun seuil testé.
 - Une partie absente des masques ne peut pas être regroupée (tentacules à 0,25).
 - Deux images synthétiques seulement ; temps du regroupement (Python pur, 320×240) non mesuré.
 
+## L3 — plusieurs granularités SAM 2.1 (2026-12-01)
+
+Option `--sam-profile` du banc (`main_shapes`, `balanced`, `detail`, `balanced+detail`). Les profils sont
+ceux du worker existant (`sam-worker/sam_service.py`), inchangés. `balanced+detail` envoie deux requêtes
+dans la même session du worker (un seul chargement du modèle) et réunit les masques, doublons exacts retirés.
+Le regroupement L2 reste à son seuil de 0,25.
+
+**Exploratoire** : cette combinaison a été choisie *après* avoir vu les deux profils séparés sur les deux
+mêmes images. Ce n'est pas une validation, c'est une piste à confirmer sur corpus réel.
+
+| profil | backend | entités `entity-synth-01` | porte parties `marine` | protégés `marine` | entités `marine` | durée totale (entité / marine) |
+|---|---|---|---|---|---|---|
+| balanced | sam2 | 4/6 | échec (grand-voile, mât) | 6/9 | 0/2 | 14 s / 12 s |
+| balanced | sam2_entities | 5/6 | idem | 6/9 | 0/2 | (même inférence) |
+| detail | sam2 | 4/6 (calamar ✓ 0,99, arbre ✗ 0,76) | échec (foc) | 7/9 | 0/2 | 31 s / 21 s |
+| detail | sam2_entities | 5/6 | idem | 7/9 | 0/2 | |
+| balanced+detail | sam2 | 5/6 | **OK** | 8/9 | 0/2 | 34 s / 24 s |
+| **balanced+detail** | **sam2_entities** | **6/6** | **OK** | 8/9 | 0/2 (voilier 0,78, phare 0,40) | |
+
+Durées : exécution complète du banc (démarrage du worker, chargement du modèle, inférence, notation en
+Python pur), pas un temps d'inférence. VRAM non mesurée.
+
+- Le profil `detail` rend un masque du calamar entier, tentacules compris ; `balanced` rend l'arbre entier.
+  Aucun profil seul ne fait les deux, et le regroupement apporte la montagne.
+- **Toujours en échec** : la partie « tentacules » (aucun masque de tentacule seul, quel que soit le
+  profil) ; le voilier et le phare comme entités (0,78 et 0,40, au mieux).
+- Aucun groupe à cheval sur plusieurs entités, aucune fusion des pommes, dans les six configurations.
+
 ## Prochaines étapes proposées
 
 1. Décision du mainteneur : autoriser ou non des comparaisons de recherche hors dépôt avec CropFormer/UnSAM
@@ -140,4 +168,4 @@ fusionnent à aucun seuil testé.
    avec droits consignés ; relever temps et VRAM par image. **Préalable** à toute conclusion sur le
    regroupement L2 et à son portage en C++ : deux scènes synthétiques ne suffisent pas.
 3. Robustesse du regroupement au fond fragmenté (garde de taille ou de bord sur les atomes, à juger sur corpus
-   réel et non sur ce banc) ; SAM 2.1 à plusieurs granularités pour retrouver les parties fines.
+   réel et non sur ce banc) ; parties fines (tentacules) toujours absentes des masques SAM 2.1 : invites ciblées ou autre segmenteur.

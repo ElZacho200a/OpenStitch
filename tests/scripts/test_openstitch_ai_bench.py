@@ -350,6 +350,21 @@ class Sam2BackendTests(unittest.TestCase):
             self.assertGreater(entry["aggregate"]["regions"], 10)
             self.assertTrue(next(o for o in entry["objects"] if o["semantic_id"] == "lighthouse.lantern")["present"])
 
+    def test_profile_union_loads_once_and_drops_duplicates(self):
+        # « balanced+detail » : deux requetes de segmentation dans la meme session du worker ; le faux
+        # worker rend les memes masques aux deux profils, l'union n'en garde donc qu'un exemplaire
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            case = bench.load_manifest(CORPUS / "manifest.json")["cases"][0]
+            one, _ = bench.evaluate(case, CORPUS, bk.Sam2(self.models(tmp), worker=FAKE_WORKER, timeout=60),
+                                    tmp / "a", 0.5)
+            both, res = bench.evaluate(case, CORPUS, bk.Sam2(str(tmp / "models"), profile="balanced+detail",
+                                                            worker=FAKE_WORKER, timeout=60), tmp / "b", 0.5)
+            self.assertEqual(both["status"], "ok", both["reason"])
+            self.assertEqual(both["aggregate"]["regions"], one["aggregate"]["regions"])
+            self.assertTrue(all(r.region_id.startswith("balanced:") for r in res.regions))
+            self.assertEqual(both["meta"]["profile"], "balanced+detail")
+
     def test_worker_error_becomes_skip_with_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

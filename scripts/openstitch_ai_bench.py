@@ -239,6 +239,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sam-models", default=os.environ.get("OPENSTITCH_SAM_MODELS"))
     ap.add_argument("--sam-model", default="small", choices=["tiny", "small", "base_plus", "large"])
     ap.add_argument("--sam-python", default=os.environ.get("OPENSTITCH_SAM_PYTHON"))
+    ap.add_argument("--sam-profile", default="balanced", choices=["main_shapes", "balanced", "detail", "balanced+detail"],
+                    help="profil du worker SAM 2.1 (sam-worker/sam_service.py) ; balanced+detail = union des deux")
     ap.add_argument("--pipelines", help="JSON {nom: {planner:[commande...], segmenter:[commande...]}} (protocole generique)")
     ap.add_argument("--tol-mm", type=float, default=0.5, help="tolerance de contour en mm")
     args = ap.parse_args(argv)
@@ -253,7 +255,8 @@ def main(argv=None) -> int:
     if args.controls:
         wanted += [c for c in CONTROLS if c not in wanted]
     pipelines = json.loads(Path(args.pipelines).read_text(encoding="utf-8")) if args.pipelines else None
-    pool = bk.available(args.cli, args.sam_models, args.sam_model, args.sam_python, pipelines)
+    pool = bk.available(args.cli, args.sam_models, args.sam_model, args.sam_python, pipelines,
+                        sam_profile=args.sam_profile)
     unknown = [b for b in wanted if b not in pool]
     if unknown:
         print(f"backend inconnu : {', '.join(unknown)} (disponibles : {', '.join(pool)})", file=sys.stderr)

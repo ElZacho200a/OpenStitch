@@ -280,23 +280,33 @@ class Sam2:
             loaded = self._wait(q, {"model_ready"}, "load")
             if loaded.get("type") == "error":
                 return BackendResult(self.name, "skipped", f"{loaded.get('code')} : {loaded.get('message')}")
-            send({"id": "seg", "type": "segment_image", "job_dir": str(job), "image_file": "input.png",
-                  "profile": self.profile})
-            done = self._wait(q, {"segment_result", "cancelled"}, "seg")
-            if done.get("type") != "segment_result":
-                return BackendResult(self.name, "error", f"{done.get('code', done.get('type'))} : {done.get('message', '')}")
-            doc = json.loads((job / done.get("masks_file", "masks.json")).read_text(encoding="utf-8"))
-            regions, labels = [], [0] * (grid.width * grid.height)
-            for entry in sorted(doc["masks"], key=lambda e: e["id"]):
-                w, h, ch, px = pngio.decode((job / entry["file"]).read_bytes())
-                if (w, h) != (grid.width, grid.height):
-                    return BackendResult(self.name, "error", "masque de dimensions differentes de la source")
-                flat = bytes(1 if v else 0 for v in pngio.to_gray(w, h, ch, px))
-                regions.append(Region(f"m{entry['id']}", grid.pack(flat), entry.get("predicted_iou")))
+            # « balanced+detail » : plusieurs granularites, un seul chargement du modele ; union des
+            # masques, doublons exacts retires (le premier profil cite l'emporte)
+            profiles = self.profile.split("+")
+            regions, labels, seen = [], [0] * (grid.width * grid.height), set()
+            for prof in profiles:
+                pjob = job if len(profiles) == 1 else job / prof
+                if pjob != job:
+                    pjob.mkdir(exist_ok=True)
+                    shutil.copyfile(job / "input.png", pjob / "input.png")
+                send({"id": f"seg-{prof}", "type": "segment_image", "job_dir": str(pjob), "image_file": "input.png",
+                      "profile": prof})
+                done = self._wait(q, {"segment_result", "cancelled"}, f"seg-{prof}")
+                if done.get("type") != "segment_result":
+                    return BackendResult(self.name, "error", f"{done.get('code', done.get('type'))} : {done.get('message', '')}")
+                doc = json.loads((pjob / done.get("masks_file", "masks.json")).read_text(encoding="utf-8"))
+                prefix = "m" if len(profiles) == 1 else f"{prof}:m"
+                for entry in sorted(doc["masks"], key=lambda e: e["id"]):
+                    w, h, ch, px = pngio.decode((pjob / entry["file"]).read_bytes())
+                    if (w, h) != (grid.width, grid.height):
+                        return BackendResult(self.name, "error", "masque de dimensions differentes de la source")
+                    mask = grid.pack(bytes(1 if v else 0 for v in pngio.to_gray(w, h, ch, px)))
+                    if mask not in seen:
+                        seen.add(mask)
+                        regions.append(Region(f"{prefix}{entry['id']}", mask, entry.get("predicted_iou")))
             # carte d'etiquettes : plus petit masque en dernier (il recouvre les grands)
-            for r in sorted(regions, key=lambda r: -r.mask.bit_count()):
+            for idx, r in sorted(enumerate(regions, start=1), key=lambda t: (-t[1].mask.bit_count(), t[0])):
                 flat = grid.unpack(r.mask)
-                idx = int(r.region_id[1:]) + 1
                 for i, v in enumerate(flat):
                     if v:
                         labels[i] = idx
@@ -349,10 +359,10 @@ class Sam2Entities:
 
 
 def available(cli: str | None, sam_models: str | None, sam_model: str, sam_python: str | None,
-              pipelines: dict | None = None) -> dict:
+              pipelines: dict | None = None, sam_profile: str = "balanced") -> dict:
     pools = {name: PlanThenSegment(name, p.get("planner"), p.get("segmenter"), name)
              for name, p in (pipelines or {}).items()}
-    sam = Sam2(sam_models, model=sam_model, python=sam_python)
+    sam = Sam2(sam_models, model=sam_model, profile=sam_profile, python=sam_python)
     return {
         **pools,
         "cielab": Cielab(cli),
