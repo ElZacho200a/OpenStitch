@@ -32,7 +32,7 @@ import pngio  # noqa: E402
 REPORT_SCHEMA = "openstitch.ai.benchmark-report/1"
 RUNNER_VERSION = 1
 DEFAULT_MANIFEST = HERE.parent / "tests" / "fixtures" / "ai-benchmark" / "manifest.json"
-CONTROLS = ("oracle", "lighthouse_only")
+CONTROLS = ("oracle", "entity_oracle", "lighthouse_only")
 
 
 class ManifestError(Exception):
@@ -117,7 +117,7 @@ def evaluate(case: dict, case_root: Path, backend, workdir: Path, tol_mm: float)
     result = backend.run(case, case_root, grid, workdir)
     entry: dict = {"backend": result.backend, "status": result.status, "reason": result.reason, "meta": result.meta}
     if result.status != "ok":
-        entry.update(objects=None, aggregate=None, gate=None)
+        entry.update(objects=None, aggregate=None, gate=None, entities=None)
         return entry, result
     tol_px = max(1, round(tol_mm * case["px_per_mm"]))
     scores = []
@@ -130,14 +130,25 @@ def evaluate(case: dict, case_root: Path, backend, workdir: Path, tol_mm: float)
     for r in result.regions:
         covered |= r.mask
     protected = [s for s in scores if s.protected]
-    fam_scores = []
+    fam_scores, fam_golds = [], {}
     for fam in case.get("families", []):
         gw, gh, gc, gpx = pngio.decode((case_root / fam["gold_mask"]["path"]).read_bytes())
         fgold = grid.pack(bytes(1 if v else 0 for v in pngio.to_gray(gw, gh, gc, gpx)))
+        fam_golds[fam["family"]] = fgold
         fam_scores.append(metrics.score_family(grid, fam, fgold, result.regions))
+    metrics.family_merges(fam_scores, fam_golds, result.regions)
     fam_missing = [f.family for f in fam_scores if f.main_subject and not f.present]
     entry["family_gate"] = {"passed": not fam_missing, "main_missing": fam_missing,
                             "families": [f.__dict__ for f in fam_scores]}
+    mains = [f for f in fam_scores if f.main_subject]
+    # Entites (SEG-ENTITY-01) : une region par sujet principal, sans fusion ; la fragmentation
+    # (regions pures par entite) mesure la sur-segmentation, `merged` la sous-segmentation.
+    entry["entities"] = {
+        "single_region_ok": f"{sum(1 for f in mains if f.entity_ok)}/{len(mains)}",
+        "merged": sorted({f.family for f in mains if f.merged_with}),
+        "mean_pure_regions": round(sum(f.pure_regions for f in mains) / len(mains), 4) if mains else None,
+        "mean_best_single_iou": round(sum(f.best_single_iou or 0.0 for f in mains) / len(mains), 4) if mains else None,
+    }
 
     def mean(values):
         values = [v for v in values if v is not None]
@@ -171,24 +182,32 @@ def render_summary(report: dict) -> str:
              f"Manifeste `{report['inputs']['manifest_sha256'][:12]}` · runner v{report['runner']['version']}", ""]
     for case in report["cases"]:
         lines += [f"## {case['case_id']}", "",
-                  "| backend | statut | sujets principaux (familles) | porte objets requis | protégés présents | IoU moyen | contour/trait F | régions | project_check |",
-                  "|---|---|---|---|---|---|---|---|---|"]
+                  "| backend | statut | sujets principaux (familles) | entités en 1 région | porte objets requis | protégés présents | IoU moyen | contour/trait F | régions | project_check |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         for r in case["results"]:
             if r["status"] != "ok":
-                lines.append(f"| {r['backend']} | **{r['status']}** — {r['reason']} | — | — | — | — | — | — | — |")
+                lines.append(f"| {r['backend']} | **{r['status']}** — {r['reason']} | — | — | — | — | — | — | — | — |")
                 continue
             a, g = r["aggregate"], r["gate"]
             pc = r.get("project_check")
             pcs = "—" if not pc else f"{pc['summary'].get('errors')} err / {pc['summary'].get('warnings')} avert."
             fg = r["family_gate"]
             fam = "**OK**" if fg["passed"] else "**ÉCHEC** (" + ", ".join(fg["main_missing"]) + ")"
+            ent = r["entities"]["single_region_ok"]
             lines.append(
-                f"| {r['backend']} | ok | {fam} | {'**OK**' if g['passed'] else '**ÉCHEC** (' + ', '.join(g['required_missing']) + ')'} "
+                f"| {r['backend']} | ok | {fam} | {ent} | {'**OK**' if g['passed'] else '**ÉCHEC** (' + ', '.join(g['required_missing']) + ')'} "
                 f"| {a['protected_present']} | {a['mean_union_iou_protected']} | {a['mean_edge_f_protected']} "
                 f"| {a['regions']} | {pcs} |")
         for r in case["results"]:
             if r["status"] != "ok":
                 continue
+            lines += ["", f"### {r['backend']} — entités", "",
+                      "| entité | sujet | IoU (1 région) | régions pures | fusionnée avec | entité OK |",
+                      "|---|---|---|---|---|---|"]
+            for f in r["family_gate"]["families"]:
+                lines.append(f"| {f['family']} | {'oui' if f['main_subject'] else ''} | {f['best_single_iou']} "
+                             f"| {f['pure_regions']} | {', '.join(f['merged_with']) or '—'} "
+                             f"| {'oui' if f['entity_ok'] else '**non**'} |")
             lines += ["", f"### {r['backend']} — détail par objet", "",
                       "| objet | requis | présent | IoU (union) | IoU (1 région) | contour/trait F | régions | trou |",
                       "|---|---|---|---|---|---|---|---|"]
@@ -199,6 +218,8 @@ def render_summary(report: dict) -> str:
     lines += ["", "## Lecture", "",
               "- Une instance est *présente* si l'union des régions majoritairement contenues dans l'objet couvre au moins 50 % de IoU.",
               "- La porte « sujets principaux » échoue dès qu'un objet requis manque, quel que soit le score des autres.",
+              "- *Entité en 1 région* : une seule région couvre l'entité (IoU ≥ 0,8) sans couvrir 50 % d'une autre entité "
+              "(sous-segmentation) ; *régions pures* compte les morceaux (sur-segmentation).",
               "- Fixtures synthétiques : ces chiffres valident la métrique et la chaîne, **ils ne classent pas** les modèles sur de vraies illustrations.",
               "- `skipped` = poids/CLI absents, pas un échec du modèle. Aucune valeur n'est remplacée par une estimation.", ""]
     return "\n".join(lines)

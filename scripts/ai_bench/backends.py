@@ -101,6 +101,23 @@ class Oracle:
         return BackendResult(self.name, "ok", regions=regions, label_map=labels, meta={"control": True})
 
 
+class EntityOracle:
+    """Temoin positif au niveau entite : une region par famille (masque or de la famille). Montre qu'un
+    oracle de PARTIES (`oracle`) n'est pas un oracle d'ENTITES : la montagne multicolore y est en trois."""
+
+    name = "entity_oracle"
+
+    def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        regions, labels = [], [0] * (grid.width * grid.height)
+        for index, fam in enumerate(case.get("families", []), start=1):
+            flat = _gold_flat(case_root, fam)
+            regions.append(Region(f"family:{fam['family']}", grid.pack(flat)))
+            for i, v in enumerate(flat):
+                if v:
+                    labels[i] = index
+        return BackendResult(self.name, "ok", regions=regions, label_map=labels, meta={"control": True})
+
+
 class LighthouseOnly:
     """Temoin negatif : segmente parfaitement le phare, regroupe tout le reste en une seule region."""
 
@@ -301,6 +318,7 @@ def available(cli: str | None, sam_models: str | None, sam_model: str, sam_pytho
         "cielab": Cielab(cli),
         "sam2": Sam2(sam_models, model=sam_model, python=sam_python),
         "oracle": Oracle(),
+        "entity_oracle": EntityOracle(),
         "lighthouse_only": LighthouseOnly(),
     }
 

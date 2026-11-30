@@ -18,6 +18,7 @@ import openstitch_ai_bench as bench  # noqa: E402
 import pngio  # noqa: E402
 
 CORPUS = ROOT / "tests" / "fixtures" / "ai-benchmark"
+ENTITY_MANIFEST = CORPUS / "entity-manifest.json"
 FAKE_WORKER = Path(__file__).resolve().parent / "ai_bench_fake_worker.py"
 
 
@@ -84,6 +85,36 @@ class FixtureTests(unittest.TestCase):
             next(o for o in case["objects"] if o["semantic_id"] == "lighthouse.tower_white")["holes"], 1)
 
 
+class EntityFixtureTests(unittest.TestCase):
+    """Cas « entites et parties » (SEG-ENTITY-01) : la scene doit rester impossible a resoudre par la couleur."""
+
+    def case(self):
+        return json.loads(ENTITY_MANIFEST.read_text(encoding="utf-8"))["cases"][0]
+
+    def test_entity_manifest_is_pinned_and_loadable(self):
+        manifest = bench.load_manifest(ENTITY_MANIFEST)
+        self.assertEqual(manifest["cases"][0]["case_id"], "entity-synth-01")
+        self.assertEqual(manifest["cases"][0]["rights"]["license"], "CC0-1.0")
+
+    def test_scene_covers_the_entity_traps(self):
+        case = self.case()
+        objs = {o["semantic_id"]: o for o in case["objects"]}
+        # une entite multicolore : la montagne a trois couleurs distinctes
+        mountain = {tuple(o["color_rgb"]) for o in case["objects"] if o["family"] == "mountain"}
+        self.assertEqual(len(mountain), 3)
+        # des parties separees de meme couleur : quatre tentacules, couleur du manteau
+        self.assertEqual(objs["squid.tentacles"]["components"], 4)
+        self.assertEqual(objs["squid.tentacles"]["color_rgb"], objs["squid.mantle"]["color_rgb"])
+        self.assertEqual(objs["squid.mantle"]["holes"], 1)  # l'oeil
+        # deux entites de meme couleur qui se touchent
+        self.assertEqual(objs["apple_left.fruit"]["color_rgb"], objs["apple_right.fruit"]["color_rgb"])
+        a, b = objs["apple_left.fruit"]["bbox_px"], objs["apple_right.fruit"]["bbox_px"]
+        self.assertGreaterEqual(a[0] + a[2], b[0])
+        # une couleur partagee entre deux entites eloignees (foret de la montagne / houppier)
+        self.assertEqual(objs["mountain.forest"]["color_rgb"], objs["tree.crown"]["color_rgb"])
+        self.assertIn("fabric", {f["family"] for f in case["families"] if not f["main_subject"]})
+
+
 class MetricTests(unittest.TestCase):
     def setUp(self):
         self.grid = metrics.Grid(8, 6)
@@ -125,6 +156,35 @@ class MetricTests(unittest.TestCase):
         self.assertFalse(gate["passed"])
         self.assertEqual(gate["required_missing"], ["boat.hull"])
 
+    def test_one_region_over_two_entities_is_a_merge(self):
+        # deux « pommes » 2x2 cote a cote, rendues en UNE region : chacune a IoU 0,5 avec elle,
+        # donc « presente », mais aucune n'est une entite isolee
+        left, right = self.mask([(0, 0), (1, 0), (0, 1), (1, 1)]), self.mask([(2, 0), (3, 0), (2, 1), (3, 1)])
+        both = metrics.Region("both", left | right)
+        golds = {"apple_left": left, "apple_right": right}
+        scores = [metrics.score_family(self.grid, {"family": f, "main_subject": True}, g, [both])
+                  for f, g in golds.items()]
+        metrics.family_merges(scores, golds, [both])
+        self.assertTrue(all(s.present for s in scores))
+        self.assertEqual([s.merged_with for s in scores], [["apple_right"], ["apple_left"]])
+        self.assertFalse(any(s.entity_ok for s in scores))
+
+    def test_entity_needs_one_region_not_its_parts(self):
+        # entite de trois parties : chaque partie seule reste sous le seuil d'entite
+        parts = [self.mask([(x, y) for x in range(3)]) for y in range(3)]
+        gold = parts[0] | parts[1] | parts[2]
+        regions = [metrics.Region(f"p{i}", m) for i, m in enumerate(parts)]
+        s = metrics.score_family(self.grid, {"family": "mountain", "main_subject": True}, gold, regions)
+        metrics.family_merges([s], {"mountain": gold}, regions)
+        self.assertTrue(s.present)  # union des parties
+        self.assertEqual(s.pure_regions, 3)  # sur-segmentation mesuree
+        self.assertFalse(s.entity_ok)
+        whole = [metrics.Region("whole", gold)]
+        s = metrics.score_family(self.grid, {"family": "mountain", "main_subject": True}, gold, whole)
+        metrics.family_merges([s], {"mountain": gold}, whole)
+        self.assertTrue(s.entity_ok)
+        self.assertEqual((s.pure_regions, s.merged_with), (1, []))
+
 
 class RunnerTests(unittest.TestCase):
     def test_controls_validate_the_metric(self):
@@ -145,6 +205,22 @@ class RunnerTests(unittest.TestCase):
             self.assertTrue((Path(tmp) / "summary.md").is_file())
             self.assertTrue((Path(tmp) / "compare_marine-synth-01_oracle.png").is_file())
 
+    def test_entity_controls_separate_parts_from_entities(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = run_bench(Path(tmp), "--manifest", str(ENTITY_MANIFEST), "--backends", "", "--controls")
+            parts, entities = result_of(report, "oracle"), result_of(report, "entity_oracle")
+            # l'oracle de parties passe la porte des objets mais pas celle des entites multicolores
+            self.assertTrue(parts["gate"]["passed"])
+            fam = {f["family"]: f for f in parts["family_gate"]["families"]}
+            self.assertFalse(fam["mountain"]["entity_ok"])
+            self.assertFalse(fam["squid"]["entity_ok"])
+            self.assertEqual(fam["mountain"]["pure_regions"], 3)
+            # l'oracle d'entites : six entites en une region, aucune fusion, mais parties absentes
+            self.assertEqual(entities["entities"]["single_region_ok"], "6/6")
+            self.assertEqual(entities["entities"]["merged"], [])
+            self.assertFalse(entities["gate"]["passed"])
+            self.assertIn("entités en 1 région", (Path(tmp) / "summary.md").read_text(encoding="utf-8"))
+
     def test_missing_cli_and_weights_are_explicit_skips(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = run_bench(Path(tmp), "--backends", "cielab,sam2", "--cli", str(Path(tmp) / "absent"))
@@ -153,6 +229,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(r["status"], "skipped")
                 self.assertTrue(r["reason"])
                 self.assertIsNone(r["aggregate"])  # jamais de metrique inventee
+                self.assertIsNone(r["entities"])
 
     def test_report_is_byte_reproducible(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:

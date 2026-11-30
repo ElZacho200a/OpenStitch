@@ -1,0 +1,87 @@
+# SEG-ENTITY-01 — Segmentation par entités et parties : lot L1
+
+*Lot du 2026-11-30. Banc et baseline seulement : aucun nouveau modèle installé ni exécuté, aucune intégration
+dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
+AUTO-DIGITIZE, lot AD-9).*
+
+## Objectif rappelé
+
+Une **entité** sort comme **une** région, quelle que soit sa couleur (montagne à trois couleurs) ; deux
+entités de même couleur ne fusionnent pas (deux pommes rouges qui se touchent) ; les **parties** d'une
+entité restent accessibles (tentacules d'un calamar, de la couleur du manteau).
+
+## Ce que ce lot ajoute au banc existant
+
+Pas de second banc : on étend `scripts/openstitch_ai_bench.py` (protocole, rapport et métriques de PR-01).
+
+| Élément | Où | Rôle |
+|---|---|---|
+| Cas `entity-synth-01` (CC0, 320×240 px = 160×120 mm) | `scripts/ai_bench/entity_scene.py`, `tests/fixtures/ai-benchmark/entity-manifest.json` | Montagne multicolore, calamar à 4 tentacules séparés de même couleur et œil (trou), arbre dont le houppier a la couleur de la forêt, deux pommes rouges qui se touchent, aqueduc à arches ouvertes, fond tissu en serge à deux tons. Une entité = une famille du manifeste. |
+| Sur-segmentation | `metrics.FamilyScore.pure_regions` | Nombre de régions majoritairement contenues dans l'entité. |
+| Sous-segmentation | `metrics.family_merges` → `merged_with` | La meilleure région d'une entité couvre aussi ≥ 50 % d'une autre entité. Sans ce contrôle, deux pommes rendues en une région ont chacune IoU ≈ 0,5 et paraissent « présentes ». |
+| Entité en une région | `entity_ok` | Meilleure région unique à IoU ≥ 0,8 **et** aucune fusion. Seuil provisoire : à 0,5, la roche seule d'une montagne tricolore passerait pour la montagne (IoU 0,51). |
+| Témoin `entity_oracle` | `scripts/ai_bench/backends.py` | Une région par famille : 6/6 entités, mais échoue la porte des parties. L'oracle de parties (`oracle`) fait l'inverse (3/6 entités, porte des parties OK). Les deux niveaux sont complémentaires. |
+
+    python scripts/openstitch_ai_bench.py --out out --manifest tests/fixtures/ai-benchmark/entity-manifest.json \
+      --backends cielab,sam2 --controls --cli <openstitch-cli> --sam-models <dossier> --sam-python <python avec torch+sam2>
+
+## Baseline mesurée (2026-11-30)
+
+Machine : RTX 5060 Ti 16 Go. SAM 2.1 small, génération automatique, profil `balanced` (`sam2.1_hiera_small.pt`,
+SHA-256 `6d1aa6f3…dc4d38`), environnement hors dépôt (Python 3.10, PyTorch 2.11 + CUDA 12.8).
+CIELAB : `openstitch-cli` Release compilé à `f7108dd9` (options de segmentation ajoutées depuis, #479,
+désactivées par défaut), `--max-colors 12 --skip-background no`. Runner à `467d7915` + ce lot.
+Une exécution par configuration, une image synthétique : **ces chiffres valident la chaîne et la métrique,
+ils ne classent pas les modèles sur de vraies illustrations.**
+
+### `entity-synth-01` — IoU de la meilleure région unique par entité
+
+| entité | piège | CIELAB | SAM 2.1 small auto | oracle de parties | entity_oracle |
+|---|---|---|---|---|---|
+| montagne | 3 couleurs, 1 entité | 0,50 (3 morceaux) ✗ | 0,51 (3 morceaux) ✗ | 0,51 ✗ | 1,00 ✓ |
+| aqueduc | arches (concavités) | 0,86 ✓ | 1,00 ✓ | 1,00 ✓ | 1,00 ✓ |
+| arbre | houppier couleur de la forêt | 0,72 ✗ | 1,00 ✓ | 0,76 ✗ | 1,00 ✓ |
+| calamar | tentacules séparés, même couleur | 0,80 ✓ | 0,76 ✗ (tentacules perdus) | 0,75 ✗ | 1,00 ✓ |
+| pomme gauche | même couleur, se touchent | 0,45, **fusionnée** ✗ | 0,97 ✓ | 0,98 ✓ | 1,00 ✓ |
+| pomme droite | idem | 0,46, **fusionnée** ✗ | 0,97 ✓ | 0,98 ✓ | 1,00 ✓ |
+| **entités en 1 région** | | **2/6** | **4/6** | 3/6 | 6/6 |
+| fond tissu (non sujet) | serge 2 tons | 298 régions, IoU 0,07 | 1 région, IoU 0,98 | — | — |
+| porte des parties requises | | échec : tentacules, 2 pommes | échec : tentacules | OK | échec (pas de parties) |
+
+Sur `marine-synth-01` (inchangé), aucune des deux configurations réelles ne rend le voilier ou le phare en
+une région (SAM 2.1 : 0,36 et 0,26 ; 0/2 entités), conformément aux résultats du 2026-10-26.
+
+### Lecture
+
+- **Ce que SAM 2.1 automatique fait déjà** : séparer deux objets de même couleur par leur forme (les pommes),
+  regrouper un objet bicolore compact (l'arbre), absorber un fond texturé en une région. CIELAB échoue sur
+  ces trois points par construction (couleur seule).
+- **Ce qui manque aux deux** : l'entité multicolore étendue (montagne, voilier, phare : aucun ne dépasse 0,51)
+  et les parties fines de même couleur (tentacules de 3 px absents chez SAM 2.1, pas de masque).
+- Le manque visé par SEG-ENTITY-01 est donc **réel et mesurable** sur le banc : regroupement d'entités
+  multicolores sans planner texte. Les seuils d'adoption restent à fixer sur corpus réel.
+- **Non mesuré dans ce lot** : temps d'inférence par image et pic VRAM/RAM (l'exécution complète des deux
+  cas, contrôles et chargement du modèle compris, a pris 70 s + 21 s, ce qui n'est pas un temps d'inférence),
+  1K/2K/4K et crops, nombre de retouches, cas réels (calamar, arbre, aqueduc, train photographiés).
+
+## Candidats : audit des licences (pièces publiques lues le 2026-11-30)
+
+| Candidat | Code | Poids | Verdict L1 |
+|---|---|---|---|
+| CropFormer (`qqlu/Entity`, Entityv2) | **CC BY-NC 4.0** (fichier `LICENSE` lu) | même licence annoncée par le README ; Google Drive / Hugging Face | **Exclu** de l'intégration : non commercial, incompatible avec la distribution Apache-2.0 d'OpenStitch. Comparateur de recherche hors dépôt seulement, sur décision du mainteneur. |
+| Semantic-SAM (`UX-Decoder/Semantic-SAM`) | **aucune licence publiée** (pas de fichier `LICENSE`, rien au README) | aucune licence indiquée (GitHub Releases) | **Bloqué** : « non confirmé interdit l'intégration ». Techniquement le plus proche du besoin (mode automatique, granularités 1–6 du tout aux parties), mais PyTorch 1.13.1/CUDA 11.3 et fork Detectron2. |
+| UnSAM (`frank-xwang/UnSAM`) | README : « majority … licensed under the CC-BY-NC license » ; fichier `LICENSE` introuvable | non indiquée (Google Drive, Hugging Face) | **Exclu** de l'intégration : non commercial. |
+
+Conséquence : **aucun des trois candidats ne peut être intégré via `Backend.predict` en l'état.** Les lots
+« CropFormer », « Semantic-SAM » et « UnSAM » de la fiche se réduisent à des comparaisons de recherche hors
+dépôt, à n'engager qu'après décision explicite du mainteneur (poids à télécharger, environnements CUDA anciens).
+
+## Prochaines étapes proposées
+
+1. Décision du mainteneur : autoriser ou non des comparaisons de recherche hors dépôt avec CropFormer/UnSAM
+   (CC BY-NC), et demander une licence aux auteurs de Semantic-SAM.
+2. Pistes intégrables à explorer sur ce banc : regroupement *post hoc* des masques SAM 2.1 en entités
+   (adjacence, enveloppe, cohérence de forme ; sans modèle nouveau), et SAM 2.1 à plusieurs granularités
+   (`points_per_side`, seuils) pour retrouver les parties fines.
+3. Corpus réel (AD-1/E14) : photos ou illustrations du calamar, de l'arbre, de la montagne, de l'aqueduc/train,
+   avec droits consignés ; relever temps et VRAM par image.
