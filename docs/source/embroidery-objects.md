@@ -60,24 +60,34 @@ l'inspecteur ; voir le guide utilisateur, *Viseur de centre*).
 
 **Remplissages radial et en spirale** (`RadialFillParams`, HP-STI-008 ; `SpiralFillParams`,
 HP-STI-009 ; code `radial_fill.cpp`, `spiral_fill.cpp`). Le radial coud des rayons depuis le centre
-(plus nombreux vers l'extérieur, densité constante à la périphérie), un rayon sur deux en
-aller-retour ; la spirale suit une spirale d'Archimède de pas `row_spacing`. Sur une forme non
-étoilée par rapport au centre (bras, tentacules, trous), un rayon ou un tour traverse plusieurs
-fois la région : le tracé brut saute d'un bras à l'autre à chaque rayon (aller et retour) ou à
-chaque tour. Les deux remplissages passent donc par `route_parts` (`fill_geometry.hpp`) : les
-portions rognées sont réordonnées, au plus proche, en préférant une liaison qui reste dans la
-région (cousue si elle fait au plus `min(5 mm, 2 × stitch_length)`), de sorte qu'un bras se coud
-d'un seul tenant avant de passer au suivant. La recherche est indexée en grille (extrémités des
-portions par cellule, anneaux de cellules visités par distance croissante) et départagée par
-(distance², rang de portion, sens) : même parcours que l'ancien balayage quadratique, mais sans
-son plafond de 2 048 portions, au-delà duquel la spirale renonçait à tout routage.
+(plus nombreux vers l'extérieur, densité constante à la périphérie), en aller-retour ; la spirale
+suit une spirale d'Archimède de pas `row_spacing`. Sur une forme non étoilée par rapport au
+centre (bras, tentacules, trous), un rayon ou un tour traverse plusieurs fois la région : cousu
+dans l'ordre brut, le tracé saute d'un bras à l'autre à chaque rayon (aller et retour) ou à chaque
+tour, d'où des coupes en masse.
+
+- **Radial : balayage en bandes.** Les rayons sont parcourus dans l'ordre angulaire ; chaque
+  portion de rayon prolonge la *bande* ouverte qu'elle recouvre le plus radialement ; une bande
+  que le rayon traverse sans la prolonger est close, une portion orpheline en ouvre une. Une
+  bande (un bras) est cousue d'un seul tenant en aller-retour, puis l'aiguille passe à la bande
+  dont un départ (sens de parcours, sens du premier rayon) est joignable par une liaison
+  intérieure courte, sinon à la plus proche. Les liaisons d'au plus `min(5 mm, 2 ×
+  stitch_length)` sont cousues avec une tolérance de bord de 25 µm (une corde de bord concave
+  entre deux rayons voisins n'est pas un saut). Forme étoilée : une seule bande, l'ordre
+  historique.
+- **Spirale : `route_parts`** (`fill_geometry.hpp`). Les arcs rognés sont réordonnés au plus
+  proche en préférant une liaison intérieure courte. Recherche indexée en grille (extrémités par
+  cellule, anneaux de cellules par distance croissante), départage (distance², rang, sens) : même
+  parcours que l'ancien balayage quadratique, sans son plafond de 2 048 portions au-delà duquel
+  la spirale n'était plus routée du tout.
 
 Mesure (2026-11-30, 6 projets réels dont tous les remplissages sont convertis dans chaque type,
-export DST par défaut) : coupes radial 8 323 → 2 841, spirale 4 054 → 2 630 (tatami 3 162,
-concentrique 2 581, inchangés). Sur Tentabrode converti en radial, les points de liaison cachée
-passent de 26 403 à 2 404 et le total de points de 56 780 à 34 747. Limite connue : une liaison
-cachée vers la portion suivante peut encore passer sur une zone déjà cousue (trait clair visible
-au rendu sur les grandes formes à bras).
+export DST par défaut) : coupes radial 8 323 → 3 116, spirale 4 054 → 2 630 (tatami 3 162,
+concentrique 2 581, inchangés). Liaisons visibles (brins cousus hors de la direction attendue que
+rien ne recouvre ensuite) sur le grand objet de Tentabrode : radial 660 → 279 mm, spirale
+834 → 736 mm. Un routage glouton du radial donnait un peu moins de coupes (2 841) mais 908 mm de
+liaisons visibles (stries croisées au rendu) : écarté. Limite : la spirale garde le routage
+glouton ; une liaison peut encore y passer sur une zone déjà cousue.
 
 Le remplissage directionnel est détaillé dans son chapitre (*Remplissage
 directionnel*) ; il se crée par conversion d'un tatami (inspecteur) ou via

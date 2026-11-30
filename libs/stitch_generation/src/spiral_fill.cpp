@@ -52,7 +52,7 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
     // de `bridge`), sinon la plus proche tout court (saut). Départage total par (distance², rang
     // de portion, sens) : même ordre que l'ancien balayage quadratique, donc même résultat ;
     // l'index en grille des extrémités le rend quasi linéaire (formes à milliers de fragments :
-    // grands remplissages radiaux ou en spirale sur une forme à bras).
+    // grande spirale sur une forme à bras, anneaux centrés).
     struct Choice {
         double distance2 = std::numeric_limits<double>::infinity();
         std::size_t run = 0;
