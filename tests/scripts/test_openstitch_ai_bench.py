@@ -17,6 +17,7 @@ import fixtures  # noqa: E402
 import metrics  # noqa: E402
 import openstitch_ai_bench as bench  # noqa: E402
 import pngio  # noqa: E402
+import points_probe  # noqa: E402
 
 CORPUS = ROOT / "tests" / "fixtures" / "ai-benchmark"
 ENTITY_MANIFEST = CORPUS / "entity-manifest.json"
@@ -242,6 +243,32 @@ class EntityGroupTests(unittest.TestCase):
             # limite connue : le faux worker rend la serge du fond en centaines de bandes ; elles
             # s'enchainent et un groupe avale toute la scene. La metrique doit le signaler.
             self.assertTrue(grouped["entities"]["entity_regions_spanning"])
+
+
+class PointsProbeTests(unittest.TestCase):
+    """Test d'entite par points (images reelles sans masque or)."""
+
+    def setUp(self):
+        self.grid = metrics.Grid(7, 5)
+
+    def test_point_bit_matches_grid_packing(self):
+        flat = bytearray(7 * 5)
+        flat[3 * 7 + 6] = 1
+        self.assertEqual(self.grid.pack(flat), points_probe.point_bit(self.grid, 6, 3))
+
+    def test_entity_needs_all_positive_points_and_no_negative(self):
+        def rect(x0, x1):
+            return self.grid.pack(bytes(1 if x0 <= x < x1 else 0 for y in range(5) for x in range(7)))
+        ent = {"pos": [[0, 0], [3, 2]], "neg": [[6, 4]]}
+        part = [metrics.Region("part", rect(0, 2))]
+        self.assertFalse(points_probe.entity_ok(ent, points_probe.best_region(self.grid, part, ent)))
+        whole = part + [metrics.Region("whole", rect(0, 5))]
+        found = points_probe.best_region(self.grid, whole, ent)
+        self.assertEqual((found[0].region_id, found[1], found[2]), ("whole", 2, 0))
+        self.assertTrue(points_probe.entity_ok(ent, found))
+        # une region qui deborde sur un point negatif ne compte pas, meme si elle couvre tout le reste
+        self.assertFalse(points_probe.entity_ok(
+            ent, points_probe.best_region(self.grid, [metrics.Region("all", rect(0, 7))], ent)))
 
 
 class RunnerTests(unittest.TestCase):

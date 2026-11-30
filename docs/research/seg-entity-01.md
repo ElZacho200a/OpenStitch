@@ -1,6 +1,6 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L3
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L4
 
-*Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1). Aucun nouveau modèle installé ni exécuté, aucune intégration
+*Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1 ; L4 : première image réelle). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
 AUTO-DIGITIZE, lot AD-9).*
 
@@ -160,6 +160,50 @@ Python pur), pas un temps d'inférence. VRAM non mesurée.
   profil) ; le voilier et le phare comme entités (0,78 et 0,40, au mieux).
 - Aucun groupe à cheval sur plusieurs entités, aucune fusion des pommes, dans les six configurations.
 
+## L4 — première image réelle, test par points (2026-12-01)
+
+Image : illustration brodée « galion au couchant » fournie par l'utilisateur (3840×2160, réduite à 1000×562).
+**Droits non consignés : l'image et ses points restent dans un corpus local hors dépôt**, rien n'est publié.
+
+- **Protocole** (`scripts/ai_bench/points_probe.py`) : pas de masque or, mais quelques points par entité. Un
+  point `pos` par partie de couleur différente (coque, voile sombre, voile jaune, voile rouge, voile claire du
+  galion) et des points `neg` à refuser (nuages voisins, mer sous la coque). Une entité est rendue en une
+  région si une même région contient tous ses `pos` et aucun `neg`. C'est une condition nécessaire, pas
+  suffisante : chaque configuration produit une image de contrôle, inspectée à l'œil.
+- Cinq entités : galion (5 `pos`, 3 `neg`), voilier du centre, voilier de droite (petit, sur les collines),
+  soleil, falaise rouge et bleue (multicolore).
+
+| configuration | entités en 1 région | durée du backend | régions |
+|---|---|---|---|
+| CIELAB (`openstitch-cli` à `f7108dd9`) | 1/5 (soleil seul) | 4,4 s | 305 |
+| SAM 2.1 `balanced` | 4/5 (voilier de droite absent) | 15,8 s | 55 |
+| SAM 2.1 `balanced` + regroupement | 4/5 (voilier de droite **fusionné** : groupe abusif) | + 1,6 s | 56 |
+| SAM 2.1 `detail` | **5/5** | 24,6 s | 101 |
+| SAM 2.1 `detail` + regroupement | 5/5 | + 2,4 s | 103 |
+| SAM 2.1 `balanced+detail` | 5/5 | 28,7 s | 156 |
+| SAM 2.1 `balanced+detail` + regroupement | 5/5 | + 4,6 s | 161 |
+
+Durées : démarrage du worker, chargement du modèle, inférence et décodage des masques (pas un temps
+d'inférence seul) ; regroupement en Python pur sur 1000×562. VRAM non mesurée.
+
+**Inspection des images de contrôle** :
+
+- SAM 2.1 rend le galion en **une** silhouette propre : coque, quatre voiles de couleurs différentes,
+  mâts et pavillon, sans les nuages voisins. Il ne manque qu'une partie du beaupré à gauche. Les espaces de
+  ciel entre les haubans sont inclus dans la silhouette.
+- CIELAB ne rend en une région que le soleil ; galion, voiliers et falaise
+  sont éclatés par couleur.
+- **Le regroupement L2 n'apporte rien ici et nuit** : en `balanced`, il fabrique un groupe qui avale le
+  voilier de droite, les collines, des bandes de ciel et la mer devant la falaise. C'est le défaut du fond
+  fragmenté observé avec le faux worker, cette fois sur une vraie image. Le test par points ne le voit que
+  parce qu'un point `neg` tombe sur les collines ; il faut l'image de contrôle pour en voir l'étendue.
+
+**Lecture** : sur cette image (illustration à contours noirs épais, cas favorable), le besoin d'entités est
+couvert par SAM 2.1 seul, à condition d'utiliser le profil `detail` pour les petits objets. Le regroupement
+géométrique, utile sur la montagne synthétique, n'est **pas** à porter tel quel : il crée des groupes abusifs
+dès que le fond est en plusieurs morceaux. Une image ne fait pas un corpus. Les parties ne sont pas mesurées
+ici (pas de points par partie).
+
 ## Prochaines étapes proposées
 
 1. Décision du mainteneur : autoriser ou non des comparaisons de recherche hors dépôt avec CropFormer/UnSAM
@@ -167,5 +211,5 @@ Python pur), pas un temps d'inférence. VRAM non mesurée.
 2. Corpus réel (AD-1/E14) : photos ou illustrations du calamar, de l'arbre, de la montagne, de l'aqueduc/train,
    avec droits consignés ; relever temps et VRAM par image. **Préalable** à toute conclusion sur le
    regroupement L2 et à son portage en C++ : deux scènes synthétiques ne suffisent pas.
-3. Robustesse du regroupement au fond fragmenté (garde de taille ou de bord sur les atomes, à juger sur corpus
-   réel et non sur ce banc) ; parties fines (tentacules) toujours absentes des masques SAM 2.1 : invites ciblées ou autre segmenteur.
+3. Regroupement L2 : ne pas le porter tel quel (groupe abusif sur l'image réelle) ; le reprendre seulement
+   avec une garde contre le fond fragmenté, jugée sur plusieurs images réelles ; parties fines (tentacules) toujours absentes des masques SAM 2.1 : invites ciblées ou autre segmenteur.
