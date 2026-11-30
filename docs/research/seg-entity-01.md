@@ -1,6 +1,6 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lot L1
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 et L2
 
-*Lot du 2026-11-30. Banc et baseline seulement : aucun nouveau modèle installé ni exécuté, aucune intégration
+*Lots du 2026-11-30 (L1 : banc et baseline ; L2 : regroupement post hoc). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
 AUTO-DIGITIZE, lot AD-9).*
 
@@ -23,7 +23,7 @@ Pas de second banc : on étend `scripts/openstitch_ai_bench.py` (protocole, rapp
 | Témoin `entity_oracle` | `scripts/ai_bench/backends.py` | Une région par famille : 6/6 entités, mais échoue la porte des parties. L'oracle de parties (`oracle`) fait l'inverse (3/6 entités, porte des parties OK). Les deux niveaux sont complémentaires. |
 
     python scripts/openstitch_ai_bench.py --out out --manifest tests/fixtures/ai-benchmark/entity-manifest.json \
-      --backends cielab,sam2 --controls --cli <openstitch-cli> --sam-models <dossier> --sam-python <python avec torch+sam2>
+      --backends cielab,sam2,sam2_entities --controls --cli <openstitch-cli> --sam-models <dossier> --sam-python <python avec torch+sam2>
 
 ## Baseline mesurée (2026-11-30)
 
@@ -76,12 +76,68 @@ Conséquence : **aucun des trois candidats ne peut être intégré via `Backend.
 « CropFormer », « Semantic-SAM » et « UnSAM » de la fiche se réduisent à des comparaisons de recherche hors
 dépôt, à n'engager qu'après décision explicite du mainteneur (poids à télécharger, environnements CUDA anciens).
 
+## L2 — regroupement *post hoc* des masques SAM 2.1 (2026-11-30)
+
+Piste intégrable sans nouveau modèle : `scripts/ai_bench/entity_group.py`, backend `sam2_entities`
+(mêmes masques que `sam2`, une seule inférence partagée). Python pur, entiers, déterministe.
+
+- **Méthode** : partition visible (le plus petit masque l'emporte, pixels non couverts = étiquette 0),
+  atomes 4-connexes, fond = atome qui touche au moins deux bords de l'image, puis agglomération de la paire
+  adjacente au plus fort rapport *contact / min(périmètres)* tant qu'il vaut au moins **0,25**. Les parties
+  d'un objet s'emboîtent (la neige borde la roche sur une grande part de son contour) ; deux objets
+  distincts se touchent seulement (deux pommes rondes : ≈ 0,1).
+- **Seuil fixé avant la mesure**, ni appris ni ajusté ; balayage de sensibilité ci-dessous, à titre
+  d'information seulement.
+- **Sortie hiérarchique** : les masques d'origine restent les *parties* ; les groupes forment un niveau
+  *entité* (`BackendResult.entity_regions`) noté seulement par les métriques d'entités. Sans cette séparation,
+  la région « montagne » passait pour pure dans la roche (≥ 50 % de sa surface) et faisait tomber l'IoU
+  d'union de la roche de 0,99 à 0,50 : artefact de notation, pas un effet réel.
+- **Nouvelle mesure de garde** : `entities.entity_regions_spanning` liste les régions du niveau entité qui
+  couvrent au moins 50 % de deux familles ou plus (regroupement abusif). Un tel groupe peut avaler toute la
+  scène sans être la meilleure région d'aucune entité, donc rester invisible pour `merged_with`.
+
+### Résultats (SAM 2.1 small, `balanced`, mêmes poids qu'en L1 ; trois exécutions identiques)
+
+| cas / entité | `sam2` | `sam2_entities` |
+|---|---|---|
+| montagne | 0,51 ✗ | **0,98 ✓** |
+| aqueduc, arbre, pommes | ✓ (inchangé) | ✓ (inchangé, pommes **non** fusionnées) |
+| calamar | 0,76 ✗ | 0,76 ✗ (tentacules toujours hors des masques) |
+| **entités en 1 région** (`entity-synth-01`) | **4/6** | **5/6** |
+| voilier (`marine-synth-01`) | 0,36 ✗ | 0,78 ✗ (sous le seuil de 0,8) |
+| phare | 0,26 ✗ | 0,31 ✗ |
+| **entités en 1 région** (`marine-synth-01`) | 0/2 | 0/2 |
+| parties (objets, porte, protégés) | — | **identiques** à `sam2` sur les deux cas |
+| groupes à cheval sur plusieurs entités | — | aucun sur les deux cas |
+
+### Sensibilité au seuil (information, pas réglage)
+
+| seuil | 0,10 | 0,15 | 0,20 | **0,25** | 0,30 | 0,40 | 0,50 |
+|---|---|---|---|---|---|---|---|
+| montagne | 0,98 ✓ | 0,98 ✓ | 0,98 ✓ | **0,98 ✓** | 0,56 | 0,51 | 0,51 |
+| calamar | 0,91 ✓ | 0,91 ✓ | 0,76 | **0,76** | 0,76 | 0,76 | 0,76 |
+| voilier | 0,36 | 0,60 | 0,60 | **0,78** | 0,78 | 0,78 | 0,51 |
+| phare | 0,26 | 0,38 | 0,31 | **0,31** | 0,40 | 0,26 | 0,26 |
+
+Aucun seuil ne règle tout : la montagne demande ≤ 0,25 (0,25 est donc au bord), le calamar complet
+(tentacules non couverts recollés au manteau) ≤ 0,15, seuil auquel le voilier se dégrade. Les pommes ne
+fusionnent à aucun seuil testé.
+
+### Limites établies
+
+- **Fond fragmenté** : avec le faux worker des tests (un masque par composante de couleur, donc la serge
+  en centaines de bandes), les bandes s'enchaînent et un groupe avale toute la scène (2/6 entités, groupe à
+  cheval sur les six). Le regroupement suppose un fond rendu en un seul masque, ce que SAM 2.1 a fait ici ;
+  une vraie photo de tissu reste à vérifier. Test `test_sam2_entities_scores_parts_on_parts_only`.
+- Une partie absente des masques ne peut pas être regroupée (tentacules à 0,25).
+- Deux images synthétiques seulement ; temps du regroupement (Python pur, 320×240) non mesuré.
+
 ## Prochaines étapes proposées
 
 1. Décision du mainteneur : autoriser ou non des comparaisons de recherche hors dépôt avec CropFormer/UnSAM
    (CC BY-NC), et demander une licence aux auteurs de Semantic-SAM.
-2. Pistes intégrables à explorer sur ce banc : regroupement *post hoc* des masques SAM 2.1 en entités
-   (adjacence, enveloppe, cohérence de forme ; sans modèle nouveau), et SAM 2.1 à plusieurs granularités
-   (`points_per_side`, seuils) pour retrouver les parties fines.
-3. Corpus réel (AD-1/E14) : photos ou illustrations du calamar, de l'arbre, de la montagne, de l'aqueduc/train,
-   avec droits consignés ; relever temps et VRAM par image.
+2. Corpus réel (AD-1/E14) : photos ou illustrations du calamar, de l'arbre, de la montagne, de l'aqueduc/train,
+   avec droits consignés ; relever temps et VRAM par image. **Préalable** à toute conclusion sur le
+   regroupement L2 et à son portage en C++ : deux scènes synthétiques ne suffisent pas.
+3. Robustesse du regroupement au fond fragmenté (garde de taille ou de bord sur les atomes, à juger sur corpus
+   réel et non sur ce banc) ; SAM 2.1 à plusieurs granularités pour retrouver les parties fines.

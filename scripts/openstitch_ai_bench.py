@@ -135,8 +135,8 @@ def evaluate(case: dict, case_root: Path, backend, workdir: Path, tol_mm: float)
         gw, gh, gc, gpx = pngio.decode((case_root / fam["gold_mask"]["path"]).read_bytes())
         fgold = grid.pack(bytes(1 if v else 0 for v in pngio.to_gray(gw, gh, gc, gpx)))
         fam_golds[fam["family"]] = fgold
-        fam_scores.append(metrics.score_family(grid, fam, fgold, result.regions))
-    metrics.family_merges(fam_scores, fam_golds, result.regions)
+        fam_scores.append(metrics.score_family(grid, fam, fgold, result.regions + result.entity_regions))
+    metrics.family_merges(fam_scores, fam_golds, result.regions + result.entity_regions)
     fam_missing = [f.family for f in fam_scores if f.main_subject and not f.present]
     entry["family_gate"] = {"passed": not fam_missing, "main_missing": fam_missing,
                             "families": [f.__dict__ for f in fam_scores]}
@@ -148,6 +148,8 @@ def evaluate(case: dict, case_root: Path, backend, workdir: Path, tol_mm: float)
         "merged": sorted({f.family for f in mains if f.merged_with}),
         "mean_pure_regions": round(sum(f.pure_regions for f in mains) / len(mains), 4) if mains else None,
         "mean_best_single_iou": round(sum(f.best_single_iou or 0.0 for f in mains) / len(mains), 4) if mains else None,
+        "entity_level_regions": len(result.entity_regions),
+        "entity_regions_spanning": metrics.spanning_regions(result.entity_regions, fam_golds),
     }
 
     def mean(values):
@@ -194,6 +196,8 @@ def render_summary(report: dict) -> str:
             fg = r["family_gate"]
             fam = "**OK**" if fg["passed"] else "**ÉCHEC** (" + ", ".join(fg["main_missing"]) + ")"
             ent = r["entities"]["single_region_ok"]
+            if r["entities"]["entity_regions_spanning"]:
+                ent += f" ({len(r['entities']['entity_regions_spanning'])} groupe(s) à cheval sur plusieurs entités)"
             lines.append(
                 f"| {r['backend']} | ok | {fam} | {ent} | {'**OK**' if g['passed'] else '**ÉCHEC** (' + ', '.join(g['required_missing']) + ')'} "
                 f"| {a['protected_present']} | {a['mean_union_iou_protected']} | {a['mean_edge_f_protected']} "

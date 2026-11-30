@@ -256,6 +256,14 @@ def score_family(grid: Grid, family: dict, gold: int, regions: list[Region]) -> 
                        round(best, 4), best_id, None if u is None else round(u, 4), pure_regions=n_pure)
 
 
+def spanning_regions(regions: list[Region], golds: dict[str, int]) -> list[str]:
+    """Regions qui couvrent >= 50 % d'au moins deux familles (sujets ou non) : regroupement abusif.
+    Sert au niveau entite d'une sortie hierarchique, ou un groupe peut avaler toute la scene sans
+    etre la meilleure region d'aucune entite (donc invisible pour `family_merges`)."""
+    return [r.region_id for r in regions
+            if sum(1 for g in golds.values() if g and count(r.mask & g) / count(g) >= MERGE_COVER) >= 2]
+
+
 def family_merges(scores: list[FamilyScore], golds: dict[str, int], regions: list[Region]) -> None:
     """Sous-segmentation par entite (SEG-ENTITY-01) : la meilleure region d'une entite couvre-t-elle
     aussi >= 50 % d'une autre entite ? Deux pommes de meme couleur rendues en une seule region ont

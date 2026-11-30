@@ -3,7 +3,9 @@
 
 - `cielab`  : baseline OpenStitch actuelle (`openstitch-cli project digitize`), skip si CLI absent.
 - `sam2`    : worker SAM 2.1 existant (JSON Lines v1), skip si poids/environnement absents.
-- `oracle`, `lighthouse_only` : temoins de controle de la metrique (jamais compares a un vrai modele).
+- `sam2_entities` : memes masques SAM 2.1, plus des regions « entite » regroupees apres coup
+  (`entity_group.py`, geometrique, sans nouveau modele) ; une seule inference partagee avec `sam2`.
+- `oracle`, `entity_oracle`, `lighthouse_only` : temoins de controle de la metrique (jamais compares a un vrai modele).
 
 Un backend retourne `BackendResult` ; ni score ni masque n'est jamais invente : un backend
 indisponible rend status="skipped" avec la raison.
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import entity_group  # noqa: E402
 import pngio  # noqa: E402
 from metrics import Grid, Region  # noqa: E402
 
@@ -37,6 +40,9 @@ class BackendResult:
     regions: list[Region] = field(default_factory=list)
     meta: dict = field(default_factory=dict)
     label_map: list[int] | None = None  # etiquettes par pixel, pour les images de comparaison
+    # niveau « entite » d'une sortie hierarchique : note seulement par les metriques d'entites,
+    # jamais par celles des parties (une region-entite n'est pas une partie)
+    entity_regions: list[Region] = field(default_factory=list)
     project_check: dict | None = None
     project_check_reason: str = ""
 
@@ -201,6 +207,7 @@ class Sam2:
         self.python = python or sys.executable
         self.worker = worker or Path(__file__).resolve().parents[2] / "sam-worker" / "openstitch_sam_worker.py"
         self.timeout = timeout
+        self._last: tuple[str, BackendResult] | None = None  # partage avec sam2_entities (meme cas)
 
     CHECKPOINTS = {"tiny": "sam2.1_hiera_tiny.pt", "small": "sam2.1_hiera_small.pt",
                    "base_plus": "sam2.1_hiera_base_plus.pt", "large": "sam2.1_hiera_large.pt"}
@@ -224,6 +231,14 @@ class Sam2:
                 return msg
 
     def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        key = f"{case['case_id']}|{case['source'].get('sha256', '')}|{workdir}"
+        if self._last is not None and self._last[0] == key:
+            return self._last[1]
+        result = self._run(case, case_root, grid, workdir)
+        self._last = (key, result)
+        return result
+
+    def _run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
         if not self.models_dir:
             return BackendResult(self.name, "skipped", "poids absents : definir --sam-models ou OPENSTITCH_SAM_MODELS")
         ckpt = Path(self.models_dir) / self.CHECKPOINTS.get(self.model, "")
@@ -309,14 +324,40 @@ class Sam2:
                     pass
 
 
+class Sam2Entities:
+    """SAM 2.1 automatique + regroupement post hoc en entites. Rend les masques d'origine (parties)
+    ET les regions de groupe : hierarchie entite -> parties, comme le demande SEG-ENTITY-01."""
+
+    name = "sam2_entities"
+
+    def __init__(self, sam: Sam2) -> None:
+        self.sam = sam
+
+    def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        base = self.sam.run(case, case_root, grid, workdir)
+        if base.status != "ok":
+            return BackendResult(self.name, base.status, base.reason, meta=dict(base.meta))
+        groups, trace = entity_group.group_regions(grid, base.regions)
+        labels = list(base.label_map or [0] * (grid.width * grid.height))
+        offset = 1 + max(labels, default=0)
+        for k, g in enumerate(groups):
+            for i, v in enumerate(grid.unpack(g.mask)):
+                if v:
+                    labels[i] = offset + k
+        meta = {**base.meta, "grouping": trace}
+        return BackendResult(self.name, "ok", regions=base.regions, entity_regions=groups, label_map=labels, meta=meta)
+
+
 def available(cli: str | None, sam_models: str | None, sam_model: str, sam_python: str | None,
               pipelines: dict | None = None) -> dict:
     pools = {name: PlanThenSegment(name, p.get("planner"), p.get("segmenter"), name)
              for name, p in (pipelines or {}).items()}
+    sam = Sam2(sam_models, model=sam_model, python=sam_python)
     return {
         **pools,
         "cielab": Cielab(cli),
-        "sam2": Sam2(sam_models, model=sam_model, python=sam_python),
+        "sam2": sam,
+        "sam2_entities": Sam2Entities(sam),
         "oracle": Oracle(),
         "entity_oracle": EntityOracle(),
         "lighthouse_only": LighthouseOnly(),

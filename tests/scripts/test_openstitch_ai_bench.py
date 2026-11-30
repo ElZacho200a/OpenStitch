@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts" / "ai_bench"))
 
 import backends as bk  # noqa: E402
+import entity_group  # noqa: E402
 import fixtures  # noqa: E402
 import metrics  # noqa: E402
 import openstitch_ai_bench as bench  # noqa: E402
@@ -184,6 +185,63 @@ class MetricTests(unittest.TestCase):
         metrics.family_merges([s], {"mountain": gold}, whole)
         self.assertTrue(s.entity_ok)
         self.assertEqual((s.pure_regions, s.merged_with), (1, []))
+
+
+class EntityGroupTests(unittest.TestCase):
+    """Regroupement post hoc (SEG-ENTITY-01 L2) : parties emboitees regroupees, objets qui se touchent separes."""
+
+    def setUp(self):
+        self.grid = metrics.Grid(20, 12)
+
+    def rect(self, x0, y0, x1, y1):
+        return self.grid.pack(bytes(1 if x0 <= x < x1 and y0 <= y < y1 else 0
+                                    for y in range(self.grid.height) for x in range(self.grid.width)))
+
+    def regions(self, *masks):
+        full = self.rect(0, 0, self.grid.width, self.grid.height)
+        return [metrics.Region("bg", full)] + [metrics.Region(f"r{i}", m) for i, m in enumerate(masks)]
+
+    def test_interlocking_parts_become_one_entity(self):
+        # « neige » sur « roche » : frontiere commune = 6 px pour un contour de 18 px (0,33 >= 0,25)
+        snow, rock = self.rect(2, 2, 8, 5), self.rect(2, 5, 8, 8)
+        groups, trace = entity_group.group_regions(self.grid, self.regions(snow, rock))
+        self.assertEqual([g.mask for g in groups], [snow | rock])
+        self.assertEqual(trace["background_atoms"], 1)  # le fond touche les quatre bords : jamais regroupe
+
+    def test_objects_that_only_touch_stay_apart(self):
+        # deux « pommes » 4x4 qui se touchent sur 1 px de cote : 1/16 < 0,25
+        left, right = self.rect(2, 2, 6, 6), self.rect(6, 5, 10, 9)
+        groups, _ = entity_group.group_regions(self.grid, self.regions(left, right))
+        self.assertEqual(groups, [])
+
+    def test_grouping_is_deterministic_and_keeps_parts(self):
+        masks = [self.rect(2, 2, 8, 5), self.rect(2, 5, 8, 8), self.rect(12, 2, 16, 6), self.rect(16, 5, 19, 9)]
+        first, _ = entity_group.group_regions(self.grid, self.regions(*masks))
+        second, _ = entity_group.group_regions(self.grid, self.regions(*reversed(masks)))
+        self.assertEqual([g.mask for g in first], [g.mask for g in second])
+
+    def test_sam2_entities_scores_parts_on_parts_only(self):
+        # faux worker : un masque par composante de couleur ; la montagne tricolore n'est une
+        # entite qu'au niveau des groupes, et une seule inference sert les deux backends
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            models = tmp / "models"
+            models.mkdir()
+            (models / "sam2.1_hiera_small.pt").write_bytes(b"fake-weights")
+            sam = bk.Sam2(str(models), worker=FAKE_WORKER, timeout=60)
+            calls = []
+            real = sam._run
+            sam._run = lambda *a: calls.append(1) or real(*a)
+            case = bench.load_manifest(ENTITY_MANIFEST)["cases"][0]
+            plain, _ = bench.evaluate(case, CORPUS, sam, tmp / "w", 0.5)
+            grouped, res = bench.evaluate(case, CORPUS, bk.Sam2Entities(sam), tmp / "w", 0.5)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(grouped["objects"], plain["objects"])  # parties inchangees
+            self.assertGreater(len(res.entity_regions), 0)
+            self.assertEqual(plain["entities"]["entity_regions_spanning"], [])
+            # limite connue : le faux worker rend la serge du fond en centaines de bandes ; elles
+            # s'enchainent et un groupe avale toute la scene. La metrique doit le signaler.
+            self.assertTrue(grouped["entities"]["entity_regions_spanning"])
 
 
 class RunnerTests(unittest.TestCase):
