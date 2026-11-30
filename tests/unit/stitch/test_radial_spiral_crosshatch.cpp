@@ -204,6 +204,84 @@ TEST_CASE("spiral fill: fragment routing never stitches across a concavity") {
     CHECK(jumps > 0); // les traversées de l'espace vide restent des sauts
 }
 
+namespace {
+
+// Peigne : barre de base de 5 mm et `teeth` dents de `tooth` mm de large et `height` mm de haut,
+// séparées par `tooth` mm de vide. Chaque rayon ou tour de spirale traverse plusieurs dents.
+geometry::PathSet comb(int teeth, double tooth, double height) {
+    std::vector<Vec2um> pts;
+    pts.push_back(um(0, 0));
+    const double width = (2 * teeth - 1) * tooth;
+    pts.push_back(um(width, 0));
+    for (int t = teeth - 1; t >= 0; --t) {
+        const double x0 = 2 * t * tooth;
+        pts.push_back(um(x0 + tooth, height));
+        pts.push_back(um(x0, height));
+        if (t > 0) {
+            pts.push_back(um(x0, 5));
+            pts.push_back(um(x0 - tooth, 5));
+        }
+    }
+    // Retour au départ par le bord gauche (la première dent descend jusqu'à la base).
+    return geometry::PathSet{polygon(pts), {}};
+}
+
+struct LinkStats {
+    std::size_t jumps = 0;
+    bool inside = true;
+    bool short_enough = true;
+};
+
+LinkStats link_stats(const geometry::PathSet& region, const std::vector<FillStitch>& stitches) {
+    const RegionSegmentTester tester(region);
+    LinkStats s;
+    for (std::size_t i = 1; i < stitches.size(); ++i) {
+        if (stitches[i].jump) {
+            ++s.jumps;
+            continue;
+        }
+        s.inside =
+            s.inside && tester.stays_inside(stitches[i - 1].pos, stitches[i].pos, Micrometers{25});
+        s.short_enough = s.short_enough && dist_um(stitches[i - 1], stitches[i]) <= 3'001.0;
+    }
+    return s;
+}
+
+} // namespace
+
+// Coupes du radial : avant le routage des portions, chaque rayon qui traversait plusieurs dents
+// sautait d'une dent à l'autre à l'aller puis au retour (des centaines de sauts sur ce peigne).
+TEST_CASE("radial fill: a ray crossing several arms does not jump between them on every ray") {
+    const geometry::PathSet region = comb(6, 4.0, 30.0);
+    document::RadialFillParams p;
+    p.inset = Micrometers{0};
+    const auto stitches = fill_radial(region, p);
+    REQUIRE(stitches.size() > 500);
+    CHECK(fill_radial(region, p) == stitches); // routage déterministe
+    const LinkStats s = link_stats(region, stitches);
+    INFO("sauts : " << s.jumps);
+    CHECK(s.jumps <= 30);
+    CHECK(s.inside);
+    CHECK(s.short_enough);
+}
+
+// Coupes de la spirale : au-delà de 2 048 portions, l'ancien routeur quadratique renonçait et
+// chaque traversée de dent devenait un saut. L'index en grille route toutes les portions.
+TEST_CASE("spiral fill: thousands of fragments are still routed arm by arm") {
+    const geometry::PathSet region = comb(24, 1.5, 70.0);
+    document::SpiralFillParams p;
+    p.inset = Micrometers{0};
+    p.row_spacing = Micrometers{250};
+    const auto stitches = fill_spiral(region, p);
+    REQUIRE(stitches.size() > 5'000);
+    CHECK(fill_spiral(region, p) == stitches);
+    const LinkStats s = link_stats(region, stitches);
+    INFO("sauts : " << s.jumps);
+    CHECK(s.jumps <= 150);
+    CHECK(s.inside);
+    CHECK(s.short_enough);
+}
+
 TEST_CASE("spiral fill: a 25 um edge tolerance is not a shortcut through blank fabric") {
     const RegionSegmentTester box(square(20));
     const Vec2um inner = um(1, 10);

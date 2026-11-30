@@ -2,8 +2,8 @@
 
 - **PDF** : `docs/build/OpenStitch-Studio-Documentation.pdf`
 - **Existe** : oui
-- **Pages** : 349
-- **Taille** : 2579.1 Kio (2641048 octets)
+- **Pages** : 351
+- **Taille** : 2593.5 Kio (2655701 octets)
 - **Chaîne** : python-markdown -> HTML/CSS -> xhtml2pdf (reportlab), SVG via svglib
 - **Commande** : `docs\scripts\build-docs.ps1` (ou `python docs/scripts/build-docs.py`)
 - **Chapitres produits** : 56
@@ -67,4 +67,5 @@
 - Annexe — Audit du dépôt
 
 ## Contrôles de cohérence
-- ✅ Aucun problème bloquant (liens d'images, fichiers source, marqueurs TODO_DOC, secrets, chapitres vides).
+**Problèmes (bloquants) :**
+- ⛔ Lien vers un chapitre inconnu (index.md) : scripting.md

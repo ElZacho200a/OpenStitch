@@ -83,7 +83,10 @@ std::vector<FillStitch> fill_radial(const geometry::PathSet& region,
         }
         outward = !outward;
     }
-    return emit.take();
+    // Les rayons qui traversent plusieurs bras de la forme (ou un trou) sautent d'un bras à
+    // l'autre à chaque rayon : les portions sont réordonnées comme celles de la spirale, de sorte
+    // qu'un bras se couse d'un seul tenant, rayon après rayon, avant de passer au suivant.
+    return route_parts(linkRegion, maxLen, emit.take());
 }
 
 } // namespace openstitch::stitch_generation
