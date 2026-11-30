@@ -75,19 +75,26 @@ tour, d'où des coupes en masse.
   stitch_length)` sont cousues avec une tolérance de bord de 25 µm (une corde de bord concave
   entre deux rayons voisins n'est pas un saut). Forme étoilée : une seule bande, l'ordre
   historique.
-- **Spirale : `route_parts`** (`fill_geometry.hpp`). Les arcs rognés sont réordonnés au plus
-  proche en préférant une liaison intérieure courte. Recherche indexée en grille (extrémités par
-  cellule, anneaux de cellules par distance croissante), départage (distance², rang, sens) : même
-  parcours que l'ancien balayage quadratique, sans son plafond de 2 048 portions au-delà duquel
-  la spirale n'était plus routée du tout.
+- **Spirale : même balayage, par tour.** Les arcs rognés sont pris dans l'ordre de θ ; un arc
+  prolonge la bande dont le dernier arc, décalé d'un tour (2π, un `row_spacing` plus loin), le
+  recouvre le plus en angle, sinon il ouvre une bande. Chaque arc est cousu dans le sens qui le
+  rapproche de la fin de la bande (aller-retour d'un bord du bras à l'autre). Mêmes règles de
+  passage d'une bande à l'autre que le radial ; au-delà de la liaison courte, liaison
+  strictement intérieure (cousue) sinon saut. Moins de 4 arcs (spirale continue ou presque) :
+  tracé historique, portions réordonnées par `route_parts` (`fill_geometry.hpp`), qui sert
+  aussi aux anneaux centrés du concentrique. `route_parts` est indexé en grille (extrémités par
+  cellule, anneaux de cellules par distance croissante, départage (distance², rang, sens)),
+  sans l'ancien plafond de 2 048 portions au-delà duquel rien n'était routé.
 
 Mesure (2026-11-30, 6 projets réels dont tous les remplissages sont convertis dans chaque type,
-export DST par défaut) : coupes radial 8 323 → 3 116, spirale 4 054 → 2 630 (tatami 3 162,
+export DST par défaut) : coupes radial 8 323 → 3 116, spirale 4 054 → 2 967 (tatami 3 162,
 concentrique 2 581, inchangés). Liaisons visibles (brins cousus hors de la direction attendue que
 rien ne recouvre ensuite) sur le grand objet de Tentabrode : radial 660 → 279 mm, spirale
-834 → 736 mm. Un routage glouton du radial donnait un peu moins de coupes (2 841) mais 908 mm de
-liaisons visibles (stries croisées au rendu) : écarté. Limite : la spirale garde le routage
-glouton ; une liaison peut encore y passer sur une zone déjà cousue.
+834 → 381 mm. Le routage glouton seul donnait un peu moins de coupes (radial 2 841, spirale
+2 630) mais bien plus de liaisons visibles (908 et 736 mm, stries croisées au rendu) : écarté,
+de même qu'un arbitrage par objet sur le nombre de longs sauts, qui prédit mal les coupes
+finales (le linker en cache une partie). L'écart de coupes vient surtout des petits objets aux
+bords très crénelés (PhareExam), où le bord fait clignoter les portions et multiplie les bandes.
 
 Le remplissage directionnel est détaillé dans son chapitre (*Remplissage
 directionnel*) ; il se crée par conversion d'un tatami (inspecteur) ou via

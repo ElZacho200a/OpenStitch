@@ -266,18 +266,13 @@ TEST_CASE("radial fill: a ray crossing several arms does not jump between them o
     CHECK(s.short_enough);
 }
 
-// Liaisons visibles du radial : chaque dent est cousue d'un seul tenant, rayon après rayon. Les
-// longs brins cousus en travers des rayons (liaisons d'un bout de dent à un autre, posées sur du
-// déjà cousu) restent rares ; les courts allers-retours entre rayons voisins ne comptent pas.
-TEST_CASE("radial fill: each arm is sewn in one sweep with little off-ray thread") {
-    const geometry::PathSet region = comb(6, 4.0, 30.0);
-    document::RadialFillParams p;
-    p.inset = Micrometers{0};
-    p.center = um(10.0, -10.0); // sous le peigne : chaque rayon traverse plusieurs dents
-    const auto stitches = fill_radial(region, p);
-    REQUIRE(stitches.size() > 500);
-    double sewn = 0.0;
-    double offRay = 0.0;
+// Longueur (mm) des longs brins cousus (>= 1,5 mm) qui s'écartent de plus de 25° de la direction
+// attendue autour du centre (cx, cy) en mm : radiale, ou tangentielle pour la spirale. Ce sont
+// les liaisons d'un bout de bras à un autre, posées sur du déjà cousu ; les courts allers-retours
+// entre rayons ou tours voisins ne comptent pas.
+double off_direction_mm(const std::vector<FillStitch>& stitches, double cxMm, double cyMm,
+                        bool tangential) {
+    double off = 0.0;
     for (std::size_t i = 1; i < stitches.size(); ++i) {
         if (stitches[i].jump) {
             continue;
@@ -287,16 +282,29 @@ TEST_CASE("radial fill: each arm is sewn in one sweep with little off-ray thread
         const double bx = stitches[i].pos.x.value;
         const double by = stitches[i].pos.y.value;
         const double len = std::hypot(bx - ax, by - ay);
-        sewn += len;
-        const double ray = std::atan2(0.5 * (ay + by) + 10'000.0, 0.5 * (ax + bx) - 10'000.0);
-        double dev = std::fmod(std::abs(std::atan2(by - ay, bx - ax) - ray), std::numbers::pi);
+        const double expected =
+            std::atan2(0.5 * (ay + by) - cyMm * 1000.0, 0.5 * (ax + bx) - cxMm * 1000.0) +
+            (tangential ? 0.5 * std::numbers::pi : 0.0);
+        double dev = std::fmod(std::abs(std::atan2(by - ay, bx - ax) - expected), std::numbers::pi);
         dev = std::min(dev, std::numbers::pi - dev);
         if (len >= 1'500.0 && dev > 25.0 * std::numbers::pi / 180.0) {
-            offRay += len;
+            off += len;
         }
     }
-    INFO("hors rayon : " << offRay / 1000.0 << " mm sur " << sewn / 1000.0 << " mm");
-    CHECK(offRay < 10'000.0); // 14 mm avec le seul routage glouton, 6,4 mm en bandes
+    return off / 1000.0;
+}
+
+// Liaisons visibles du radial : chaque dent est cousue d'un seul tenant, rayon après rayon.
+TEST_CASE("radial fill: each arm is sewn in one sweep with little off-ray thread") {
+    const geometry::PathSet region = comb(6, 4.0, 30.0);
+    document::RadialFillParams p;
+    p.inset = Micrometers{0};
+    p.center = um(10.0, -10.0); // sous le peigne : chaque rayon traverse plusieurs dents
+    const auto stitches = fill_radial(region, p);
+    REQUIRE(stitches.size() > 500);
+    const double off = off_direction_mm(stitches, 10.0, -10.0, false);
+    INFO("hors rayon : " << off << " mm");
+    CHECK(off < 10.0); // 14 mm avec le seul routage glouton, 6,4 mm en bandes
 }
 
 // Coupes de la spirale : au-delà de 2 048 portions, l'ancien routeur quadratique renonçait et
@@ -314,6 +322,23 @@ TEST_CASE("spiral fill: thousands of fragments are still routed arm by arm") {
     CHECK(s.jumps <= 150);
     CHECK(s.inside);
     CHECK(s.short_enough);
+}
+
+// Liaisons visibles de la spirale : chaque dent est cousue d'un seul tenant, tour après tour.
+TEST_CASE("spiral fill: each arm is sewn in one sweep with little off-turn thread") {
+    const geometry::PathSet region = comb(6, 4.0, 30.0);
+    document::SpiralFillParams p;
+    p.inset = Micrometers{0};
+    p.center = um(10.0, -10.0); // sous le peigne : chaque tour traverse plusieurs dents
+    const auto stitches = fill_spiral(region, p);
+    REQUIRE(stitches.size() > 500);
+    CHECK(fill_spiral(region, p) == stitches);
+    const LinkStats s = link_stats(region, stitches);
+    CHECK(s.inside);
+    CHECK(s.short_enough);
+    const double off = off_direction_mm(stitches, 10.0, -10.0, true);
+    INFO("hors tour : " << off << " mm, sauts : " << s.jumps);
+    CHECK(off < 20.0); // 192 mm avec le seul routage glouton, 0 en bandes
 }
 
 TEST_CASE("spiral fill: a 25 um edge tolerance is not a shortcut through blank fabric") {
