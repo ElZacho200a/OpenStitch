@@ -434,10 +434,13 @@ TEST_CASE("pipeline: planchers de couverture et recouvrement borne sur le corpus
         {"trident", 0.980, 3},
         {"star5", 0.990, 7},
         {"asymmetric_star", 0.985, 7},
-        {"comb", 0.980, 11},
+        // comb, deep_recursive : le bout de barre (comb) et le haut du fut (deep_recursive)
+        // au-dela de la premiere jonction sont des colonnes depuis le 2026-12-01 (avant :
+        // elagues par la longueur et couverts par un eventail qui debordait).
+        {"comb", 0.980, 13},
         {"E", 0.985, 3},
         {"e_trunk_isolated", 0.985, 1},
-        {"deep_recursive", 0.985, 3},
+        {"deep_recursive", 0.985, 5},
         {"multi_neck", 0.975, 1},
         {"dumbbell", 0.960, 1},
         {"two_holes", 0.980, 3},

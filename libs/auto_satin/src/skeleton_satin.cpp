@@ -1357,8 +1357,10 @@ Result<SkeletonSatinResult> generate_medial_axis_satin(const geometry::PathSet& 
         return std::unexpected(medial.error());
     }
     // Même élagage à erreur bornée que le squelette raster : l'axe médian du polygone est exact
-    // mais sensible au bruit du contour (chaque sommet convexe y porte un rameau).
-    const GraphCleanupResult cleaned = prune_graph(medial->graph, params.analysis.cleanup);
+    // mais sensible au bruit du contour (chaque sommet convexe y porte un rameau). Ses branches
+    // sont d'abord recousues en arêtes entières, comme celles du squelette raster.
+    const GraphCleanupResult cleaned =
+        prune_graph(compress_continuations(medial->graph), params.analysis.cleanup);
     std::vector<Chain> chains = build_chains(cleaned.graph, result.diagnostics);
     for (const auto& loop : medial->loops) {
         Chain chain;
