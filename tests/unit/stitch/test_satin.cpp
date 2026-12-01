@@ -992,6 +992,25 @@ TEST_CASE("satin coins vifs : onglet, chevauchement et coupe") {
     CHECK(finish_satin_stations(stations, miter).satin == m.satin);
 }
 
+TEST_CASE("satin coins vifs : seuls les fils contigus empiles sur la bissectrice sont retires") {
+    // Défaut du 2026-12-01 (auto-satin du lettrage) : tout fil non perpendiculaire à moins d'une
+    // longueur de bissectrice était retiré, même loin du coin et sans la toucher. Ici un fil de la
+    // seconde branche (y = 1,6 mm, à 1,6 mm du coin) est incliné de ~11 degrés : il ne
+    // s'empile pas sur la bissectrice et doit rester.
+    auto stations = corner_stations();
+    REQUIRE(stations[34].a == v(9'000, 1'600));
+    stations[34].a = v(9'000, 1'400);
+    stations[34].b = v(11'000, 1'800);
+    for (const auto mode : {SatinCornerMode::Miter, SatinCornerMode::Overlap}) {
+        SatinConfig cfg;
+        cfg.corner_mode = mode;
+        const auto r = finish_satin_stations(stations, cfg);
+        CHECK(r.satin.size() == (mode == SatinCornerMode::Miter ? 104U : 102U));
+        CHECK(has_point(r, v(9'000, 1'400)));
+        CHECK(has_point(r, v(11'000, 1'800)));
+    }
+}
+
 TEST_CASE("satin coins vifs : le seuil de cap decide ce qui est un coin") {
     const auto stations = corner_stations();
     SatinConfig none;
