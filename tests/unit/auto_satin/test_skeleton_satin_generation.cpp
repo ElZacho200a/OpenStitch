@@ -8,6 +8,7 @@
 #include <numbers>
 
 #include "openstitch/auto_satin/shapes.hpp"
+#include "openstitch/geometry/polyline.hpp"
 #include "openstitch/stitch_generation/generate.hpp"
 
 using namespace openstitch;
@@ -48,6 +49,57 @@ std::vector<Vec2um> top_stitches(const stitch::StitchSequence& seq) {
 double len(Vec2um a, Vec2um b) {
     return std::hypot(static_cast<double>(a.x.value - b.x.value),
                       static_cast<double>(a.y.value - b.y.value));
+}
+
+// Distance (µm) dont un point sort de la région (0 s'il est dedans) : pair-impair sur tous les
+// anneaux aplatis, distance au bord la plus courte sinon.
+double outside_distance(const geometry::PathSet& flat, double px, double py) {
+    bool inside = false;
+    double best = 1e300;
+    const auto ring = [&](const geometry::Path& path) {
+        const auto& n = path.nodes;
+        for (std::size_t i = 0, j = n.size() - 1; i < n.size(); j = i++) {
+            const double xi = n[i].pos.x.value, yi = n[i].pos.y.value;
+            const double xj = n[j].pos.x.value, yj = n[j].pos.y.value;
+            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+                inside = !inside;
+            }
+            const double dx = xj - xi, dy = yj - yi;
+            const double l2 = dx * dx + dy * dy;
+            const double t =
+                l2 > 0.0 ? std::clamp(((px - xi) * dx + (py - yi) * dy) / l2, 0.0, 1.0) : 0.0;
+            best = std::min(best, std::hypot(px - (xi + t * dx), py - (yi + t * dy)));
+        }
+    };
+    ring(flat.outer);
+    for (const auto& h : flat.holes) {
+        ring(h);
+    }
+    return inside ? 0.0 : best;
+}
+
+// Plus grande sortie de la région le long des segments cousus du dessus (points continus, les
+// sauts exclus), échantillonnés tous les 50 µm.
+double max_top_excursion(const stitch::StitchSequence& seq, const geometry::PathSet& region) {
+    const auto flat = geometry::flatten_to_polygon(region, Micrometers{20});
+    double worst = 0.0;
+    for (std::size_t i = 1; i < seq.commands.size(); ++i) {
+        const auto& p = seq.commands[i - 1];
+        const auto& c = seq.commands[i];
+        if (p.type != stitch::CommandType::Stitch || c.type != stitch::CommandType::Stitch ||
+            c.pass != stitch::StitchPass::TopStitch) {
+            continue;
+        }
+        const double l = len(p.pos, c.pos);
+        const int steps = std::max(1, static_cast<int>(l / 50.0));
+        for (int s = 0; s <= steps; ++s) {
+            const double t = static_cast<double>(s) / steps;
+            worst = std::max(
+                worst, outside_distance(flat, p.pos.x.value + t * (c.pos.x.value - p.pos.x.value),
+                                        p.pos.y.value + t * (c.pos.y.value - p.pos.y.value)));
+        }
+    }
+    return worst;
 }
 
 } // namespace
@@ -250,4 +302,31 @@ TEST_CASE("generation: l'angle de balayage explicite oriente les fils", "[satin_
         vertical += top[i].x == top[i - 1].x ? 1 : 0;
     }
     CHECK(vertical > static_cast<int>(top.size()) / 4);
+}
+
+TEST_CASE("generation: coins onglet et chevauchement restent dans la forme",
+          "[skeleton_satin][corners]") {
+    for (const char* shape : {"s", "t", "h", "y", "ring", "E", "trident"}) {
+        const auto region = as::make_shape(shape);
+        REQUIRE(region.has_value());
+        document::AutoSatinParams none;
+        const auto base = sg::generate_sequence(project_with(shape, none));
+        REQUIRE(base.has_value());
+        const double baseOut = max_top_excursion(*base, *region);
+        for (const auto mode : {document::SatinCorner::Miter, document::SatinCorner::Overlap}) {
+            document::AutoSatinParams params;
+            params.corner_mode = mode;
+            const auto seq = sg::generate_sequence(project_with(shape, params));
+            REQUIRE(seq.has_value());
+            const double out = max_top_excursion(*seq, *region);
+            const auto before = top_stitches(*base).size();
+            const auto after = top_stitches(*seq).size();
+            INFO(shape << " mode " << static_cast<int>(mode) << " excursion " << baseOut << " -> "
+                       << out << " top " << before << " -> " << after);
+            CHECK(out <= baseOut + 100.0);
+            // Quelques fils d'éventail en moins, jamais un pan de colonne (avant le correctif du
+            // 2026-12-01 : « s » 350 -> 286, « y » 320 -> 252 en onglet).
+            CHECK(after * 5 >= before * 4);
+        }
+    }
 }
