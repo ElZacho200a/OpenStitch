@@ -981,6 +981,96 @@ Result<Regeneration> resegmentObjects(std::shared_ptr<const document::Project> p
     return regenerated;
 }
 
+Result<Regeneration> resegmentAllLayers(std::shared_ptr<const document::Project> project,
+                                        std::uint64_t revision,
+                                        const project_ops::DigitizeSettings& settings,
+                                        const TaskContext& task) {
+    if (!project) {
+        return fail(ErrorCategory::Internal, "Numérisation par calques demandée sans projet");
+    }
+    // Images du document, du fond vers le dessus : l'image principale, puis chaque calque image.
+    std::vector<ObjectId> sources;
+    if (project->hasImage()) {
+        sources.push_back(ObjectId{});
+    }
+    for (const auto& calque : project->calques) {
+        const auto* source = project->findImageSource(calque.id);
+        if (calque.id.valid() && source != nullptr && !source->original.empty()) {
+            sources.push_back(calque.id);
+        }
+    }
+    if (sources.size() < 2) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Le document n'a qu'une image : rien à numériser calque par calque",
+                    "Importez une image découpée en calques (.ora) ou plusieurs images.");
+    }
+    std::shared_ptr<const document::Project> current = project;
+    Regeneration total;
+    total.objectsBefore = project->embroidery_objects.size();
+    total.revision = revision;
+    std::optional<std::array<std::uint8_t, 3>> fabricRgb;
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        if (task.cancelled()) {
+            return cancelled_error();
+        }
+        auto copy = std::make_shared<document::Project>(*current);
+        copy->active_image_source = sources[i];
+        const auto* calque = copy->findCalque(sources[i]);
+        const std::string name = calque != nullptr ? calque->name : std::string("Image");
+        auto working = processedImage(*copy);
+        if (!working) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Calque « " + name + " » : " + working.error().message);
+        }
+        project_ops::DigitizeSettings layer = settings;
+        layer.mode = project_ops::layer_mode_from_name(name, settings.mode);
+        if (i > 0) {
+            layer.skip_background = 0; // seule la transparence tient lieu de fond au-dessus
+            if (fabricRgb) {
+                (void)project_ops::clear_background_colour(*working, *fabricRgb);
+            }
+        }
+        auto step = resegmentObjects(copy, revision, *working, layer, task);
+        if (!step) {
+            if (step.error().category == ErrorCategory::Cancelled) {
+                return std::unexpected(step.error());
+            }
+            return fail(step.error().category, "Calque « " + name + " » : " + step.error().message,
+                        step.error().hint);
+        }
+        if (i == 0 && step->after && step->after->imageSource().segmentation) {
+            const auto candidate =
+                segmentation::background_candidate(*step->after->imageSource().segmentation);
+            const bool skipped = settings.skip_background < 0
+                                     ? (candidate && candidate->recommended)
+                                     : (settings.skip_background != 0);
+            if (skipped && candidate) {
+                fabricRgb = candidate->rgb;
+            }
+        }
+        total.reused += step->reused;
+        total.lostRetouches += step->lostRetouches;
+        total.preserved = step->preserved;
+        for (auto& w : step->warnings) {
+            total.warnings.push_back(name + " : " + w);
+        }
+        current = step->after;
+    }
+    auto finalProject = std::make_shared<document::Project>(*current);
+    finalProject->active_image_source = project->active_image_source; // état d'interface
+    // Objets dessinés à la main : ceux qui ne viennent d'aucune image du document.
+    total.preserved = 0;
+    for (const auto& e : finalProject->embroidery_objects) {
+        const auto* vector = finalProject->findObject(e.source_vector);
+        if (vector == nullptr || !vector->source_region) {
+            ++total.preserved;
+        }
+    }
+    total.objectsAfter = finalProject->embroidery_objects.size();
+    total.after = std::move(finalProject);
+    return total;
+}
+
 ColorReductionPreview previewColorReduction(const document::Project& project, std::size_t maxColors,
                                             double maxDistance, bool mergeAdjacent) {
     ColorReductionPreview out;

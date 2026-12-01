@@ -1296,6 +1296,60 @@ private slots:
         QVERIFY(rig.images.segPreviewInfo().contains(QStringLiteral("couleurs")));
     }
 
+    // SEG-ENTITY-01 L7 : une image découpée en calques (ici l'image source et un objet détouré)
+    // se numérise en UN geste, chaque calque avec ses couleurs ; un seul Ctrl+Z.
+    void digitizeEachLayerButtonGivesEveryLayerItsObjects() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.named("digitizeEachLayerButton") == nullptr ||
+                !rig.named("digitizeEachLayerButton")->isVisible()); // une seule image : caché
+        auto layered = rig.session.project();
+        const ObjectId background = layered.object_ids.next();
+        const ObjectId object = layered.object_ids.next();
+        layered.calques.push_back({background, "Calque 1", true, false});
+        layered.calques.push_back({object, "objet", true, false});
+        document::ImageSource cut;
+        cut.mm_per_px = layered.mm_per_px;
+        cut.original = layered.original;
+        for (int y = 0; y < cut.original.height; ++y) {
+            for (int x = cut.original.width / 2; x < cut.original.width; ++x) {
+                cut.original.rgba[static_cast<std::size_t>((y * cut.original.width + x) * 4 + 3)] =
+                    0;
+            }
+        }
+        layered.image_sources.push_back({object, std::move(cut)});
+        rig.session.replaceProject(std::move(layered), true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.images.imageLayers().size() == 2, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerButton") != nullptr &&
+                                     rig.named("digitizeEachLayerButton")->isVisible(),
+                                 5'000);
+        const auto depth = rig.session.undoNames().size();
+        QSignalSpy done(&rig.regions, &RegionController::regenerated);
+        // L'aperçu en direct peut tourner après le changement de document : attendre le bouton
+        // actif.
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerButton")->isEnabled(), 30'000);
+        // Un seul bouton mis en avant quand le document a plusieurs calques (revue UX L7).
+        QCOMPARE(rig.named("segApplyButton")->property("emphasized").toBool(), false);
+        QVERIFY(rig.press("digitizeEachLayerButton"));
+        QVERIFY(!rig.images.segPreviewActive()); // l'aperçu d'un seul calque est retiré
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60'000);
+        QVERIFY2(!rig.regions.messageIsError(), qPrintable(rig.regions.message()));
+        QVERIFY(rig.regions.message().contains(QStringLiteral("Calques numérisés")));
+        // Le résultat s'affiche dans la carte du bouton (visible sans défiler).
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerMessage") != nullptr &&
+                                     rig.named("digitizeEachLayerMessage")->isVisible(),
+                                 5'000);
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        bool fromObjectLayer = false;
+        for (const auto& shape : rig.session.project().vector_objects) {
+            fromObjectLayer = fromObjectLayer || shape.calque == object;
+        }
+        QVERIFY(fromObjectLayer);
+        QVERIFY(rig.session.project().findImageSource(object)->segmentation.has_value());
+        QVERIFY(rig.session.undo());
+        QVERIFY(!rig.session.project().findImageSource(object)->segmentation.has_value());
+    }
+
     // --- audit par zone : coquilles de l'espace Segmentation ---------------------------------
     // « Re-segmenter » applique le lissage du panneau : la cle envoyee par le QML
     // (smoothing_radius_px) est bien celle que lit RegionController.

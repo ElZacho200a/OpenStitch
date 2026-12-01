@@ -266,6 +266,13 @@ struct LayersDigitizeReport {
 // - modes acceptés : shapes, contours ; calques tous de même taille ; `project` vide d'objets et
 //   de calques. Un calque que la segmentation refuse (entièrement transparent) est gardé, non
 //   numérisé, et signalé.
+// Règles partagées avec Studio (« Numériser chaque calque ») :
+// - mode d'un calque d'après l'étiquette en fin de nom (« eau [contours] »), `fallback` sinon ;
+// - pixels opaques de `image` proches de `rgb` (écart RGB <= 24) rendus transparents (la couleur
+//   du fond laissé en tissu reste du tissu dans les calques du dessus) ; nombre de pixels rendus.
+[[nodiscard]] std::string layer_mode_from_name(std::string_view name, const std::string& fallback);
+std::size_t clear_background_colour(image::Image& image, const std::array<std::uint8_t, 3>& rgb);
+
 [[nodiscard]] Result<LayersDigitizeReport> digitize_layers_into(document::Project& project,
                                                                 std::vector<LayerImage> layers,
                                                                 const DigitizeSettings& settings,

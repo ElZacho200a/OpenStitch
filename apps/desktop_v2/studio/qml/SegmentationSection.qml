@@ -123,6 +123,84 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    // SEG-ENTITY-01 L7 : une image découpée en calques (un objet par calque) devient sa broderie,
+    // chaque calque avec ses propres couleurs. Un seul geste, un seul Ctrl+Z. En tête de
+    // l'onglet : vu sans défiler, même en petite fenêtre (captures UX 1000x640).
+    ColumnLayout {
+        objectName: "digitizeEachLayerCard"
+        Layout.fillWidth: true
+        spacing: 4
+        visible: imageTools.imageLayers.length > 1
+        SectionLabel { text: qsTr("IMAGE EN CALQUES") }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("%1 calques : chacun devient sa broderie avec ses propres couleurs "
+                       + "(%2 au plus par calque, réglages ci-dessous), cousue dans l'ordre des calques.")
+                  .arg(imageTools.imageLayers.length).arg(section.maxColors)
+            wrapMode: Text.WordWrap
+            color: Theme.muted; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+        }
+        StudioButton {
+            objectName: "digitizeEachLayerButton"
+            Layout.fillWidth: true
+            emphasized: true
+            enabled: !imageTools.busy && !studio.busy && !regionTools.busy
+            text: qsTr("Numériser chaque calque séparément")
+            tooltip: qsTr("Chaque calque garde ses propres couleurs et devient ses objets de broderie, "
+                          + "cousus dans l'ordre des calques. Le fond est cherché dans le calque du bas. "
+                          + "Un calque nommé « … [contours] » est cousu en traits. Annulable (Ctrl+Z).")
+            onClicked: {
+                livePreview.stop()
+                // L'aperçu ne montre qu'UN calque : il ne doit pas survivre au geste (revue UX L7).
+                if (imageTools.segPreviewActive) imageTools.cancelSegmentationPreview()
+                section.regenerateRequestedHere = false
+                section.layersRequested = true
+                regionTools.regenerateAllLayers(false, Object.assign({}, section.options, studio.satinOptions))
+            }
+        }
+        // Retour du geste DANS la carte : visible sans défiler (progression, résultat, retouches).
+        Text {
+            objectName: "digitizeEachLayerMessage"
+            Layout.fillWidth: true
+            visible: section.layersRequested && regionTools.confirmText.length === 0
+                     && (regionTools.busy || regionTools.message.length > 0)
+            text: regionTools.busy ? qsTr("Numérisation des calques…") : regionTools.message
+            wrapMode: Text.WordWrap
+            color: regionTools.messageIsError ? Theme.error : regionTools.busy ? Theme.muted : Theme.success
+            font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+        }
+        StudioButton {
+            objectName: "digitizeEachLayerCancel"
+            quiet: true
+            visible: section.layersRequested && regionTools.busy
+            text: qsTr("Annuler le calcul")
+            onClicked: regionTools.cancelTask()
+        }
+        ColumnLayout {
+            objectName: "digitizeEachLayerConfirm"
+            Layout.fillWidth: true
+            visible: section.layersRequested && regionTools.confirmText.length > 0
+            Text {
+                Layout.fillWidth: true
+                text: regionTools.confirmText
+                wrapMode: Text.WordWrap
+                color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+            }
+            RowLayout {
+                StudioButton {
+                    objectName: "digitizeEachLayerConfirmYes"
+                    text: qsTr("Remplacer les retouches")
+                    emphasized: true
+                    onClicked: regionTools.confirmRegeneration()
+                }
+                StudioButton {
+                    objectName: "digitizeEachLayerConfirmNo"
+                    text: qsTr("Garder mes retouches")
+                    onClicked: regionTools.cancelConfirmation()
+                }
+            }
+        }
+    }
     SectionLabel { text: qsTr("RÉGLAGES") }
     GridLayout {
         columns: 2
@@ -221,7 +299,9 @@ ColumnLayout {
         StudioButton {
             objectName: "segApplyButton"
             text: qsTr("Appliquer")
-            emphasized: true
+            // Plusieurs calques : « Numériser chaque calque séparément » est LE geste mis en avant
+            // (revue UX L7) ; « Appliquer » ne vise que le calque choisi dans la liste.
+            emphasized: imageTools.imageLayers.length <= 1
             enabled: imageTools.hasImage && !imageTools.busy && !regionTools.busy
             onClicked: imageTools.applySegmentation(section.options)
         }
@@ -278,6 +358,8 @@ ColumnLayout {
     // (même action que « Régénérer les objets » de l'onglet Régions). La question avant d'écraser
     // des retouches et le résultat viennent du même état du contrôleur (confirmText, message).
     property bool regenerateRequestedHere: false
+    // « Numériser chaque calque séparément » : son retour s'affiche dans sa carte, en tête.
+    property bool layersRequested: false
     Connections {
         target: studio
         function onSatinOptionsChanged() { section.regenerateRequestedHere = false }
@@ -304,6 +386,7 @@ ColumnLayout {
             tooltip: qsTr("Recrée les objets de broderie avec ces réglages (annulable, Ctrl+Z)")
             onClicked: {
                 section.regenerateRequestedHere = true
+                section.layersRequested = false
                 regionTools.regenerate(false, false, Object.assign({}, section.options, studio.satinOptions))
             }
         }
@@ -311,7 +394,7 @@ ColumnLayout {
         Rectangle {
             objectName: "segRegenerateConfirm"
             Layout.fillWidth: true
-            visible: regionTools.confirmText.length > 0
+            visible: regionTools.confirmText.length > 0 && !section.layersRequested
             implicitHeight: segConfirmColumn.implicitHeight + 16
             color: Theme.accentSoft
             border.color: Theme.accent

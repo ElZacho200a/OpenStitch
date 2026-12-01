@@ -114,6 +114,7 @@ Coût : S (≤ 1 j), M (2-4 j), L (> 4 j). État : ✅ livré dans ce lot, ◐ e
 | S9 | Historique sûr : un geste de calque ne provoque plus de resegmentation ni de rafraîchissement des régions (C2) | P0 | S | ✅ |
 | S10 | Recalcul local d'une région sans resegmenter la source entière | P1 | L | ☐ |
 | S11 | Raccourcis pour naviguer entre régions (Tab / Maj+Tab) | P2 | S | ☐ |
+| S12 | « Numériser chaque calque séparément » (SEG-ENTITY-01 L7) : carte « IMAGE EN CALQUES » en tête de l'onglet Segmentation dès deux images ; chaque image re-segmentée et numérisée seule (`resegmentAllLayers`), fond cherché sous la première, sa couleur rendue au tissu au-dessus, « … [contours] » cousu en traits ; retour et confirmation des retouches dans la carte, un Ctrl+Z ; même règle que `project digitize-layers` | P1 | M | ✅ |
 
 ### 4.4 Canevas Vecteurs
 

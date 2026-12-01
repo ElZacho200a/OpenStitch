@@ -710,7 +710,13 @@ std::string take_layer_mode(std::string& name, const std::string& fallback) {
 // en tissu sous le calque du fond : ciel entre les feuilles, trait noir sur tissu noir.
 constexpr int kLayerBackgroundTolerance = 24;
 
-// Rend transparents les pixels opaques de `image` proches de `rgb` ; nombre de pixels rendus.
+} // namespace
+
+std::string layer_mode_from_name(std::string_view name, const std::string& fallback) {
+    std::string copy(name);
+    return take_layer_mode(copy, fallback);
+}
+
 std::size_t clear_background_colour(image::Image& image, const std::array<std::uint8_t, 3>& rgb) {
     std::size_t cleared = 0;
     const int limit = kLayerBackgroundTolerance * kLayerBackgroundTolerance;
@@ -730,8 +736,6 @@ std::size_t clear_background_colour(image::Image& image, const std::array<std::u
     }
     return cleared;
 }
-
-} // namespace
 
 Result<LayersDigitizeReport> digitize_layers_into(document::Project& project,
                                                   std::vector<LayerImage> layers,

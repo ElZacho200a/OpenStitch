@@ -328,10 +328,15 @@ segmentation :
   ce que les étiquettes de calque permettent ;
 - **Coût** : 4 à 7 fois plus de changements de fil (une palette par calque, couture par calque).
 
+**Studio (même lot).** Après l'import d'un `.ora` (déjà existant), l'espace Segmentation affiche en tête
+une carte « IMAGE EN CALQUES » et le bouton « Numériser chaque calque séparément »
+(`RegionController::regenerateAllLayers` → `desktop_v2::resegmentAllLayers`) : mêmes règles que la
+commande CLI, objets dessinés à la main conservés, un seul Ctrl+Z ; le message d'import indique où se
+trouve le geste. Parcours : environ 3 gestes par calque avant (choisir, segmenter, régénérer), 1 après.
+
 Non vérifié : essai sur machine ; clics réels d'un utilisateur ; erreurs « hors-cadre » des contrôles
-(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; bouton
-Studio « numériser tous les calques » (Studio importe déjà un `.ora` en calques, mais ne numérise que le
-calque actif).
+(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; outil
+« cliquer sur un objet » dans Studio (les calques viennent encore de `click_layers.py`).
 
 ## Prochaines étapes proposées
 

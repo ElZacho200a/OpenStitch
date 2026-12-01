@@ -172,6 +172,16 @@ resegmentObjects(std::shared_ptr<const document::Project> project, std::uint64_t
                  const image::Image& working, const project_ops::DigitizeSettings& settings,
                  const TaskContext& task);
 
+// SEG-ENTITY-01 L7 « Numériser chaque calque séparément » : chaque image du document (l'image
+// principale puis les calques, du fond vers le dessus) est re-segmentée et numérisée SEULE, avec
+// sa propre palette, comme `project digitize-layers`. Le fond n'est cherché que sous la première
+// image ; sa couleur reste du tissu dans les calques du dessus. Un calque nommé « … [contours] »
+// est cousu en traits. Objets dessinés à la main conservés ; calcul sur une copie, UN pas
+// d'annulation (`applyRegeneration`). Refus si le document a moins de deux images.
+[[nodiscard]] Result<Regeneration>
+resegmentAllLayers(std::shared_ptr<const document::Project> project, std::uint64_t revision,
+                   const project_ops::DigitizeSettings& settings, const TaskContext& task);
+
 // --- Réduction de la palette (nombre de couleurs, distance) avec aperçu chiffré -----------------
 struct ColorReductionPreview {
     std::size_t colorsBefore{0};
