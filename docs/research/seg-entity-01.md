@@ -1,4 +1,4 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L4
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L5
 
 *Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1 ; L4 : première image réelle). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
@@ -205,6 +205,39 @@ géométrique, utile sur la montagne synthétique, n'est **pas** à porter tel q
 dès que le fond est en plusieurs morceaux. Une image ne fait pas un corpus. Les parties ne sont pas mesurées
 ici (pas de points par partie).
 
+## L5 — deux images réelles de plus : train sur viaduc, paysage monochrome (2026-12-01)
+
+Deux illustrations du mainteneur, versées sous Apache-2.0 avec leurs points (`train-viaduc-01`,
+`lac-monochrome-01`, 1000×750, réduites depuis 1448×1086). Même protocole que L4 ; points recalés
+automatiquement sur la couleur attendue (rayon 14 px, pour ne pas tomber sur un contour noir) puis vérifiés à l'œil.
+
+| Configuration | Train : entités en 1 région (régions, s) | Lac (régions, s) |
+|---|---|---|
+| CIELAB (`openstitch-cli`) | 0/5 (989, 13,3) | 0/4 (7 056, 21,0) |
+| SAM 2.1 balanced | 0/5 (72, 22,3) | 1/4 (18, 16,2) |
+| SAM 2.1 detail | 0/5 (161, 28,2) | 1/4 (45, 19,1) |
+| SAM 2.1 balanced+detail | 0/5 (233, 34,2) | 1/4 (63, 20,2) |
+| les mêmes + regroupement L2 | identiques | identiques |
+
+Temps : backend complet, chargement du modèle compris. Entités du train : train, viaduc, montagne,
+rivière, sapin de droite ; du lac : branche, eau, rive, arbres lointains (seule la rive passe).
+
+Inspection de toutes les régions SAM detail (pas seulement celles retenues par le test) :
+
+- **Train** : locomotive, premier et second wagon sont trois régions distinctes ; le viaduc se décompose
+  en tablier + arches d'un côté et chaque pile de l'autre ; la rivière est surtout non couverte (eau sombre
+  à reflets). Ce sont de bonnes *parties*, mais aucune *entité* multicolore n'est rendue entière. Le
+  regroupement L2 n'en réunit aucune (scores identiques ; cause non mesurée, probablement le faible
+  contact locomotive-wagon, limité à l'attelage).
+- **Lac monochrome** : SAM ne couvre que 18 % de l'image (feuillages, nuages, buissons, rive) ; ni les
+  branches fines, ni l'eau texturée, ni le ciel (toile nue). CIELAB y découpe la texture en 7 056 régions.
+- **Lecture** : le galion (L4) était un cas favorable, des aplats cernés de noir épais. Sur ces deux
+  images, aucun backend disponible ne rend les entités ; SAM 2.1 en masques automatiques donne des parties,
+  et l'image monochrome échappe à la fois à la couleur et à SAM. Les invites ciblées (un clic par entité,
+  à la façon des points de ce test) sont la piste suivante à mesurer, pas encore essayée.
+
+Non vérifié : VRAM, parties mesurées contre un or (seulement inspectées), invites ciblées.
+
 ## Prochaines étapes proposées
 
 1. Décision du mainteneur : autoriser ou non des comparaisons de recherche hors dépôt avec CropFormer/UnSAM
@@ -212,5 +245,5 @@ ici (pas de points par partie).
 2. Corpus réel (AD-1/E14) : photos ou illustrations du calamar, de l'arbre, de la montagne, de l'aqueduc/train,
    avec droits consignés ; relever temps et VRAM par image. **Préalable** à toute conclusion sur le
    regroupement L2 et à son portage en C++ : deux scènes synthétiques ne suffisent pas.
-3. Regroupement L2 : ne pas le porter tel quel (groupe abusif sur l'image réelle) ; le reprendre seulement
+3. Regroupement L2 : ne pas le porter tel quel (groupe abusif sur le galion, aucun gain sur le train et le lac) ; le reprendre seulement
    avec une garde contre le fond fragmenté, jugée sur plusieurs images réelles ; parties fines (tentacules) toujours absentes des masques SAM 2.1 : invites ciblées ou autre segmenteur.

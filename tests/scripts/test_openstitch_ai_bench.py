@@ -286,6 +286,20 @@ class PointsProbeTests(unittest.TestCase):
         # le galion est l'entite multicolore du cas : coque et voiles, donc plusieurs points positifs
         self.assertGreaterEqual(len(spec["entities"]["galion"]["pos"]), 5)
 
+    def test_every_real_case_is_pinned_and_redistributable(self):
+        cases = sorted(p.parent.name for p in CORPUS.glob("*/points.json"))
+        self.assertEqual(cases, ["galion-couchant-01", "lac-monochrome-01", "train-viaduc-01"])
+        for name in cases:
+            spec, data = points_probe.load_spec(CORPUS / name)  # empreinte verifiee
+            self.assertEqual(spec["case_id"], name)
+            self.assertTrue(spec["rights"]["redistributable"], name)
+            w, h, _, _ = pngio.decode(data)
+            self.assertEqual((w, h), (spec["width_px"], spec["height_px"]), name)
+            for ent in spec["entities"].values():
+                pts = [tuple(p) for p in ent["pos"] + ent["neg"]]
+                self.assertTrue(ent["pos"] and ent["neg"])
+                self.assertTrue(all(0 <= x < w and 0 <= y < h for x, y in pts), name)
+
     def test_tampered_image_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

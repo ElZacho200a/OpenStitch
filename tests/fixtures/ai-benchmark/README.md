@@ -17,3 +17,6 @@ Rapport : `docs/research/seg-entity-01.md`.
 `galion-couchant-01` : illustration réelle (galion brodé au couchant), 1000×562 px, versée par son auteur sous
 **Apache-2.0**. Pas de masque or : quelques points par entité (`points.json`, empreinte SHA-256 de l'image),
 lus par `scripts/ai_bench/points_probe.py`. Ne pas régénérer ni retoucher l'image.
+
+`train-viaduc-01` (train à vapeur sur viaduc, fond noir) et `lac-monochrome-01` (paysage brodé monochrome) :
+1000×750 px, même auteur, même licence, même format de points. Rapport : `docs/research/seg-entity-01.md` §L5.
