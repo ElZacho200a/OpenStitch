@@ -427,11 +427,28 @@ void apply_auto_spacing(std::vector<Thread>& threads, double density) {
     threads = std::move(out);
 }
 
+// Distance entre deux segments (0 s'ils se croisent).
+double segment_distance(PointD a, PointD b, PointD c, PointD d) {
+    if (segments_cross_strict(a, b, c, d)) {
+        return 0.0;
+    }
+    const auto toSeg = [](PointD p, PointD s0, PointD s1) {
+        const double dx = s1.x - s0.x;
+        const double dy = s1.y - s0.y;
+        const double l2 = dx * dx + dy * dy;
+        const double t =
+            l2 > 0.0 ? std::clamp(((p.x - s0.x) * dx + (p.y - s0.y) * dy) / l2, 0.0, 1.0) : 0.0;
+        return dist(p, {s0.x + t * dx, s0.y + t * dy});
+    };
+    return std::min({toSeg(a, c, d), toSeg(b, c, d), toSeg(c, a, b), toSeg(d, a, b)});
+}
+
 // Coins vifs (HP-ENG-005). Un coin est un cap de l'axe (ligne des milieux) qui change de plus de
 // `corner_angle_deg` sur une fenêtre de la demi-largeur locale. Dans la fenêtre de largeur
-// totale autour du coin, les fils « d'éventail » (non perpendiculaires à la branche voisine)
-// sont retirés (onglet : on garde le fil en bissectrice ; chevauchement : on le retire aussi), ou
-// la colonne est coupée par un saut (coupe). Les barreaux et les sauts ne sont jamais touchés.
+// totale autour du coin, les fils « d'éventail » contigus à la bissectrice (non perpendiculaires
+// à la branche voisine et empilés sur la bissectrice) sont retirés (onglet : on garde le fil en
+// bissectrice ; chevauchement : on le retire aussi), ou la colonne est coupée par un saut (coupe).
+// Les barreaux et les sauts ne sont jamais touchés.
 void apply_corners(std::vector<Thread>& threads, const SatinConfig& config) {
     const std::size_t n = threads.size();
     if (config.corner_mode == SatinCornerMode::None || n < 6) {
@@ -518,27 +535,43 @@ void apply_corners(std::vector<Thread>& threads, const SatinConfig& config) {
         if (config.corner_mode == SatinCornerMode::Cut) {
             threads[c + 1].jump_before = true;
         } else {
+            // Un fil d'éventail est retiré s'il s'empile sur la bissectrice `c` (il la croise ou
+            // l'approche à moins d'un demi-pas) sans être perpendiculaire à sa branche. On ne
+            // retire que des fils CONTIGUS à `c`, en s'arrêtant au premier fil gardé, à un barreau
+            // ou à un saut. Sans ces deux conditions, sur l'auto-satin du lettrage (défaut du
+            // 2026-12-01), un coin pris au cœur d'un éventail de jonction (fil `c` de 3,3 mm dans
+            // un « t » de 10 mm, caps h1/h2 faussés par l'éventail) retirait tous les fils de
+            // fût à moins de 3,3 mm : la lettre perdait un pan entier et la liaison restante
+            // traversait hors de la forme.
             const double radius = dist(threads[c].a, threads[c].b);
+            const double pile =
+                0.5 * static_cast<double>(std::max<std::int32_t>(1, config.density.value));
             constexpr double kFanSin = 0.17; // ~10 degrés d'écart à la perpendiculaire
-            for (std::size_t q = 1; q + 1 < n; ++q) {
-                if (std::abs(cum[q] - cum[c]) > radius || threads[q].anchor ||
-                    threads[q].jump_before) {
-                    continue;
-                }
-                if (q == c) {
-                    remove[q] = config.corner_mode == SatinCornerMode::Overlap;
-                    continue;
+            if (config.corner_mode == SatinCornerMode::Overlap && !threads[c].anchor &&
+                !threads[c].jump_before) {
+                remove[c] = true;
+            }
+            const auto fan = [&](std::size_t q) {
+                if (q == 0 || q + 1 >= n || threads[q].anchor || threads[q].jump_before ||
+                    std::abs(cum[q] - cum[c]) > radius) {
+                    return false;
                 }
                 const double len = dist(threads[q].a, threads[q].b);
                 if (len < 1e-6) {
-                    continue;
+                    return false;
                 }
                 const PointD tv{(threads[q].b.x - threads[q].a.x) / len,
                                 (threads[q].b.y - threads[q].a.y) / len};
                 const PointD& h = q < c ? h1[c] : h2[c];
-                if (std::abs(tv.x * h.x + tv.y * h.y) > kFanSin) {
-                    remove[q] = true;
-                }
+                return std::abs(tv.x * h.x + tv.y * h.y) > kFanSin &&
+                       segment_distance(threads[q].a, threads[q].b, threads[c].a, threads[c].b) <=
+                           pile;
+            };
+            for (std::size_t q = c; q > 0 && !threads[q].jump_before && fan(q - 1); --q) {
+                remove[q - 1] = true;
+            }
+            for (std::size_t q = c + 1; fan(q); ++q) {
+                remove[q] = true;
             }
         }
         i = last + 1;

@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "openstitch/auto_satin/graph_cleanup.hpp"
+#include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 
@@ -106,6 +107,114 @@ TEST_CASE("elagage borne : le seuil est monotone, la saillie decide") {
     // Seuil relatif : 0,6 * rJ = 600.
     CHECK(prune_graph(g, only_bounded(0, 0.59)).graph.edges.size() == 3);
     CHECK(prune_graph(g, only_bounded(0, 0.60)).graph.edges.size() == 2);
+}
+
+TEST_CASE("elagage du moteur : un bout de trait court mais saillant n'est pas retire par la "
+          "longueur") {
+    // Reglages reels du moteur : la regle de longueur (1,5 mm) tourne AVANT l'elagage borne.
+    // Rameau de 1,2 mm, saillie h = 1200 + 800 - 1000 = 1000 µm : un vrai bout de trait (fut
+    // du t au-dessus de la barre). Avant le correctif, la longueur le retirait et le moteur
+    // couvrait la jonction par un eventail de cordes qui debordent (lettrage, 2026-12-01).
+    const GraphCleanupParameters cleanup = SkeletonSatinParameters{}.analysis.cleanup;
+    const auto out = prune_graph(make_tee(1'000, 1'200, 800), cleanup);
+    CHECK(out.graph.edges.size() == 3);
+    CHECK(out.removed.empty());
+}
+
+TEST_CASE("elagage du moteur : un rameau de coin droit ou obtus reste retire") {
+    const GraphCleanupParameters cleanup = SkeletonSatinParameters{}.analysis.cleanup;
+    // Un coin droit depasse du disque de la jonction d'au plus (sqrt2 - 1) rJ = 414 µm.
+    // h = 1100 + 300 - 1000 = 400 : rameau de coin, retire comme avant.
+    CHECK(prune_graph(make_tee(1'000, 1'100, 300), cleanup).graph.edges.size() == 2);
+    // h = 1130 + 300 - 1000 = 430 : au-dela de la borne du coin droit, garde.
+    CHECK(prune_graph(make_tee(1'000, 1'130, 300), cleanup).graph.edges.size() == 3);
+    // Reglages historiques (sans elagage borne) : comportement inchange.
+    CHECK(prune_graph(make_tee(1'000, 1'200, 800), GraphCleanupParameters{}).graph.edges.size() ==
+          2);
+}
+
+TEST_CASE("satin du moteur : le t de Vera Bold garde fut et bras, sans eventail a la jonction") {
+    // Contour du glyphe « t » de VeraBd.ttf a 10 mm de capitale (lettrage), en µm, Y vers le haut.
+    static constexpr double kT[][2] = {
+        {6035, 0},    {6035, 1715}, {4802, 1715}, {4437, 1735}, {4162, 1795}, {3979, 1896},
+        {3863, 2058}, {3794, 2294}, {3771, 2605}, {3771, 5787}, {6242, 5787}, {6242, 7502},
+        {3771, 7502}, {3771, 9632}, {1373, 9632}, {1373, 7502}, {181, 7502},  {181, 5787},
+        {1373, 5787}, {1373, 2605}, {1397, 2070}, {1467, 1601}, {1585, 1198}, {1750, 861},
+        {1962, 589},  {2234, 377},  {2571, 212},  {2974, 94},   {3444, 24},   {3979, 0}};
+    geometry::PathSet t;
+    t.outer.closed = true;
+    for (const auto& p : kT) {
+        t.outer.nodes.push_back(
+            {um(p[0], p[1]), geometry::NodeType::Corner, std::nullopt, std::nullopt});
+    }
+    SkeletonSatinParameters params;
+    params.measure_coverage = true;
+    const auto r = generate_skeleton_satin(t, params);
+    REQUIRE(r.has_value());
+    // Fut haut, bras gauche, bras droit, fut et crochet : quatre colonnes (une seule avant le
+    // correctif, avec 6 cordes d'eventail et 95,8 % de couverture estimee).
+    CHECK(r->columns.size() == 4);
+    CHECK(r->diagnostics.fan_chords <= 1);
+    CHECK(r->diagnostics.coverage_ratio > 0.98);
+
+    // Axe médian vectoriel : la jonction y est dédoublée (deux nœuds de degré 3 reliés par une
+    // arête courte) ; le fût et le bras gauche doivent rester des colonnes quand même.
+    const auto m = generate_medial_axis_satin(t, params);
+    REQUIRE(m.has_value());
+    CAPTURE(m->columns.size(), m->diagnostics.fan_chords, m->diagnostics.coverage_ratio);
+    CHECK(m->columns.size() >= 4);
+    CHECK(m->diagnostics.fan_chords <= 1);
+    CHECK(m->diagnostics.coverage_ratio > 0.98);
+}
+
+TEST_CASE("compress_continuations : une branche decoupee en morceaux redevient une arete") {
+    // Jonction J (0,0) ; branche a droite en deux morceaux via la continuation C (1000,0) ;
+    // deux branches directes vers le haut et le bas.
+    SkeletonGraph g;
+    const auto node = [&](double x, double y, double r) {
+        SkeletonNode n;
+        n.id = static_cast<std::uint32_t>(g.nodes.size());
+        n.position = um(x, y);
+        n.local_radius_um = r;
+        g.nodes.push_back(n);
+        return n.id;
+    };
+    const auto edge = [&](std::uint32_t a, std::uint32_t b) {
+        SkeletonEdge e;
+        e.id = static_cast<std::uint32_t>(g.edges.size());
+        e.from = a;
+        e.to = b;
+        e.centerline = {g.nodes[a].position, g.nodes[b].position};
+        e.local_radii_um = {g.nodes[a].local_radius_um, g.nodes[b].local_radius_um};
+        e.length_um = length_um(g.nodes[b].position - g.nodes[a].position);
+        g.edges.push_back(e);
+    };
+    const auto j = node(0, 0, 800);
+    const auto c = node(1'000, 0, 700);
+    const auto r = node(2'500, 0, 600);
+    const auto up = node(0, 5'000, 800);
+    const auto down = node(0, -5'000, 800);
+    edge(c, j); // morceau orienté vers la jonction : doit être retourné
+    edge(c, r);
+    edge(j, up);
+    edge(j, down);
+    const SkeletonGraph out = compress_continuations(g);
+    CHECK(out.nodes.size() == 4);
+    REQUIRE(out.edges.size() == 3);
+    const auto it = std::find_if(out.edges.begin(), out.edges.end(),
+                                 [](const SkeletonEdge& e) { return e.length_um > 2'000.0; });
+    REQUIRE(it != out.edges.end());
+    CHECK(it->length_um == 2'500.0);
+    REQUIRE(it->centerline.size() == 3); // J, C, R : le point partagé n'est pas doublé
+    CHECK(it->centerline.front() == g.nodes[j].position);
+    CHECK(it->centerline.back() == g.nodes[r].position);
+    CHECK(it->local_radii_um == std::vector<double>{800, 700, 600});
+    // Déterministe.
+    const SkeletonGraph again = compress_continuations(g);
+    REQUIRE(again.edges.size() == out.edges.size());
+    for (std::size_t i = 0; i < out.edges.size(); ++i) {
+        CHECK(again.edges[i].centerline == out.edges[i].centerline);
+    }
 }
 
 TEST_CASE("elagage borne : borne de Hausdorff verifiee sur les disques de la branche") {
