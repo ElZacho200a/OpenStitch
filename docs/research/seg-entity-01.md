@@ -1,4 +1,4 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L5
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L6
 
 *Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1 ; L4 : première image réelle). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
@@ -237,6 +237,51 @@ Inspection de toutes les régions SAM detail (pas seulement celles retenues par 
   à la façon des points de ce test) sont la piste suivante à mesurer, pas encore essayée.
 
 Non vérifié : VRAM, parties mesurées contre un or (seulement inspectées), invites ciblées.
+
+## L6 — invites par clics : un clic par objet (2026-12-01)
+
+**Worker** : nouvelle requête `segment_points` (additive, le protocole v1 et `segment_image` sont inchangés).
+Pour chaque invite `{"id", "points", "labels"}` (1 = inclure, 0 = exclure, pixels source), les trois masques
+candidats de SAM 2.1 et leur IoU prédite, image encodée une seule fois ; réponse `points_result` qui rattache
+chaque candidat à son invite. Invite invalide → `INVALID_PROMPT`. Tests pytest du worker : 47/47 en local,
+**dans un environnement jetable** : ils ne tournent dans aucun job de CI.
+
+**Protocole** (`points_probe.py`) : un seul clic, sur le premier point `pos` de l'entité ; le test porte sur les
+autres points, invisibles pour le modèle. Choix du candidat : meilleure IoU prédite (`score`), le plus large
+(`large`), ou l'un des trois si l'un passe (`un des 3`, l'utilisateur fait défiler les candidats). `tous
+les points` donne en invite les points `pos` et `neg` (clics de correction) : borne haute optimiste.
+
+**Règle durcie pour toutes les configurations** : les points `pos` des autres entités comptent comme `neg`.
+Sans elle, le masque « viaduc » qui englobait les wagons passait. Les scores des masques automatiques
+(L4, L5) sont inchangés sous cette règle (relancés).
+
+| Configuration | Galion | Train | Lac | Total |
+|---|---|---|---|---|
+| CIELAB | 1/5 | 0/5 | 0/4 | 1/14 |
+| SAM 2.1 automatique, meilleur réglage (detail) | 5/5 | 0/5 | 1/4 | 6/14 |
+| 1 clic, candidat de meilleur score | 4/5 | 0/5 | 3/4 | 7/14 |
+| 1 clic, candidat le plus large | 0/5 | 3/5 | 2/4 | 5/14 |
+| **1 clic, l'un des 3 candidats** | 4/5 | 3/5 | **4/4** | **11/14** |
+| clics de correction (tous les points, borne haute) | 5/5 | **5/5** | 3/4 | **13/14** |
+
+Temps : 8 à 9 s par image pour toutes les invites, chargement du modèle compris (16 à 34 s en automatique).
+Masques identiques d'une exécution à l'autre (vérifié sur deux passes).
+
+Inspection des images de contrôle :
+
+- **Galion** : silhouette propre, mais le masque garde un îlot détaché sur le voilier du centre (le point
+  croisé qui le fait échouer) ; aucun des trois candidats ne passe.
+- **Train** : en un clic, train, montagne et sapin entiers ; le viaduc englobe les wagons, la rivière
+  s'arrête à mi-course. Avec les clics de correction, les cinq passent.
+- **Lac** : un clic suffit pour la branche, l'eau, la rive et (avec le bon candidat) les arbres lointains ;
+  mais la « branche » est tout le houppier, ciel entre les feuilles compris : brodé tel quel, ce serait un
+  aplat. À traiter comme une entité à trous, pas comme un masque plein.
+- **Lecture** : le candidat par défaut n'est pas stable d'une image à l'autre (score pour le galion et le
+  lac, le plus large pour le train). Un clic + défilement des candidats + clics d'exclusion est le geste
+  qui marche ; un choix automatique du candidat ne suffit pas.
+
+Non vérifié : VRAM ; contours contre un or (seulement points + inspection) ; plusieurs utilisateurs réels
+(le clic est toujours le premier point `pos`, pas un clic humain) ; branchement dans Studio.
 
 ## Prochaines étapes proposées
 

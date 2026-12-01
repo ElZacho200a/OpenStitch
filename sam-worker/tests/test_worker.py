@@ -110,3 +110,63 @@ def test_run_segmentation_reports_error_from_fake_service(tmp_path):
     w._run_segmentation({"id": "1", "job_dir": str(tmp_path), "image_file": "input.png"})
     assert w.sent[-1]["type"] == "error"
     assert w.sent[-1]["code"] == "INFERENCE_FAILED"
+
+
+def test_segment_points_writes_candidates_per_prompt(tmp_path):
+    import json
+
+    from PIL import Image
+
+    Image.fromarray(np.zeros((20, 20, 3), dtype=np.uint8) + 128, mode="RGB").save(tmp_path / "input.png")
+    w = RecordingWorker()
+    small, large, empty = (np.zeros((20, 20), dtype=bool) for _ in range(3))
+    small[2:5, 2:5] = True
+    large[2:12, 2:12] = True
+
+    class FakeService:
+        loaded_model_id = "tiny"
+
+        def predict_points(self, image, prompts):
+            assert [p["id"] for p in prompts] == ["boat", "sun"]
+            return [
+                [{"segmentation": small, "predicted_iou": 0.7}, {"segmentation": large, "predicted_iou": 0.9}],
+                [{"segmentation": empty, "predicted_iou": 0.1}],
+            ]
+
+    w._service = FakeService()
+    w._run_point_segmentation(
+        {
+            "id": "p",
+            "job_dir": str(tmp_path),
+            "image_file": "input.png",
+            "prompts": [
+                {"id": "boat", "points": [[3, 3]], "labels": [1]},
+                {"id": "sun", "points": [[15, 15]], "labels": [1]},
+            ],
+        }
+    )
+    result = w.sent[-1]
+    assert result["type"] == "points_result"
+    assert result["prompts"] == [{"id": "boat", "mask_ids": [0, 1]}, {"id": "sun", "mask_ids": [2]}]
+    doc = json.loads((tmp_path / "masks.json").read_text(encoding="utf-8"))
+    assert [m["area_pixels"] for m in doc["masks"]] == [9, 100, 0]  # candidat vide garde, pas de dedoublonnage
+    assert doc["masks"][1]["predicted_iou"] == 0.9
+
+
+def test_segment_points_without_prompt_is_an_explicit_error(tmp_path):
+    w = RecordingWorker()
+    w._run_point_segmentation({"id": "p", "job_dir": str(tmp_path), "prompts": []})
+    assert w.sent[-1]["type"] == "error"
+    assert w.sent[-1]["code"] == "INVALID_PROMPT"
+
+
+def test_segment_points_is_dispatched(tmp_path):
+    import time
+
+    w = RecordingWorker()
+    w.dispatch({"id": "p", "type": "segment_points", "job_dir": str(tmp_path), "prompts": []})
+    for _ in range(200):
+        if w.sent:
+            break
+        time.sleep(0.01)
+    assert w.sent[-1]["code"] == "INVALID_PROMPT"

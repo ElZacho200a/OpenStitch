@@ -270,6 +270,33 @@ class PointsProbeTests(unittest.TestCase):
         self.assertFalse(points_probe.entity_ok(
             ent, points_probe.best_region(self.grid, [metrics.Region("all", rect(0, 7))], ent)))
 
+    def test_other_entities_positive_points_count_as_negatives(self):
+        ents = {"train": {"pos": [[1, 1]], "neg": []}, "bridge": {"pos": [[1, 3], [5, 3]], "neg": [[6, 0]]}}
+        ev = points_probe.with_cross_negatives(ents)
+        self.assertEqual(ev["bridge"]["neg"], [[6, 0], [1, 1]])
+        self.assertEqual(ev["train"]["neg"], [[1, 3], [5, 3]])
+        self.assertEqual(ev["bridge"]["pos"], ents["bridge"]["pos"])
+        # une region pont + train n'est plus acceptee comme pont
+        flat = bytearray([1] * 35)
+        flat[0 * 7 + 6] = 0  # le point neg propre au pont reste hors de la region
+        everything = metrics.Region("all", self.grid.pack(bytes(flat)))
+        self.assertTrue(points_probe.entity_ok(ents["bridge"], points_probe.best_region(self.grid, [everything], ents["bridge"])))
+        self.assertFalse(points_probe.entity_ok(ev["bridge"], points_probe.best_region(self.grid, [everything], ev["bridge"])))
+
+    def test_click_prompts_and_candidate_choice(self):
+        ents = {"boat": {"pos": [[1, 1], [2, 2]], "neg": [[6, 4]]}}
+        self.assertEqual(points_probe.prompts_for(ents), [
+            {"id": "boat", "points": [[1, 1]], "labels": [1]},
+            {"id": "boat+", "points": [[1, 1], [2, 2], [6, 4]], "labels": [1, 1, 0]}])
+        small = metrics.Region("boat:c0", self.grid.pack(bytes([1] * 5 + [0] * 30)), 0.9)
+        large = metrics.Region("boat:c1", self.grid.pack(bytes([1] * 20 + [0] * 15)), 0.6)
+        other = metrics.Region("boat+:c0", self.grid.pack(bytes([1] * 35)), 0.99)
+        regions = [small, large, other]
+        self.assertIs(points_probe.pick(regions, "boat", "score"), small)
+        self.assertIs(points_probe.pick(regions, "boat", "large"), large)
+        self.assertIs(points_probe.pick(regions, "boat+", "score"), other)
+        self.assertIsNone(points_probe.pick(regions, "sun", "score"))
+
     def test_real_case_is_pinned_and_points_fit_the_image(self):
         # galion-couchant-01 : illustration reelle versee avec ses droits ; pas de masque or, des points
         spec, data = points_probe.load_spec(CORPUS / "galion-couchant-01")
