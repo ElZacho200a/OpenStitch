@@ -567,3 +567,43 @@ Tests : `is_overlap_grown_contour : bande fine oui, fusion ou retouche non` et
 
 **Hypothèse écartée.** Un défaut de `ConvertFillGroupCommand` (sections soeurs) : il ne change
 que le type de points, pas le contour.
+
+## Coins onglet et chevauchement qui vidaient les lettres (2026-12-01)
+
+**Symptôme.** Sur un auto-satin (`skeleton` ou `medial_axis`), régler `corner_mode` à `miter`
+ou `overlap` (HP-ENG-005) « cassait » les lettres : sur « ntrh » en Vera Bold de 10 mm, le fût
+du « t » perdait la moitié de ses fils (81 → 44 points du dessus en onglet), l'épaule du « r »
+et les arches du « n » et du « h » étaient trouées, et la liaison restante traversait hors de la
+lettre (0,46 mm de sortie en chevauchement). `none` et `cut` restaient propres.
+
+**Cause racine.** `apply_corners` (`libs/stitch_generation/src/satin.cpp`, partagé avec le
+satin manuel via `finish_satin_stations`) retirait, autour d'un coin `c`, **tout** fil non
+perpendiculaire (à 10° près) au cap de sa branche situé à moins d'une longueur de fil `c`
+(abscisse des milieux). Sur un satin à rails, le coin est un coude net entre deux branches
+droites : la règle tient. Sur l'auto-satin, les coins détectés sont surtout les éventails de
+jonction : le fil `c` choisi y est une longue traversée oblique (3,3 mm dans le « t »), et les
+caps `h1`/`h2`, mesurés sur les milieux de l'éventail, ne sont pas ceux des branches. Le rayon de
+retrait couvrait alors plusieurs millimètres de fût dont les fils, bien droits, paraissaient
+« non perpendiculaires » à un cap faussé. Le même effet vidait les virages lisses (« s » :
+350 → 286 points, « y » : 320 → 252).
+
+**Correctif.** Un fil n'est retiré que s'il est un vrai fil d'éventail de ce coin : non
+perpendiculaire à sa branche **et** empilé sur la bissectrice (il la croise ou l'approche à
+moins d'un demi-pas de densité), et seulement en **contiguïté** avec `c` (on s'arrête au premier
+fil gardé, à un barreau ou à un saut). Le cas de référence (coude à 90°, éventail de 4 fils)
+garde exactement le même résultat (104 points en onglet, 102 en chevauchement).
+
+**Tests.** `satin coins vifs : seuls les fils contigus empiles sur la bissectrice sont retires`
+(`test_stitch`), `generation: coins onglet et chevauchement restent dans la forme`
+(`test_auto_satin`, 7 formes de référence) et `text auto-satin corners: miter and overlap keep
+threads inside the letters` (`test_lettering`, « ntrh » Vera Bold : aucune sortie supérieure au
+réglage `none`, au moins 80 % des points conservés). Les trois échouaient avant le correctif.
+Après : « t » 81 → 72 points en onglet, 66 en chevauchement ; aucune sortie de la lettre.
+
+**Hypothèses écartées.** Désactiver les coins sur l'auto-satin : HP-ENG-005 y est un réglage
+voulu. Borner seulement le rayon de retrait : les caps faussés retiraient encore des fils de
+fût dans le rayon restant. Exiger seulement le croisement avec la bissectrice : dans le cas de
+référence, le fil vertical et le premier fil de la branche suivante la croisent aussi et
+seraient retirés à tort. **Limite restante** : l'éventail de jonction lui-même (fils en désordre
+au haut du « t » et à l'épaule du « r », présents aussi en `none`) relève de l'élagage du
+squelette (PR #493), pas des coins.
