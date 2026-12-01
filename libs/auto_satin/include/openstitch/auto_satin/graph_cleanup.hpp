@@ -23,7 +23,10 @@ struct GraphCleanupParameters {
     // distance). On supprime la branche si `h <= max(max_protrusion,
     // max_protrusion_to_radius * r_J)`. Les branches qui portent un vrai détail
     // (h grand) restent quelle que soit leur longueur. 0 et 0 : désactivé
-    // (comportement historique inchangé).
+    // (comportement historique inchangé). Actif, il protège aussi de la règle de
+    // longueur (qui passe en premier) une branche saillante — h au-delà de ce seuil et
+    // de (√2 − 1)·r_J, borne d'un coin droit — dont la jonction relie au moins deux
+    // autres branches structurelles (fût du « t » au-dessus de la barre, ergot du « n »).
     Micrometers max_protrusion{0};
     double max_protrusion_to_radius{0.0};
 };
@@ -40,12 +43,22 @@ struct GraphCleanupResult {
 };
 
 // Élague les branches terminales parasites (§11) : une arête terminale
-// (reliée à une extrémité) est supprimée si elle est courte en absolu ET faible
-// par rapport au rayon local. Ne supprime jamais tout le graphe. Après élagage,
+// (reliée à une extrémité) est supprimée si elle est plus courte que
+// max(minimum_branch_length, minimum_length_to_radius_ratio · rayon moyen), sauf
+// branche saillante protégée par l'élagage borné (voir `max_protrusion`), puis
+// l'élagage borné s'applique. Ne supprime jamais tout le graphe. Après élagage,
 // les nœuds sont reclassés selon leur degré (les jonctions redevenues de degré 2
 // deviennent des continuations). Déterministe. Ne supprime rien silencieusement
 // (chaque suppression est diagnostiquée).
 [[nodiscard]] GraphCleanupResult prune_graph(const SkeletonGraph& graph,
                                              const GraphCleanupParameters& params);
+
+// Fusionne les chaînes de nœuds de continuité (degré 2) en arêtes uniques (centerline et rayons
+// concaténés, longueurs additionnées), comme le graphe du squelette raster où une arête est une
+// branche entière. L'axe médian vectoriel (Voronoï) découpe chaque branche en arêtes courtes :
+// sans cette fusion, `prune_graph` jugeait chaque morceau seul et grignotait les branches par le
+// bout, tour après tour (fût du « t » au-dessus de la barre, 2026-12-01). Déterministe ; un cycle
+// fait seulement de continuations est recopié tel quel.
+[[nodiscard]] SkeletonGraph compress_continuations(const SkeletonGraph& graph);
 
 } // namespace openstitch::auto_satin

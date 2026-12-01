@@ -260,6 +260,69 @@ non corrélé de ces mesures est plus sévère que celui d'une photo : à confir
 des contours réels. Ne traite pas les boucles parasites ni les ponts de bruit
 (non terminaux).
 
+## Jonctions en éventail du lettrage : bouts de trait élagués par la longueur (2026-12-01)
+
+**Symptôme** (signalé le 2026-12-01 sur une série de quotes en Vera Bold, 10 mm de
+capitale). Au haut du « t », au haut-gauche du « n » et du « m », au bas du « b » et du « d »,
+les points de satin partent en éventail depuis la jonction et débordent du contour. Les deux
+stratégies (squelette, axe médian) sont touchées ; `parallel_sweep` et `guided_satin` sans guide
+ne sont pas des remplaçants (fils presque horizontaux, lettres découpées).
+
+**Cause racine.** `prune_graph` applique deux règles dans l'ordre : la règle historique de
+longueur (branche terminale plus courte que `max(1,5 mm, 1,5 · rayon moyen)`), puis l'élagage à
+erreur bornée. Le second était censé garder « une branche courte mais saillante », mais la première
+l'avait déjà retirée : le cas « un rameau qui porte un vrai détail est gardé » n'était testé que
+règle de longueur coupée. Sur le « t », le fût au-dessus de la barre (L = 1,80 mm, saillie
+h = 1,43 mm = 0,91 rJ) et le bras gauche (L = 1,55 mm, h = 0,84 mm) disparaissaient ; le squelette
+devenait une seule chaîne bras droit → fût avec un coude de 90° à la jonction, et `junction_fan`
+remplissait le côté extérieur du coude, c'est-à-dire les deux branches retirées, par des cordes
+rayonnantes. Même mécanisme sur l'ergot du « n » (h = 0,67 à 0,71 rJ) et les fûts de b, d, p, q, u
+(0,46 à 1,5 rJ selon la graisse et la taille).
+
+**Correctif.** En élagage borné seulement (défaut du moteur, `stable_skeleton_analysis()`), la règle
+de longueur épargne une branche terminale *saillante* : sa jonction relie au moins deux autres
+branches **structurelles** (ni terminales courtes, ni candidates à la longueur) et sa saillie
+`h = L + rE − rJ` dépasse le seuil borné ET `(√2 − 1)·rJ`. Cette borne est la saillie maximale
+d'un coin droit ou obtus hors du disque inscrit qui touche ses deux côtés (le coin est à
+`rJ / sin 45°` du centre). Mesures sur toutes les lettres de Vera et Vera Bold à 10 et 25 mm : les
+rameaux de coin (w, z, 2, N, 7) restent sous 0,42 rJ, les bouts de trait sont au-dessus de 0,46 rJ.
+`AutoSatinParameters` seul (mode Contours) est inchangé.
+
+**Jumeau sur l'axe médian.** `build_medial_axis_graph` découpe chaque branche en arêtes courtes
+reliées par des nœuds de continuité (degré 2) : le fût du « t » y fait deux arêtes de 0,86 et
+0,93 mm. La règle de longueur jugeait chaque morceau seul, retirait le bout (rattaché à une
+continuation, donc jamais saillant) puis le morceau suivant au tour d'après, et grignotait même
+le crochet du bas du fût. `compress_continuations` recoud ces chaînes en arêtes entières (centerline
+et rayons concaténés) avant `prune_graph`, comme le graphe du squelette raster où une arête est une
+branche ; la règle de saillie s'applique alors à la branche entière.
+
+**Résultats.** « t » de Vera Bold à 10 mm : 1 colonne, 6 cordes d'éventail, 95,8 % de couverture
+estimée → 4 colonnes, 1 corde, 99,9 %. « n » : 96,0 → 97,8 %. Corpus : `comb` 11 → 13 colonnes
+(le bout de barre avant la première dent était un éventail), `deep_recursive` 3 → 5 (haut du fût,
+éventail de 18 → 9 cordes, couverture 99,5 → 99,8 %) ; autres formes inchangées. Tests :
+`test_graph_prune` (« elagage du moteur : … », « satin du moteur : le t de Vera Bold … »), qui
+échouent sans le correctif.
+
+**Hypothèses écartées.**
+- *Seuil sur la saillie seule (sans la condition structurelle).* Résout le « t », mais garde les
+  fourches en Y d'un bout arrondi bruité : capsule bruitée 5 → 7 colonnes (test « contour
+  bruite »). Une fourche n'a qu'une branche structurelle ; retirer ses deux rameaux et prolonger
+  l'axe du tronc jusqu'au bord est la bonne couverture.
+- *`corner_mode` (miter, overlap, cut) sur les lettres.* `cut` ne change rien ; `miter` et
+  `overlap` cassent les lettres (traversées en zigzag hors de la forme) : défaut distinct, non traité.
+- *Changer de stratégie.* L'axe médian réduit l'éventail du « n » mais pas celui du « t » : il
+  utilise le même `prune_graph`.
+- *Jonction dédoublée* (deux nœuds de degré 3 reliés par une arête plus courte que la somme de
+  leurs rayons, comptés comme une seule jonction). Supposée pour l'axe médian : le graphe n'en a
+  pas sur le « t » ; la vraie cause était le découpage en continuations.
+- *Juger les branches par chaînes de continuations dans `prune_graph` même.* Le squelette raster
+  d'un contour bruité a parfois des nœuds de degré 2 : le retrait par chaîne gardait des chaînes de
+  bruit (`h`, `cross` bruités : 11 → 13 colonnes), et la protection par chaîne aussi (`cross`). La
+  compression est donc réservée à l'axe médian, dont les continuations sont structurelles.
+
+**Limite restante.** Le bout en goutte du bras du « r » garde un petit éventail (coude réel, pas une
+branche élaguée). Non validé sur machine.
+
 ## Façade des stratégies et comparaison (lot A, 2026-10-15)
 
 `libs/auto_satin/include/openstitch/auto_satin/satin_strategy.hpp` introduit
