@@ -157,7 +157,7 @@ TEST_CASE("a click without a declared AI model is refused with what to install",
         pickObjectWithAi(threeBands(), request, TaskContext{}, test_support::fakePointBackend());
     REQUIRE_FALSE(out.has_value());
     CHECK(has(out.error().detail, "SAM 2")); // quoi installer, affiché avec le message
-    request.labels = {0}; // rien à inclure
+    request.labels = {0};                    // rien à inclure
     CHECK_FALSE(
         pickObjectWithAi(threeBands(), request, TaskContext{}, test_support::fakePointBackend())
             .has_value());
@@ -195,4 +195,31 @@ TEST_CASE("detaching a clicked object moves its pixels into a new calque, in one
     REQUIRE(session.undo());
     CHECK(session.project().calques.empty());
     CHECK(at(session.project().original, 30, 20) == 255);
+}
+
+TEST_CASE("the object pick session keeps its worker between clicks and restarts a crashed one",
+          "[desktop_v2][ai][layers]") {
+    auto crashes = std::make_shared<int>(0);
+    ObjectPickSession session(test_support::fakePointBackend(crashes));
+    ObjectPickRequest request;
+    request.settings_file =
+        test_support::writeFakePointSettings(std::filesystem::temp_directory_path());
+    request.points = {{30, 20}};
+    request.labels = {1};
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value());
+    request.points = {{10, 10}};
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value());
+    CHECK(session.starts() == 1); // second clic : même worker, modèle déjà chargé
+    CHECK(session.isOpen());
+
+    *crashes = 1; // le worker tombe pendant le clic suivant
+    const auto crashed = session.pick(threeBands(), request, TaskContext{});
+    REQUIRE_FALSE(crashed.has_value());
+    CHECK(has(crashed.error().message, "Recliquez"));
+    CHECK_FALSE(session.isOpen());
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value()); // relancé
+    CHECK(session.starts() == 2);
+
+    session.close();
+    CHECK_FALSE(session.isOpen());
 }

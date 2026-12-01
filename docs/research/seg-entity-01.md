@@ -335,8 +335,13 @@ commande CLI, objets dessinés à la main conservés, un seul Ctrl+Z ; le messag
 trouve le geste. Parcours : environ 3 gestes par calque avant (choisir, segmenter, régénérer), 1 après.
 
 Non vérifié : essai sur machine ; clics réels d'un utilisateur ; erreurs « hors-cadre » des contrôles
-(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; latence d'un clic avec le vrai SAM 2 (le
-modèle est rechargé à chaque clic : une session gardée ouverte reste à faire).
+(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; clic réel dans Studio avec le vrai
+SAM 2 (mesures faites au niveau du worker, ci-dessous).
+
+**Session persistante (même lot).** `ObjectPickSession` garde le worker IA ouvert tant que l'outil est
+actif (fermé en le quittant, relancé au clic suivant s'il tombe). Mesure réelle, SAM 2.1 small sur le
+galion, un seul worker : démarrage 10,1 s une fois, premier clic 2,7 s (poids chargés), puis 0,1 s pour
+le soleil et 0,1 s pour la falaise — contre ~24 s à chaque clic quand le worker était relancé.
 
 **Studio, lot 2 : « Cliquer sur un objet ».** Le protocole `openstitch.ai.backend/1` accepte l'invite
 `point` (clics inclure/exclure ; plusieurs candidats de même `prompt_index`), le backend `sam2-box` la

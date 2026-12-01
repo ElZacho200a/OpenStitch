@@ -1386,6 +1386,14 @@ private slots:
         QCOMPARE(rig.session.project().image_sources.size(), std::size_t{1});
         QVERIFY(rig.picker.message().contains(QStringLiteral("créé")));
         QCOMPARE(rig.picker.candidateCount(), 0); // prêt pour l'objet suivant
+        // Objet suivant : même worker, le modèle n'est pas rechargé (session persistante).
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(seg.width / 4, seg.height / 4).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+        QCOMPARE(rig.picker.sessionStarts(), 1);
+        QVERIFY(rig.picker.sessionOpen());
+        QVERIFY(rig.press("objectPickToggle")); // quitter l'outil libère le worker
+        QTRY_VERIFY(!rig.picker.sessionOpen());
         QTRY_VERIFY(rig.images.imageLayers().size() == 2);
         QVERIFY(rig.session.undo());
         QVERIFY(rig.session.project().image_sources.empty());

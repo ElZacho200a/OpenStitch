@@ -26,7 +26,9 @@ namespace openstitch::test_support {
 
 class FakePointTransport final : public ai_segmentation::ITransport {
 public:
-    FakePointTransport() {
+    // `crashes` : nombre de `predict` à faire échouer par un arrêt brutal du worker (partagé).
+    explicit FakePointTransport(std::shared_ptr<int> crashes = std::make_shared<int>(0))
+        : crashes_(std::move(crashes)) {
         push(
             R"({"type":"hello","protocol":"openstitch.ai.backend/1","backend_id":"fake","pid":1})");
     }
@@ -83,6 +85,12 @@ private:
         } else if (req.find("\"type\":\"health\"") != std::string::npos) {
             push(R"({"id":")" + id + R"(","type":"health","state":"ready","detail":""})");
         } else if (req.find("\"type\":\"predict\"") != std::string::npos) {
+            if (*crashes_ > 0) {
+                --*crashes_;
+                std::lock_guard lock(mutex_);
+                closed_ = true; // le worker tombe sans répondre
+                return;
+            }
             predict(id, req);
         } else if (req.find("\"type\":\"shutdown\"") != std::string::npos) {
             push(R"({"id":")" + id + R"(","type":"bye"})");
@@ -145,15 +153,19 @@ private:
              R"(],"elapsed_ms":1,"warnings":[]})");
     }
 
+    std::shared_ptr<int> crashes_;
     std::mutex mutex_;
     std::deque<std::string> out_;
     bool closed_{false};
 };
 
-inline ai_segmentation::TransportFactory fakePointBackend() {
-    return [](const ai_segmentation::BackendConfig&)
+inline ai_segmentation::TransportFactory fakePointBackend(std::shared_ptr<int> crashes = {}) {
+    if (!crashes) {
+        crashes = std::make_shared<int>(0);
+    }
+    return [crashes](const ai_segmentation::BackendConfig&)
                -> ai_segmentation::AiResult<std::unique_ptr<ai_segmentation::ITransport>> {
-        return std::make_unique<FakePointTransport>();
+        return std::make_unique<FakePointTransport>(crashes);
     };
 }
 

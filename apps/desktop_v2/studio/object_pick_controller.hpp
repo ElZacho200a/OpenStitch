@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "ai_segmentation_service.hpp"
@@ -58,8 +59,11 @@ public:
 
     // Tests : faux backend sans processus.
     void setTransportFactory(ai_segmentation::TransportFactory factory) {
-        factory_ = std::move(factory);
+        session_ = std::make_shared<ObjectPickSession>(std::move(factory));
     }
+    // Worker IA gardé ouvert tant que l'outil est actif (fermé en le quittant).
+    [[nodiscard]] bool sessionOpen() const { return session_->isOpen(); }
+    [[nodiscard]] int sessionStarts() const { return session_->starts(); }
 
 signals:
     void changed();
@@ -73,7 +77,7 @@ private:
     StudioController& studio_;
     ImageController& images_;
     DocumentSession::Token token_{};
-    ai_segmentation::TransportFactory factory_;
+    std::shared_ptr<ObjectPickSession> session_;
     bool active_{false};
     ObjectId source_;
     std::vector<std::array<int, 2>> points_;

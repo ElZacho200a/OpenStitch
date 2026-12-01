@@ -42,7 +42,7 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `cancel` | `target_id` |
 
 Une invite non listée dans `capabilities.prompts` est refusée en `UNSUPPORTED_PROMPT` avant tout calcul.
-Invite `point` (SEG-ENTITY-01 L7, additive) : le backend peut rendre PLUSIEURS masques candidats de même `prompt_index` (SAM 2 : trois, du plus fin au plus large, `confidence` = IoU prédite) ; l'interface les fait défiler, elle n'en choisit aucun en silence.
+Invite `point` (SEG-ENTITY-01 L7, additive) : le backend peut rendre PLUSIEURS masques candidats de même `prompt_index` (SAM 2 : trois, du plus fin au plus large, `confidence` = IoU prédite) ; l'interface les fait défiler, elle n'en choisit aucun en silence. Studio garde le worker ouvert entre deux clics (`ObjectPickSession`) : un même `predict` peut donc suivre plusieurs autres sur la même session.
 
 ## Codes d'erreur
 

@@ -32,7 +32,7 @@ std::filesystem::path effectiveSettings(const QString& chosen) {
 ObjectPickController::ObjectPickController(StudioController& studio, ImageController& images,
                                            QObject* parent)
     : QObject(parent), studio_(studio), images_(images),
-      factory_(ai_segmentation::process_transport_factory()) {
+      session_(std::make_shared<ObjectPickSession>()) {
     attachTaskPump(tasks_, this);
     // Réglages IA changés : la disponibilité du modèle aussi.
     connect(&images_, &ImageController::aiChanged, this, &ObjectPickController::changed);
@@ -77,6 +77,15 @@ void ObjectPickController::setActive(bool active) {
     if (!active_) {
         reset();
         setMessage({});
+        // Quitter l'outil libère le worker (mémoire GPU) ; hors du fil d'interface : la fermeture
+        // attend la réponse du worker.
+        tasks_.submit<bool>(
+            "studio.object-pick-close",
+            [session = session_](const TaskContext&) -> Result<bool> {
+                session->close();
+                return true;
+            },
+            [this](Result<bool>&&) { emit changed(); });
     } else {
         setMessage(tr("Cliquez au milieu d'un objet de l'image (Alt+clic : exclure une zone)."));
     }
@@ -126,20 +135,20 @@ void ObjectPickController::run() {
     request.labels = labels_;
     const auto snapshot = studio_.session().snapshot();
     const ObjectId source = source_;
-    const auto factory = factory_;
+    const auto session = session_;
     const auto ticket = ++request_;
-    setMessage(points_.size() == 1
-                   ? tr("Recherche de l'objet… (le premier clic charge le modèle IA : jusqu'à une "
-                        "minute)")
+    setMessage(!session->isOpen()
+                   ? tr("Recherche de l'objet… Chargement du modèle IA, jusqu'à une minute ; les "
+                        "clics suivants seront rapides.")
                    : tr("Recherche de l'objet…"));
     task_ = tasks_.submit<ObjectPickOutcome>(
         "studio.object-pick",
-        [snapshot, source, request, factory](const TaskContext& task) -> Result<ObjectPickOutcome> {
+        [snapshot, source, request, session](const TaskContext& task) -> Result<ObjectPickOutcome> {
             const auto* image = snapshot->findImageSource(source);
             if (image == nullptr) {
                 return fail(ErrorCategory::OperationImpossible, "Image introuvable");
             }
-            return pickObjectWithAi(*image, request, task, factory);
+            return session->pick(*image, request, task);
         },
         [this, ticket](Result<ObjectPickOutcome>&& result) {
             if (ticket != request_) {

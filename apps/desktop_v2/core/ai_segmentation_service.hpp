@@ -8,9 +8,11 @@
 // EXPLICITE sur la segmentation couleur classique (CIELAB), avec la raison dans `notice`.
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,6 +89,35 @@ struct ObjectPickOutcome {
     std::string engine_label;
 };
 
+// Worker IA GARDÉ OUVERT entre deux clics : seul le premier paie le démarrage et le chargement du
+// modèle (SAM 2 : ~20 s), les suivants ne recalculent que l'image et les masques. Un appel à la
+// fois (verrou) ; un autre backend demandé ferme l'ancien ; un worker tombé (plantage, délai) est
+// oublié et relancé au clic suivant ; `close()` le libère (mémoire GPU) quand l'outil se ferme.
+class ObjectPickSession {
+public:
+    explicit ObjectPickSession(
+        ai_segmentation::TransportFactory factory = ai_segmentation::process_transport_factory());
+    ~ObjectPickSession();
+    ObjectPickSession(const ObjectPickSession&) = delete;
+    ObjectPickSession& operator=(const ObjectPickSession&) = delete;
+
+    [[nodiscard]] Result<ObjectPickOutcome> pick(const document::ImageSource& source,
+                                                 const ObjectPickRequest& request,
+                                                 const TaskContext& task);
+    void close();
+    // Lisibles sans verrou depuis le fil d'interface.
+    [[nodiscard]] bool isOpen() const { return open_.load(); }
+    [[nodiscard]] int starts() const { return starts_.load(); }
+
+private:
+    struct State;
+    ai_segmentation::TransportFactory factory_;
+    std::unique_ptr<State> state_;
+    std::atomic<bool> open_{false};
+    std::atomic<int> starts_{0};
+};
+
+// Un clic isolé (session ouverte puis fermée) : même résultat que `ObjectPickSession::pick`.
 [[nodiscard]] Result<ObjectPickOutcome>
 pickObjectWithAi(const document::ImageSource& source, const ObjectPickRequest& request,
                  const TaskContext& task,
