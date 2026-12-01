@@ -163,7 +163,8 @@ Python pur), pas un temps d'inférence. VRAM non mesurée.
 ## L4 — première image réelle, test par points (2026-12-01)
 
 Image : illustration brodée « galion au couchant » fournie par l'utilisateur (3840×2160, réduite à 1000×562).
-**Droits non consignés : l'image et ses points restent dans un corpus local hors dépôt**, rien n'est publié.
+Image versée au dépôt le 2026-12-01 avec l'accord de son auteur (le mainteneur), sous Apache-2.0 :
+`tests/fixtures/ai-benchmark/galion-couchant-01/` (image réduite, `points.json` avec empreinte SHA-256 et droits).
 
 - **Protocole** (`scripts/ai_bench/points_probe.py`) : pas de masque or, mais quelques points par entité. Un
   point `pos` par partie de couleur différente (coque, voile sombre, voile jaune, voile rouge, voile claire du

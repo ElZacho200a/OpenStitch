@@ -4,7 +4,7 @@
 Annoter un masque or d'une illustration reelle coute cher ; ce protocole demande seulement quelques
 points par entite (`points.json`) :
 
-    {"image": "source.png", "rights": "...",
+    {"image": "source.png", "sha256": "...", "rights": {...},
      "entities": {"galion": {"pos": [[x, y], ...], "neg": [[x, y], ...]}, ...}}
 
 Une entite est rendue en UNE region si une meme region contient tous ses points `pos` (des parties
@@ -12,7 +12,8 @@ de couleurs differentes : coque, voiles...) et aucun point `neg` (ciel entre les
 C'est une condition necessaire, pas suffisante : une region trop large qui evite les points `neg`
 passe. D'ou les images de controle a inspecter, une par configuration.
 
-L'image et ses points restent hors du depot tant que leurs droits ne sont pas consignes.
+Une image n'entre dans le depot que si ses droits sont consignes dans `rights` (cas verse :
+`tests/fixtures/ai-benchmark/galion-couchant-01`) ; sinon elle reste hors depot.
 
     python scripts/ai_bench/points_probe.py --corpus <dossier avec points.json> --out <dossier> \\
         --sam-models <dossier> --sam-python <python avec torch+sam2> [--cli <openstitch-cli>]
@@ -20,6 +21,7 @@ L'image et ses points restent hors du depot tant que leurs droits ne sont pas co
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -70,6 +72,15 @@ def overlay(path: Path, grid: metrics.Grid, rgb: bytes, chosen: list) -> None:
     path.write_bytes(pngio.encode(grid.width, grid.height, "RGB", bytes(out)))
 
 
+def load_spec(corpus: Path) -> tuple[dict, bytes]:
+    """`points.json` et les octets de l'image ; refuse une image dont l'empreinte ne correspond pas."""
+    spec = json.loads((corpus / "points.json").read_text(encoding="utf-8"))
+    data = (corpus / spec["image"]).read_bytes()
+    if "sha256" in spec and hashlib.sha256(data).hexdigest() != spec["sha256"]:
+        raise ValueError(f"{corpus / spec['image']} : empreinte sha256 differente de points.json")
+    return spec, data
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--corpus", required=True, help="dossier contenant points.json et l'image PNG")
@@ -83,8 +94,8 @@ def main(argv=None) -> int:
 
     corpus, out = Path(args.corpus), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    spec = json.loads((corpus / "points.json").read_text(encoding="utf-8"))
-    w, h, ch, px = pngio.decode((corpus / spec["image"]).read_bytes())
+    spec, data = load_spec(corpus)
+    w, h, ch, px = pngio.decode(data)
     rgb = px if ch == 3 else b"".join(px[i : i + 3] for i in range(0, len(px), ch))
     grid = metrics.Grid(w, h)
     case = {"case_id": corpus.name, "source": {"path": spec["image"], "sha256": ""}, "px_per_mm": args.px_per_mm}

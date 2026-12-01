@@ -13,3 +13,7 @@ hors dépôt, mêmes manifestes, passés par `--manifest`.
 multicolore, calamar à tentacules séparés de même couleur, arbre, deux pommes de même couleur qui se touchent,
 aqueduc, fond tissu en serge. Même taille, même licence, même générateur ; passer `--manifest` au runner.
 Rapport : `docs/research/seg-entity-01.md`.
+
+`galion-couchant-01` : illustration réelle (galion brodé au couchant), 1000×562 px, versée par son auteur sous
+**Apache-2.0**. Pas de masque or : quelques points par entité (`points.json`, empreinte SHA-256 de l'image),
+lus par `scripts/ai_bench/points_probe.py`. Ne pas régénérer ni retoucher l'image.

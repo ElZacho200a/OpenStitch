@@ -270,6 +270,31 @@ class PointsProbeTests(unittest.TestCase):
         self.assertFalse(points_probe.entity_ok(
             ent, points_probe.best_region(self.grid, [metrics.Region("all", rect(0, 7))], ent)))
 
+    def test_real_case_is_pinned_and_points_fit_the_image(self):
+        # galion-couchant-01 : illustration reelle versee avec ses droits ; pas de masque or, des points
+        spec, data = points_probe.load_spec(CORPUS / "galion-couchant-01")
+        self.assertTrue(spec["rights"]["redistributable"])
+        self.assertEqual(spec["rights"]["license"], "Apache-2.0")
+        w, h, _, _ = pngio.decode(data)
+        self.assertEqual((w, h), (spec["width_px"], spec["height_px"]))
+        self.assertEqual(sorted(spec["entities"]), ["falaise", "galion", "soleil", "voilier_centre", "voilier_droite"])
+        for name, ent in spec["entities"].items():
+            self.assertTrue(ent["pos"] and ent["neg"], name)
+            pts = [tuple(p) for p in ent["pos"] + ent["neg"]]
+            self.assertEqual(len(pts), len(set(pts)), name)  # aucun point a la fois positif et negatif
+            self.assertTrue(all(0 <= x < w and 0 <= y < h for x, y in pts), name)
+        # le galion est l'entite multicolore du cas : coque et voiles, donc plusieurs points positifs
+        self.assertGreaterEqual(len(spec["entities"]["galion"]["pos"]), 5)
+
+    def test_tampered_image_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "points.json").write_text(json.dumps({"image": "x.png", "sha256": "0" * 64, "entities": {}}),
+                                           encoding="utf-8")
+            (d / "x.png").write_bytes(b"pas une image")
+            with self.assertRaises(ValueError):
+                points_probe.load_spec(d)
+
 
 class RunnerTests(unittest.TestCase):
     def test_controls_validate_the_metric(self):
