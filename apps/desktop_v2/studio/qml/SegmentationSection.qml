@@ -125,6 +125,8 @@ ColumnLayout {
 
     // SEG-ENTITY-01 L7 : « Cliquer sur un objet » — l'objet cliqué (modèle IA) devient un calque,
     // brodé ensuite avec ses propres couleurs. En tête de l'onglet, avant les réglages.
+    // Changer d'onglet (Régions, IA) ou fermer le panneau quitte la séparation d'objet.
+    onVisibleChanged: if (!visible && typeof objectPicker !== "undefined" && objectPicker.active) objectPicker.active = false
     ColumnLayout {
         objectName: "objectPickCard"
         Layout.fillWidth: true
@@ -146,7 +148,7 @@ ColumnLayout {
             Accessible.checkable: true
             Accessible.checked: objectPicker.active
             // Outil facultatif (demande SAM 2) : jamais mis en avant face à « Appliquer ».
-            text: objectPicker.active ? qsTr("Terminer la séparation") : qsTr("Cliquer sur un objet")
+            text: objectPicker.active ? qsTr("Quitter la séparation") : qsTr("Cliquer sur un objet")
             tooltip: qsTr("Clic : l'objet ; Alt+clic ou clic droit : une zone à retirer ; Tab : autre "
                           + "proposition ; Entrée : créer le calque ; Échap : recommencer. Demande le "
                           + "modèle IA SAM 2 (Préférences > IA).")
@@ -164,6 +166,14 @@ ColumnLayout {
             wrapMode: Text.WordWrap
             color: objectPicker.messageIsError ? Theme.error : objectPicker.busy ? Theme.muted : Theme.foreground
             font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+        }
+        StudioButton {
+            objectName: "objectPickOpenPreferences"
+            quiet: true
+            visible: !objectPicker.active && objectPicker.messageIsError && !objectPicker.modelAvailable
+                     && typeof window !== "undefined"
+            text: qsTr("Ouvrir les préférences")
+            onClicked: window.openPreferences()
         }
         RowLayout {
             Layout.fillWidth: true
@@ -373,8 +383,10 @@ ColumnLayout {
             objectName: "segApplyButton"
             text: qsTr("Appliquer")
             // Plusieurs calques : « Numériser chaque calque séparément » est LE geste mis en avant
-            // (revue UX L7) ; « Appliquer » ne vise que le calque choisi dans la liste.
+            // (revue UX L7) ; « Appliquer » ne vise que le calque choisi dans la liste. Pendant la
+            // séparation d'un objet, c'est « Créer le calque ».
             emphasized: imageTools.imageLayers.length <= 1
+                        && !(typeof objectPicker !== "undefined" && objectPicker.active)
             enabled: imageTools.hasImage && !imageTools.busy && !regionTools.busy
             onClicked: imageTools.applySegmentation(section.options)
         }

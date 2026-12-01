@@ -1390,6 +1390,48 @@ private slots:
         QVERIFY(rig.session.project().image_sources.empty());
     }
 
+    // Revue UX L7 : sans modèle, l'outil ne s'active pas et le dit tout de suite ; un clic pendant
+    // le calcul est refusé ; le clic se voit avant la réponse ; changer d'onglet quitte l'outil ;
+    // Échap recommence puis quitte.
+    void objectPickModeIsVisibleAndEndsWhenLeaving() {
+        Rig rig;
+        open(rig);
+        rig.images.setAiSettingsFile(rig.dir.filePath(QStringLiteral("absent.json")));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(!rig.picker.active());
+        QVERIFY(rig.picker.messageIsError());
+        QTRY_VERIFY(rig.named("objectPickOpenPreferences") != nullptr &&
+                    rig.named("objectPickOpenPreferences")->isVisible());
+
+        rig.picker.setTransportFactory(test_support::fakePointBackend());
+        rig.images.setAiSettingsFile(QString::fromStdWString(
+            test_support::writeFakePointSettings(rig.dir.path().toStdWString()).wstring()));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QTRY_VERIFY(rig.named("objectPickBadge") != nullptr &&
+                    rig.named("objectPickBadge")->isVisible());
+        QCOMPARE(rig.named("segApplyButton")->property("emphasized").toBool(), false);
+        const auto& seg = *rig.session.project().segmentation;
+        rig.picker.addPoint(seg.width / 2, seg.height / 2);
+        QVERIFY(rig.picker.busy());
+        QVERIFY(rig.named("objectPickOverlay")->isVisible()); // le clic se voit tout de suite
+        rig.picker.addPoint(1, 1); // impatient : refusé pendant le calcul
+        QCOMPARE(rig.picker.pointCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+
+        rig.window->requestActivate();
+        QTest::keyClick(rig.window, Qt::Key_Escape); // recommence
+        QTRY_COMPARE(rig.picker.pointCount(), 0);
+        QVERIFY(rig.picker.active());
+        QTest::keyClick(rig.window, Qt::Key_Escape); // puis quitte
+        QTRY_VERIFY(!rig.picker.active());
+
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QVERIFY(rig.press("segmentationTab_1")); // onglet Régions : l'outil se termine
+        QTRY_VERIFY(!rig.picker.active());
+    }
+
     // --- audit par zone : coquilles de l'espace Segmentation ---------------------------------
     // « Re-segmenter » applique le lissage du panneau : la cle envoyee par le QML
     // (smoothing_radius_px) est bien celle que lit RegionController.

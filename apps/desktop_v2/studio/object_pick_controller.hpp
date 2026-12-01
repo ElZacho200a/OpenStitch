@@ -29,6 +29,8 @@ class ObjectPickController : public QObject {
     Q_PROPERTY(int overlayRevision READ overlayRevision NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY changed)
+    // Un modèle IA actif est déclaré dans les réglages (sinon l'outil ne s'active pas).
+    Q_PROPERTY(bool modelAvailable READ modelAvailable NOTIFY changed)
 
 public:
     ObjectPickController(StudioController& studio, ImageController& images,
@@ -44,6 +46,7 @@ public:
     [[nodiscard]] int overlayRevision() const { return overlayRevision_; }
     [[nodiscard]] QString message() const { return message_; }
     [[nodiscard]] bool messageIsError() const { return messageIsError_; }
+    [[nodiscard]] bool modelAvailable() const;
 
     // Clic sur le pixel (x, y) de l'image de travail active ; `exclude` = zone à retirer.
     Q_INVOKABLE void addPoint(int x, int y, bool exclude = false);

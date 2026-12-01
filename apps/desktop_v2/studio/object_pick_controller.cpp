@@ -21,6 +21,12 @@ std::filesystem::path settingsFile(const QString& chosen) {
                              : std::filesystem::path(trimmed.toStdWString());
 }
 
+std::filesystem::path effectiveSettings(const QString& chosen) {
+    const auto chosenPath = settingsFile(chosen);
+    return chosenPath.empty() ? std::filesystem::path(ai_segmentation::backend_settings_env_path())
+                              : chosenPath;
+}
+
 } // namespace
 
 ObjectPickController::ObjectPickController(StudioController& studio, ImageController& images,
@@ -28,6 +34,8 @@ ObjectPickController::ObjectPickController(StudioController& studio, ImageContro
     : QObject(parent), studio_(studio), images_(images),
       factory_(ai_segmentation::process_transport_factory()) {
     attachTaskPump(tasks_, this);
+    // Réglages IA changés : la disponibilité du modèle aussi.
+    connect(&images_, &ImageController::aiChanged, this, &ObjectPickController::changed);
     // L'objet en cours appartient à UNE image : changer d'image active (ou l'annuler) l'oublie.
     token_ = studio_.session().subscribe([this](ChangeKind) {
         if (!points_.empty() && source_ != studio_.session().project().imageSourceId()) {
@@ -41,8 +49,28 @@ ObjectPickController::~ObjectPickController() {
     studio_.session().unsubscribe(token_);
 }
 
+bool ObjectPickController::modelAvailable() const {
+    const auto path = effectiveSettings(images_.aiSettingsFile());
+    if (path.empty()) {
+        return false;
+    }
+    const auto settings = ai_segmentation::load_backend_settings(path);
+    if (!settings || settings->preferred_id.empty()) {
+        return false;
+    }
+    return std::any_of(settings->backends.begin(), settings->backends.end(),
+                       [&](const auto& b) { return b.id == settings->preferred_id && b.enabled; });
+}
+
 void ObjectPickController::setActive(bool active) {
     if (active == active_) {
+        return;
+    }
+    // Sans modèle, l'outil ne s'active pas : le dire tout de suite, pas après un clic (revue UX).
+    if (active && !modelAvailable()) {
+        setMessage(tr("Séparer un objet demande le modèle IA SAM 2, absent pour l'instant : "
+                      "ajoutez-le dans les préférences (onglet IA)."),
+                   true);
         return;
     }
     active_ = active;
@@ -57,6 +85,11 @@ void ObjectPickController::setActive(bool active) {
 
 void ObjectPickController::addPoint(int x, int y, bool exclude) {
     if (!active_) {
+        return;
+    }
+    // Un seul calcul à la fois : un clic impatient ne doit pas mêler deux objets (revue UX).
+    if (task_ != 0) {
+        setMessage(tr("Patientez : la recherche de l'objet est en cours."));
         return;
     }
     const auto& project = studio_.session().project();
@@ -74,7 +107,12 @@ void ObjectPickController::addPoint(int x, int y, bool exclude) {
     }
     points_.push_back({x, y});
     labels_.push_back(exclude ? 0 : 1);
+    if (candidates_.empty()) {
+        width_ = images_.imageWidth();
+        height_ = images_.imageHeight();
+    }
     run();
+    publishOverlay(); // le clic se voit tout de suite, avant la réponse du modèle
 }
 
 void ObjectPickController::run() {
@@ -186,9 +224,11 @@ void ObjectPickController::reset() {
 
 void ObjectPickController::publishOverlay() {
     QImage overlay;
-    if (!candidates_.empty() && width_ > 0 && height_ > 0) {
+    if ((!candidates_.empty() || !points_.empty()) && width_ > 0 && height_ > 0) {
         overlay = QImage(width_, height_, QImage::Format_ARGB32_Premultiplied);
         overlay.fill(Qt::transparent);
+    }
+    if (!candidates_.empty() && !overlay.isNull()) {
         const auto& mask = candidates_[static_cast<std::size_t>(index_)].mask;
         // Objet teinté, son bord souligné : lisible sur une image claire comme sombre.
         const QRgb fill = qPremultiply(qRgba(240, 120, 190, 120));

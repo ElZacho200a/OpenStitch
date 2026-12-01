@@ -103,11 +103,21 @@ Item {
     }
     // Appelé par le Shortcut « Escape » de Main.qml : pinceau ou gomme -> sélection.
     function cancelTool() {
+        // Séparation d'objet : Échap oublie l'objet en cours, puis quitte l'outil.
+        if (root.active && root.picking) {
+            if (objectPicker.pointCount > 0) objectPicker.reset()
+            else objectPicker.active = false
+            return true
+        }
         if (!root.active || !root.hasTools || root.activeToolId === "") return false
         root.activateTool("")
         return true
     }
-    onActiveChanged: { if (active) activate(); else deactivate() }
+    onActiveChanged: {
+        if (active) activate(); else deactivate()
+        // Quitter l'espace quitte la séparation d'objet (revue UX : un mode invisible captait les clics).
+        if (!active && root.picking) objectPicker.active = false
+    }
     Component.onCompleted: { if (active) activate() }
     Component.onDestruction: deactivate()
     Connections {
@@ -137,8 +147,7 @@ Item {
         enabled: root.active && root.hasTools && !root.picking
         onActivated: regionTools.selectNextRegion()
     }
-    // Outil objet : Tab fait défiler les propositions, Entrée crée le calque, Échap recommence
-    // (puis quitte l'outil s'il n'y a rien en cours).
+    // Outil objet : Tab fait défiler les propositions, Entrée crée le calque.
     Shortcut {
         sequence: "Tab"
         enabled: root.active && root.picking
@@ -146,18 +155,23 @@ Item {
     }
     Shortcut {
         sequences: ["Return", "Enter"]
+        // Pas quand un champ a le clavier (Entrée y valide la saisie).
         enabled: root.active && root.picking && objectPicker.candidateCount > 0 && !objectPicker.busy
+                 && !(typeof window !== "undefined" && window.keyboardOwnedByControl)
         onActivated: objectPicker.createLayer()
     }
-    Shortcut {
-        sequence: "Escape"
-        enabled: root.active && root.picking
-        onActivated: objectPicker.pointCount > 0 ? objectPicker.reset() : (objectPicker.active = false)
-    }
+    // Échap : relayé par le Shortcut de Main.qml à `cancelTool()` (un second Shortcut le rendrait
+    // ambigu).
     Shortcut {
         sequence: "Shift+Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.active && root.hasTools && !root.picking
         onActivated: regionTools.selectPreviousRegion()
+    }
+    // Quitter l'espace ou prendre un outil de régions quitte la séparation d'objet (revue UX : un
+    // mode invisible captait les clics).
+    Connections {
+        target: root.hasTools ? regionTools : null
+        function onToolChanged() { if (root.picking && regionTools.tool !== "select") objectPicker.active = false }
     }
 
     // Barre latérale commune : outils modaux du canevas (pinceau et gomme de frontière). Les actions
@@ -265,7 +279,7 @@ Item {
             objectName: "objectPickOverlay"
             readonly property double wMm: root.hasTools ? imageTools.imageWidth * imageTools.mmPerPx : 0
             readonly property double hMm: root.hasTools ? imageTools.imageHeight * imageTools.mmPerPx : 0
-            visible: root.picking && objectPicker.candidateCount > 0 && wMm > 0
+            visible: root.picking && objectPicker.pointCount > 0 && wMm > 0
             enabled: false
             cache: false
             smooth: false
@@ -275,6 +289,31 @@ Item {
             height: hMm * livePreview.cam.zoom
             x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
             y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
+        }
+
+        // Mode « séparer un objet » rendu visible sur le canevas, avec l'attente du modèle.
+        Rectangle {
+            objectName: "objectPickBadge"
+            visible: root.picking
+            z: 20
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 64
+            width: Math.min(parent.width - 32, badgeText.implicitWidth + 24)
+            height: badgeText.implicitHeight + 12
+            radius: height / 2
+            color: Theme.panel
+            border.color: Theme.accent
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.parent.width - 56)
+                elide: Text.ElideRight
+                text: root.picking && objectPicker.busy
+                      ? qsTr("Recherche de l'objet…")
+                      : qsTr("Séparation d'objet — clic : l'objet · Alt+clic : retirer une zone · Échap : quitter")
+                color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+            }
         }
 
         // Zones de traits fins peintes : incrustation cyan, même pose que les zones de détail.
