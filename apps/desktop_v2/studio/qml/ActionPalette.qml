@@ -10,7 +10,9 @@ import "."
 // listed; actions with fields open a form generated from the catalog's own field definitions, so
 // a new engine action appears here without any QML change.
 Controls.Popup {
-    id: palette
+    id: paletteRoot
+    // Ne pas nommer cet id « palette » : les contrôles des champs ont leur propre propriété
+    // `palette` (QtQuick.Controls), qui masquait l'id et laissait les champs vides.
     objectName: "actionPalette"
     modal: true
     focus: true
@@ -29,6 +31,8 @@ Controls.Popup {
 
     function openList() {
         currentId = ""
+        extraValues = ({})
+        fromTool = false
         error = ""
         open()
         search.text = ""
@@ -67,9 +71,39 @@ Controls.Popup {
             values[currentFields[i].key] = currentFields[i].value
         formModel = values
         error = ""
+        Qt.callLater(focusFirstField)
+    }
+
+    // Le premier champ reçoit le focus : on peut taper tout de suite, Entrée valide.
+    function focusFirstField() {
+        const first = fieldsRepeater.itemAt(0)
+        if (!first || !first.fieldItem)
+            return
+        first.fieldItem.forceActiveFocus()
+        // Valeur par défaut présélectionnée : taper la remplace au lieu de s'y ajouter.
+        if (typeof first.fieldItem.selectAll === "function")
+            first.fieldItem.selectAll()
     }
 
     property var formModel: ({})
+    // Valeurs hors formulaire jointes à la validation (ex. position du texte posé à l'outil).
+    property var extraValues: ({})
+    // Formulaire ouvert depuis un outil du canevas (pas depuis la liste Ctrl+K) : « Annuler » ferme.
+    property bool fromTool: false
+
+    // Ouvre directement le formulaire d'une action, avec des valeurs cachées en plus.
+    function openForm(id, extra) {
+        const entry = actions.searchAll("").find(e => e.id === id)
+        open()
+        currentId = ""
+        extraValues = extra || ({})
+        fromTool = true
+        if (!entry) {
+            error = qsTr("Action introuvable : %1").arg(id)
+            return
+        }
+        choose(entry)
+    }
 
     function setValue(key, value) {
         const next = Object.assign({}, formModel)
@@ -78,7 +112,7 @@ Controls.Popup {
     }
 
     function submit() {
-        const refusal = actions.run(currentId, formModel)
+        const refusal = actions.run(currentId, Object.assign({}, formModel, extraValues))
         if (refusal === "")
             close()
         else
@@ -91,7 +125,7 @@ Controls.Popup {
 
     FileDialog {
         id: fileDialog
-        onAccepted: palette.setValue(palette.filePickerKey, selectedFile.toString().replace(/^file:\/\/(\/[A-Za-z]:)/, "$1").replace(/^file:\/\//, ""))
+        onAccepted: paletteRoot.setValue(paletteRoot.filePickerKey, selectedFile.toString().replace(/^file:\/\/(\/[A-Za-z]:)/, "$1").replace(/^file:\/\//, ""))
     }
 
     ColumnLayout {
@@ -102,21 +136,21 @@ Controls.Popup {
         StudioTextField {
             id: search
             objectName: "actionSearch"
-            visible: palette.currentId === ""
+            visible: paletteRoot.currentId === ""
             Layout.fillWidth: true
             placeholderText: qsTr("Rechercher une action (Ctrl+K)")
             Accessible.name: qsTr("Rechercher une action")
             onTextChanged: results.model = actions.searchAll(text)
             onAccepted: {
                 if (results.count > 0)
-                    palette.choose(results.model[0])
+                    paletteRoot.choose(results.model[0])
             }
             Keys.onDownPressed: results.forceActiveFocus()
         }
         Text {
             objectName: "actionSearchFeedback"
             Layout.fillWidth: true
-            visible: palette.currentId === "" && search.text.length > 0
+            visible: paletteRoot.currentId === "" && search.text.length > 0
             text: results.count === 0 ? qsTr("Aucune action trouvée")
                                       : qsTr("%1 action(s) trouvée(s)").arg(results.count)
             color: results.count === 0 ? Theme.warning : Theme.faint
@@ -129,14 +163,14 @@ Controls.Popup {
         ListView {
             id: results
             objectName: "actionResults"
-            visible: palette.currentId === ""
+            visible: paletteRoot.currentId === ""
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             model: actions.searchAll("")
             Keys.onReturnPressed: {
                 if (results.count > 0 && results.currentIndex >= 0)
-                    palette.choose(results.model[results.currentIndex])
+                    paletteRoot.choose(results.model[results.currentIndex])
             }
             section.property: "group"
             section.delegate: Text {
@@ -177,7 +211,7 @@ Controls.Popup {
                     id: hit
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: palette.choose(modelData)
+                    onClicked: paletteRoot.choose(modelData)
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.label + (modelData.enabled ? "" : qsTr(" (indisponible : ") + modelData.reason + ")")
@@ -187,15 +221,15 @@ Controls.Popup {
 
         // ---- Form mode ----
         Text {
-            visible: palette.currentId !== ""
-            text: palette.currentLabel
+            visible: paletteRoot.currentId !== ""
+            text: paletteRoot.currentLabel
             color: Theme.foreground
             font.family: Theme.fontFamily
             font.pixelSize: Theme.headingSize
         }
 
         Flickable {
-            visible: palette.currentId !== ""
+            visible: paletteRoot.currentId !== ""
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -205,9 +239,11 @@ Controls.Popup {
                 width: parent.width
                 spacing: 8
                 Repeater {
-                    model: palette.currentFields
+                    id: fieldsRepeater
+                    model: paletteRoot.currentFields
                     delegate: RowLayout {
                         required property var modelData
+                        readonly property var fieldItem: fieldLoader.item
                         Layout.fillWidth: true
                         Text {
                             Layout.preferredWidth: 190
@@ -218,6 +254,7 @@ Controls.Popup {
                             font.pixelSize: Theme.smallSize
                         }
                         Loader {
+                            id: fieldLoader
                             Layout.fillWidth: true
                             sourceComponent: modelData.kind === "bool" ? boolField
                                 : modelData.kind === "choice" ? choiceField
@@ -231,9 +268,9 @@ Controls.Popup {
 
         Text {
             objectName: "actionError"
-            visible: palette.error !== ""
+            visible: paletteRoot.error !== ""
             Layout.fillWidth: true
-            text: palette.error
+            text: paletteRoot.error
             color: Theme.accent
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
@@ -243,19 +280,19 @@ Controls.Popup {
         }
 
         RowLayout {
-            visible: palette.currentId !== ""
+            visible: paletteRoot.currentId !== ""
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
             StudioButton {
-                text: qsTr("Retour")
+                text: paletteRoot.fromTool ? qsTr("Annuler") : qsTr("Retour")
                 quiet: true
-                onClicked: palette.openList()
+                onClicked: paletteRoot.fromTool ? paletteRoot.close() : paletteRoot.openList()
             }
             StudioButton {
                 objectName: "actionApply"
                 text: qsTr("Appliquer")
                 emphasized: true
-                onClicked: palette.submit()
+                onClicked: paletteRoot.submit()
             }
         }
     }
@@ -263,21 +300,22 @@ Controls.Popup {
     Component {
         id: textField
         StudioTextField {
-            text: palette.formModel[field.key] !== undefined ? palette.formModel[field.key] : ""
+            text: paletteRoot.formModel[field.key] !== undefined ? paletteRoot.formModel[field.key] : ""
             inputMethodHints: field.kind === "number" || field.kind === "integer"
                               ? Qt.ImhFormattedNumbersOnly : Qt.ImhNone
             placeholderText: (field.kind === "number" || field.kind === "integer")
                              ? field.min + " … " + field.max : ""
             Accessible.name: field.label
-            onTextEdited: palette.setValue(field.key, text)
+            onTextEdited: paletteRoot.setValue(field.key, text)
+            onAccepted: paletteRoot.submit()
         }
     }
     Component {
         id: boolField
         StudioCheckBox {
-            checked: palette.formModel[field.key] === "1"
+            checked: paletteRoot.formModel[field.key] === "1"
             Accessible.name: field.label
-            onToggled: palette.setValue(field.key, checked ? "1" : "0")
+            onToggled: paletteRoot.setValue(field.key, checked ? "1" : "0")
         }
     }
     Component {
@@ -288,11 +326,11 @@ Controls.Popup {
             valueRole: "value"
             Accessible.name: field.label
             Component.onCompleted: {
-                const index = indexOfValue(palette.formModel[field.key])
+                const index = indexOfValue(paletteRoot.formModel[field.key])
                 if (index >= 0)
                     currentIndex = index
             }
-            onActivated: palette.setValue(field.key, currentValue)
+            onActivated: paletteRoot.setValue(field.key, currentValue)
         }
     }
     Component {
@@ -300,14 +338,14 @@ Controls.Popup {
         RowLayout {
             StudioTextField {
                 Layout.fillWidth: true
-                text: palette.formModel[field.key] !== undefined ? palette.formModel[field.key] : ""
+                text: paletteRoot.formModel[field.key] !== undefined ? paletteRoot.formModel[field.key] : ""
                 Accessible.name: field.label
-                onTextEdited: palette.setValue(field.key, text)
+                onTextEdited: paletteRoot.setValue(field.key, text)
             }
             StudioButton {
                 text: qsTr("Parcourir…")
                 onClicked: {
-                    palette.filePickerKey = field.key
+                    paletteRoot.filePickerKey = field.key
                     fileDialog.open()
                 }
             }

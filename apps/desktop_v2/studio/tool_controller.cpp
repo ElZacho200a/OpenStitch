@@ -26,11 +26,17 @@ struct ToolSpec {
 
 // Outils opérationnels dans Studio ; le libellé, le raccourci et le geste viennent du registre.
 constexpr ToolSpec kSpecs[] = {
-    {"draw.rectangle", "▭", "Formes"},   {"draw.ellipse", "◯", "Formes"},
-    {"draw.polygon", "⬠", "Formes"},     {"draw.polygon-regular", "⬡", "Formes"},
-    {"draw.bezier", "✒", "Tracés"},      {"draw.freeform", "✎", "Tracés"},
-    {"node.edit", "◇", "Édition"},       {"knife", "✂", "Édition"},
-    {"warp-brush", "≈", "Édition"},      {"bucket", "▣", "Édition"},
+    {"draw.rectangle", "▭", "Formes"},
+    {"draw.ellipse", "◯", "Formes"},
+    {"draw.polygon", "⬠", "Formes"},
+    {"draw.polygon-regular", "⬡", "Formes"},
+    {"draw.bezier", "✒", "Tracés"},
+    {"draw.freeform", "✎", "Tracés"},
+    {"text", "T", "Tracés"}, // créer : juste après les tracés, visible même fenêtre basse
+    {"node.edit", "◇", "Édition"},
+    {"knife", "✂", "Édition"},
+    {"warp-brush", "≈", "Édition"},
+    {"bucket", "▣", "Édition"},
     {"select.lasso", "➰", "Sélection"},
 };
 
@@ -224,6 +230,9 @@ void ToolController::setHint() {
     } else if (tool_ == QStringLiteral("bucket")) {
         text = QStringLiteral(
             "Appuyer dans un vide fermé : aperçu ; relâcher : créer une forme. Échap : annuler.");
+    } else if (tool_ == QStringLiteral("text")) {
+        text = QStringLiteral("Cliquer où poser le texte : saisissez-le, choisissez police et "
+                              "hauteur, puis validez. Pour le modifier : sélectionnez une lettre.");
     } else if (tool_ == QStringLiteral("draw.rectangle") ||
                tool_ == QStringLiteral("draw.ellipse")) {
         text = QStringLiteral(
@@ -635,6 +644,13 @@ bool ToolController::press(double x, double y, double pxPerMm, Qt::KeyboardModif
         return warp_.begin(raw);
     if (tool_ == QStringLiteral("bucket"))
         return bucket_.begin(raw);
+    if (tool_ == QStringLiteral("text")) {
+        // Le formulaire « Ajouter du texte » (palette d'actions) s'ouvre côté QML, avec ce point
+        // comme ligne de base ; rien n'est créé avant sa validation.
+        const PointMm at = snapped(raw);
+        emit textPlacementRequested(at.x, at.y);
+        return true;
+    }
     const bool nodeTool = tool_ == QStringLiteral("node.edit") || selectNodes;
     // Lasso et couteau libre : points bruts, un accrochage au sommet ferait sauter le tracé.
     const bool rawPath =

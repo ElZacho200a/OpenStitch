@@ -136,6 +136,9 @@ signals:
     void needleOriginChanged();
     // Le dernier objet créé est sélectionné.
     void objectCreated(const QString& id);
+    // Outil Texte : clic sur le canevas (mm du modèle, Y vers le haut) ; l'interface ouvre le
+    // formulaire « Ajouter du texte » posé à ce point.
+    void textPlacementRequested(double xMm, double yMm);
 
 private:
     // KnifePath : couteau en tracé libre ; Lasso : sélection par contour main levée. Tous deux

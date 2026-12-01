@@ -194,6 +194,7 @@ private:
 private slots:
     void initTestCase();
     void toolRailMatchesRegistry();
+    void textToolPlacesTextWhereClicked();
     void basicShapesByMouse();
     void usageLogRecordsToolsAndActions();
     void polygonAndRegularShapes();
@@ -311,6 +312,54 @@ void StudioToolsTest::toolRailMatchesRegistry() {
     rig.tools.setActiveTool(QStringLiteral("bucket"));
     QCOMPARE(rig.tools.activeTool(), QStringLiteral("bucket"));
     QVERIFY(!rig.tools.hint().isEmpty());
+    QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+}
+
+// Outil Texte : bouton du rail et touche T ; un clic sur le canevas ouvre le formulaire
+// « Ajouter du texte » sans rien créer, et la validation pose le texte au point cliqué.
+void StudioToolsTest::textToolPlacesTextWhereClicked() {
+    Rig rig;
+    open(rig);
+    QVERIFY(deepItem(rig.window->contentItem(), QStringLiteral("tool_text")));
+    QTest::keyClick(rig.window, Qt::Key_T);
+    QCOMPARE(rig.tools.activeTool(), QStringLiteral("text"));
+    QVERIFY(!rig.tools.hint().isEmpty());
+
+    QSignalSpy spy(&rig.tools, &ToolController::textPlacementRequested);
+    const auto before = steps(rig);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, 12.0, 7.0));
+    QCOMPARE(spy.count(), 1);
+    const double x = spy.at(0).at(0).toDouble();
+    const double y = spy.at(0).at(1).toDouble();
+    QVERIFY2(std::abs(x - 12.0) < 1.0 && std::abs(y - 7.0) < 1.0,
+             qPrintable(QStringLiteral("%1, %2").arg(x).arg(y)));
+    QCOMPARE(steps(rig), before); // rien n'est créé avant la validation
+
+    auto* palette = rig.window->findChild<QObject*>(QStringLiteral("actionPalette"));
+    QVERIFY(palette);
+    QTRY_VERIFY(palette->property("visible").toBool());
+    QCOMPARE(palette->property("currentId").toString(), QStringLiteral("text.add"));
+
+    const QString font = QString::fromUtf8(OPENSTITCH_FONTS_DIR "/VeraBd.ttf");
+    // Le champ Texte a le focus et sa valeur par défaut est présélectionnée : taper la remplace,
+    // Entrée valide (pas de clic dans le champ ni sur « Appliquer »).
+    for (const char c : {'C', 'i', 'a', 'o'}) {
+        QTest::keyClick(rig.window, c);
+    }
+    QMetaObject::invokeMethod(palette, "setValue", Q_ARG(QVariant, QStringLiteral("font_file")),
+                              Q_ARG(QVariant, font));
+    QTest::keyClick(rig.window, Qt::Key_Return);
+    QCOMPARE(palette->property("error").toString(), QString());
+    QCOMPARE(steps(rig), before + 1);
+    // Le texte créé est sélectionné et l'outil Texte est quitté (pas de formulaire au clic
+    // suivant).
+    QCOMPARE(rig.tools.activeTool(), QStringLiteral("select"));
+    QVERIFY(!rig.session.selection().targets().empty());
+    const auto& texts = rig.session.project().text_objects;
+    QCOMPARE(texts.size(), std::size_t{1});
+    QCOMPARE(QString::fromStdString(texts.front().text), QStringLiteral("Ciao"));
+    QVERIFY(std::abs(texts.front().origin.x.value - x * 1000.0) < 2.0);
+    QVERIFY(std::abs(texts.front().origin.y.value - y * 1000.0) < 2.0);
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 
