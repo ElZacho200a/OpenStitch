@@ -182,6 +182,13 @@ resegmentObjects(std::shared_ptr<const document::Project> project, std::uint64_t
 resegmentAllLayers(std::shared_ptr<const document::Project> project, std::uint64_t revision,
                    const project_ops::DigitizeSettings& settings, const TaskContext& task);
 
+// SEG-ENTITY-01 L7 : l'objet `mask` (largeur * hauteur de l'image ACTIVE, 1 = dedans) devient un
+// calque image nommé `name` (vide = « Objet N ») ; la source active garde le reste. UNE commande
+// annulable. Refus clair si l'image active a changé de taille par ses traitements (recadrage,
+// redimensionnement) ou si l'objet est déjà entièrement détaché.
+ServiceResult detachObjectToLayer(DocumentSession& session, const std::vector<std::uint8_t>& mask,
+                                  int width, int height, const std::string& name);
+
 // --- Réduction de la palette (nombre de couleurs, distance) avec aperçu chiffré -----------------
 struct ColorReductionPreview {
     std::size_t colorsBefore{0};

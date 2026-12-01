@@ -12,6 +12,7 @@
 #include "openstitch/segmentation/color_merge.hpp"
 
 #include "document_session.hpp"
+#include "openstitch/commands/calque_commands.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/commands/replace_project_command.hpp"
@@ -1069,6 +1070,39 @@ Result<Regeneration> resegmentAllLayers(std::shared_ptr<const document::Project>
     total.objectsAfter = finalProject->embroidery_objects.size();
     total.after = std::move(finalProject);
     return total;
+}
+
+ServiceResult detachObjectToLayer(DocumentSession& session, const std::vector<std::uint8_t>& mask,
+                                  int width, int height, const std::string& name) {
+    const auto& project = session.project();
+    if (!project.hasActiveImage()) {
+        return {false, "Le document n'a pas d'image : importez-en une d'abord."};
+    }
+    const auto& source = project.imageSource();
+    if (source.original.width != width || source.original.height != height ||
+        mask.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
+        return {false, "L'image a été recadrée ou redimensionnée par ses traitements : retirez-les "
+                       "(espace Image) pour détacher un objet."};
+    }
+    std::size_t opaque = 0;
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+        opaque += (mask[i] != 0 && source.original.rgba[i * 4 + 3] >= 128) ? 1 : 0;
+    }
+    if (opaque == 0) {
+        return {false, "Cet objet est déjà détaché dans un autre calque."};
+    }
+    std::size_t objects = 0;
+    for (const auto& calque : project.calques) {
+        objects += project.findImageSource(calque.id) != nullptr ? 1 : 0;
+    }
+    const ObjectId sourceId = project.imageSourceId();
+    const ObjectId background = project.calques.empty() ? session.allocateObjectId() : ObjectId{};
+    document::Calque calque{session.allocateObjectId(),
+                            name.empty() ? "Objet " + std::to_string(objects + 1) : name, true,
+                            false};
+    session.execute(std::make_unique<commands::DetachImageObjectCommand>(
+        sourceId, mask, std::move(calque), background));
+    return {true, {}};
 }
 
 ColorReductionPreview previewColorReduction(const document::Project& project, std::size_t maxColors,

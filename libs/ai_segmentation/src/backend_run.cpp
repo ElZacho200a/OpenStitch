@@ -103,10 +103,15 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     out.report.model_hash = caps->model_hash;
     out.report.license_code = caps->license_code;
     out.report.license_weights = caps->license_weights;
-    if (!caps->supports(request.prompt)) {
-        return fell_back(out, request.backend,
-                         "ne sait pas traiter l'invite « " +
-                             std::string(prompt_kind_name(request.prompt)) + " »");
+    const std::vector<Prompt> prompts =
+        request.prompts.empty() ? std::vector<Prompt>{Prompt{request.prompt, std::nullopt, {}}}
+                                : request.prompts;
+    for (const Prompt& p : prompts) {
+        if (!caps->supports(p.kind)) {
+            return fell_back(out, request.backend,
+                             "ne sait pas traiter l'invite « " +
+                                 std::string(prompt_kind_name(p.kind)) + " »");
+        }
     }
     auto health = session->health();
     if (!health) {
@@ -127,7 +132,7 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     predict.id = "desktop-predict";
     predict.job_dir = request.job_dir.generic_string();
     predict.image_file = request.image_file;
-    predict.prompts = {Prompt{request.prompt, std::nullopt, {}}};
+    predict.prompts = prompts;
     predict.options = request.options;
     auto result = session->predict(predict, progress, cancel);
     if (!result) {

@@ -7,8 +7,13 @@
 // classique). Aucun échec n'est silencieux : backend absent, en échec ou sans masque => repli
 // EXPLICITE sur la segmentation couleur classique (CIELAB), avec la raison dans `notice`.
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "openstitch/ai_segmentation/backend_registry.hpp"
 #include "openstitch/core/error.hpp"
@@ -55,5 +60,37 @@ segmentWithAi(const document::ImageSource& source, const AiSegmentationRequest& 
               const TaskContext& task,
               const ai_segmentation::TransportFactory& factory =
                   ai_segmentation::process_transport_factory());
+
+// --- Objet cliqué (SEG-ENTITY-01 L7) ---------------------------------------------------------
+// Des clics sur l'image (1 = inclure, 0 = exclure) -> les masques candidats que le backend propose
+// pour CET objet (SAM 2 : trois, du plus fin au plus large). Pas de repli couleur : sans backend
+// qui accepte les clics, une erreur dit quoi installer.
+struct ObjectPickRequest {
+    std::string engine; // "" = backend préféré des réglages
+    std::filesystem::path settings_file;
+    std::filesystem::path job_root;
+    std::vector<std::array<int, 2>> points; // pixels de l'image de travail
+    std::vector<int> labels;                // 1 = inclure, 0 = exclure
+};
+
+struct ObjectCandidate {
+    std::vector<std::uint8_t> mask; // largeur * hauteur, 1 = dans l'objet
+    std::size_t area{0};
+    std::optional<double> confidence; // rapportée par le modèle, jamais inventée
+};
+
+struct ObjectPickOutcome {
+    int width{0};
+    int height{0};
+    std::vector<ObjectCandidate> candidates; // du plus petit au plus grand
+    std::size_t suggested{0};                // candidat de meilleure confiance rapportée
+    std::string engine_label;
+};
+
+[[nodiscard]] Result<ObjectPickOutcome>
+pickObjectWithAi(const document::ImageSource& source, const ObjectPickRequest& request,
+                 const TaskContext& task,
+                 const ai_segmentation::TransportFactory& factory =
+                     ai_segmentation::process_transport_factory());
 
 } // namespace openstitch::desktop_v2

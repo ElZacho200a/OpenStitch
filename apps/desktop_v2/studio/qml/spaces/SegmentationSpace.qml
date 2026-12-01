@@ -23,6 +23,8 @@ Item {
     readonly property bool hasTools: typeof imageTools !== "undefined" && typeof regionTools !== "undefined"
     // Zones de détail : outil modal (peindre / gommer) à côté du pinceau de frontière.
     readonly property bool hasDetail: root.hasTools && typeof detailZones !== "undefined"
+    // SEG-ENTITY-01 L7 : outil « Cliquer sur un objet » (ObjectPickController) en cours.
+    readonly property bool picking: root.hasTools && typeof objectPicker !== "undefined" && objectPicker.active
     // Zones de traits fins : même pinceau, second masque (détection des traits renforcée).
     readonly property bool hasLinework: root.hasDetail && typeof lineworkZones !== "undefined"
     readonly property bool lineworkPainting: root.hasLinework && lineworkZones.tool !== ""
@@ -132,8 +134,25 @@ Item {
     // la logique, actif seulement quand l'espace l'est (comme les autres raccourcis de l'appli).
     Shortcut {
         sequence: "Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.active && root.hasTools && !root.picking
         onActivated: regionTools.selectNextRegion()
+    }
+    // Outil objet : Tab fait défiler les propositions, Entrée crée le calque, Échap recommence
+    // (puis quitte l'outil s'il n'y a rien en cours).
+    Shortcut {
+        sequence: "Tab"
+        enabled: root.active && root.picking
+        onActivated: objectPicker.nextCandidate()
+    }
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: root.active && root.picking && objectPicker.candidateCount > 0 && !objectPicker.busy
+        onActivated: objectPicker.createLayer()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.active && root.picking
+        onActivated: objectPicker.pointCount > 0 ? objectPicker.reset() : (objectPicker.active = false)
     }
     Shortcut {
         sequence: "Shift+Tab"
@@ -235,6 +254,23 @@ Item {
             smooth: false
             fillMode: Image.Stretch
             source: visible ? "image://prepare/detail?rev=" + detailZones.overlayRevision : ""
+            width: wMm * livePreview.cam.zoom
+            height: hMm * livePreview.cam.zoom
+            x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
+            y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
+        }
+
+        // Objet cliqué (SEG-ENTITY-01 L7) : la proposition affichée, teintée, et les clics.
+        Image {
+            objectName: "objectPickOverlay"
+            readonly property double wMm: root.hasTools ? imageTools.imageWidth * imageTools.mmPerPx : 0
+            readonly property double hMm: root.hasTools ? imageTools.imageHeight * imageTools.mmPerPx : 0
+            visible: root.picking && objectPicker.candidateCount > 0 && wMm > 0
+            enabled: false
+            cache: false
+            smooth: false
+            fillMode: Image.Stretch
+            source: visible ? "image://prepare/object?rev=" + objectPicker.overlayRevision : ""
             width: wMm * livePreview.cam.zoom
             height: hMm * livePreview.cam.zoom
             x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
@@ -637,6 +673,18 @@ Item {
                 root.seg.selectInZone(scene, additive, touching)
             }
             onPressed: function(mouse) {
+                // Outil objet : chaque clic (Alt ou clic droit = exclure) relance le modèle IA. Le
+                // pixel se calcule depuis l'image de travail : pas besoin de segmentation.
+                if (root.picking) {
+                    const sp = pick.scenePoint(mouse.x, mouse.y)
+                    const mm = imageTools.mmPerPx
+                    const fx = sp.x / mm + imageTools.imageWidth / 2
+                    const fy = sp.y / mm + imageTools.imageHeight / 2
+                    if (mm > 0 && fx >= 0 && fy >= 0 && fx < imageTools.imageWidth && fy < imageTools.imageHeight)
+                        objectPicker.addPoint(Math.floor(fx), Math.floor(fy),
+                                              mouse.button === Qt.RightButton || (mouse.modifiers & Qt.AltModifier) !== 0)
+                    return
+                }
                 // Clic droit : sélectionne la région sous le curseur (sauf pinceau/gomme actifs,
                 // où il resterait sans effet visible) puis ouvre le menu contextuel pour elle.
                 if (mouse.button === Qt.RightButton) {

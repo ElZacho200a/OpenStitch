@@ -123,6 +123,78 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    // SEG-ENTITY-01 L7 : « Cliquer sur un objet » — l'objet cliqué (modèle IA) devient un calque,
+    // brodé ensuite avec ses propres couleurs. En tête de l'onglet, avant les réglages.
+    ColumnLayout {
+        objectName: "objectPickCard"
+        Layout.fillWidth: true
+        spacing: 4
+        visible: typeof objectPicker !== "undefined" && imageTools.hasImage
+        SectionLabel { text: qsTr("SÉPARER LES OBJETS") }
+        Text {
+            Layout.fillWidth: true
+            visible: !objectPicker.active
+            text: qsTr("Cliquez sur un objet de l'image (bateau, arbre…) : il devient un calque, "
+                       + "brodé ensuite avec ses propres couleurs.")
+            wrapMode: Text.WordWrap
+            color: Theme.muted; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+        }
+        StudioButton {
+            objectName: "objectPickToggle"
+            Layout.fillWidth: true
+            active: objectPicker.active
+            Accessible.checkable: true
+            Accessible.checked: objectPicker.active
+            // Outil facultatif (demande SAM 2) : jamais mis en avant face à « Appliquer ».
+            text: objectPicker.active ? qsTr("Terminer la séparation") : qsTr("Cliquer sur un objet")
+            tooltip: qsTr("Clic : l'objet ; Alt+clic ou clic droit : une zone à retirer ; Tab : autre "
+                          + "proposition ; Entrée : créer le calque ; Échap : recommencer. Demande le "
+                          + "modèle IA SAM 2 (Préférences > IA).")
+            onClicked: {
+                livePreview.stop()
+                if (imageTools.segPreviewActive) imageTools.cancelSegmentationPreview()
+                objectPicker.active = !objectPicker.active
+            }
+        }
+        Text {
+            objectName: "objectPickMessage"
+            Layout.fillWidth: true
+            visible: objectPicker.message.length > 0
+            text: objectPicker.message
+            wrapMode: Text.WordWrap
+            color: objectPicker.messageIsError ? Theme.error : objectPicker.busy ? Theme.muted : Theme.foreground
+            font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: objectPicker.active && objectPicker.pointCount > 0
+            StudioButton {
+                objectName: "objectPickNext"
+                enabled: objectPicker.candidateCount > 1 && !objectPicker.busy
+                text: qsTr("Autre proposition (%1/%2)").arg(objectPicker.candidateIndex + 1)
+                                                         .arg(Math.max(1, objectPicker.candidateCount))
+                tooltip: qsTr("Le modèle propose plusieurs contours, du plus fin au plus large (Tab).")
+                onClicked: objectPicker.nextCandidate()
+            }
+            StudioButton {
+                objectName: "objectPickRestart"
+                quiet: true
+                text: qsTr("Recommencer")
+                tooltip: qsTr("Oublie les clics de cet objet (Échap).")
+                onClicked: objectPicker.reset()
+            }
+        }
+        StudioButton {
+            objectName: "objectPickCreate"
+            Layout.fillWidth: true
+            visible: objectPicker.active && objectPicker.pointCount > 0
+            emphasized: true
+            enabled: objectPicker.candidateCount > 0 && !objectPicker.busy
+            text: qsTr("Créer le calque")
+            tooltip: qsTr("L'objet affiché devient un calque ; l'image garde le reste. Annulable (Ctrl+Z, Entrée).")
+            onClicked: objectPicker.createLayer()
+        }
+    }
     // SEG-ENTITY-01 L7 : une image découpée en calques (un objet par calque) devient sa broderie,
     // chaque calque avec ses propres couleurs. Un seul geste, un seul Ctrl+Z. En tête de
     // l'onglet : vu sans défiler, même en petite fenêtre (captures UX 1000x640).
@@ -143,7 +215,8 @@ ColumnLayout {
         StudioButton {
             objectName: "digitizeEachLayerButton"
             Layout.fillWidth: true
-            emphasized: true
+            // Un seul bouton mis en avant : pendant la séparation, c'est « Créer le calque ».
+            emphasized: typeof objectPicker === "undefined" || !objectPicker.active
             enabled: !imageTools.busy && !studio.busy && !regionTools.busy
             text: qsTr("Numériser chaque calque séparément")
             tooltip: qsTr("Chaque calque garde ses propres couleurs et devient ses objets de broderie, "

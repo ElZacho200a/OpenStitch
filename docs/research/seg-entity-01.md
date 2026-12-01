@@ -335,8 +335,16 @@ commande CLI, objets dessinés à la main conservés, un seul Ctrl+Z ; le messag
 trouve le geste. Parcours : environ 3 gestes par calque avant (choisir, segmenter, régénérer), 1 après.
 
 Non vérifié : essai sur machine ; clics réels d'un utilisateur ; erreurs « hors-cadre » des contrôles
-(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; outil
-« cliquer sur un objet » dans Studio (les calques viennent encore de `click_layers.py`).
+(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; latence d'un clic avec le vrai SAM 2 (le
+modèle est rechargé à chaque clic : une session gardée ouverte reste à faire).
+
+**Studio, lot 2 : « Cliquer sur un objet ».** Le protocole `openstitch.ai.backend/1` accepte l'invite
+`point` (clics inclure/exclure ; plusieurs candidats de même `prompt_index`), le backend `sam2-box` la
+traite avec `multimask_output` (trois candidats), le faux backend aussi. Dans l'onglet Segmentation, la
+carte « SÉPARER LES OBJETS » active l'outil : un clic sur l'objet (Alt ou clic droit : exclure) donne les
+propositions, la mieux notée d'abord, Tab pour défiler, Entrée crée le calque (l'objet quitte l'image,
+qui garde le reste), Échap recommence. Le parcours complet tient dans Studio : cliquer chaque objet,
+puis « Numériser chaque calque séparément ».
 
 ## Prochaines étapes proposées
 

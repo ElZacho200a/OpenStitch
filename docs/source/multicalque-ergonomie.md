@@ -115,6 +115,7 @@ Coût : S (≤ 1 j), M (2-4 j), L (> 4 j). État : ✅ livré dans ce lot, ◐ e
 | S10 | Recalcul local d'une région sans resegmenter la source entière | P1 | L | ☐ |
 | S11 | Raccourcis pour naviguer entre régions (Tab / Maj+Tab) | P2 | S | ☐ |
 | S12 | « Numériser chaque calque séparément » (SEG-ENTITY-01 L7) : carte « IMAGE EN CALQUES » en tête de l'onglet Segmentation dès deux images ; chaque image re-segmentée et numérisée seule (`resegmentAllLayers`), fond cherché sous la première, sa couleur rendue au tissu au-dessus, « … [contours] » cousu en traits ; retour et confirmation des retouches dans la carte, un Ctrl+Z ; même règle que `project digitize-layers` | P1 | M | ✅ |
+| S13 | « Cliquer sur un objet » (SEG-ENTITY-01 L7) : carte « SÉPARER LES OBJETS » en tête de l'onglet Segmentation ; clic (Alt/clic droit = exclure) -> modèle IA (invite `point`, SAM 2) -> propositions de la plus fine à la plus large, la mieux notée d'abord, Tab pour défiler, Entrée « Créer le calque » (`DetachImageObjectCommand` : l'objet passe dans un nouveau calque image, l'image garde le reste), Échap recommence ; un Ctrl+Z par calque | P1 | L | ✅ |
 
 ### 4.4 Canevas Vecteurs
 

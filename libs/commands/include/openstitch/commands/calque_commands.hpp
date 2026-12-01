@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -62,6 +63,83 @@ public:
 private:
     std::vector<Entry> entries_;
     ObjectId background_;
+};
+
+// SEG-ENTITY-01 L7 : détache un objet (masque, ex. cliqué avec SAM) d'une image du document en
+// calque. Les pixels du masque encore opaques dans la source passent dans une NOUVELLE image,
+// portée par un nouveau calque posé au-dessus de tous les autres ; ils deviennent transparents dans
+// la source, qui garde le reste. Même résolution et mêmes traitements que la source. Sur un
+// document sans calque, le calque du fond (« Calque 1 ») est matérialisé d'abord. Identifiants
+// fournis par l'appelant ; `mask` = largeur * hauteur de l'image d'origine de la source, 1 = dans
+// l'objet.
+class DetachImageObjectCommand final : public ICommand {
+public:
+    DetachImageObjectCommand(ObjectId source, std::vector<std::uint8_t> mask,
+                             document::Calque calque, ObjectId background = {})
+        : source_(source), mask_(std::move(mask)), calque_(std::move(calque)),
+          background_(background) {}
+
+    void apply(document::Project& project) override {
+        auto* src = const_cast<document::ImageSource*>(project.findImageSource(source_));
+        if (src == nullptr || src->original.rgba.size() != mask_.size() * 4) {
+            applied_ = false;
+            return;
+        }
+        applied_ = true;
+        materialisedFirst_ = project.calques.empty() && background_.valid();
+        if (materialisedFirst_) {
+            project.calques.push_back({background_, "Calque 1", true, false});
+        }
+        document::ImageSource object;
+        object.mm_per_px = src->mm_per_px;
+        object.ops = src->ops;
+        object.original = src->original;
+        moved_.clear();
+        for (std::size_t i = 0; i < mask_.size(); ++i) {
+            auto& alpha = src->original.rgba[i * 4 + 3];
+            if (mask_[i] != 0 && alpha >= 128) {
+                moved_.emplace_back(i, alpha);
+                alpha = 0;
+            } else {
+                object.original.rgba[i * 4 + 3] = 0;
+            }
+        }
+        project.calques.push_back(calque_);
+        project.image_sources.push_back({calque_.id, std::move(object)});
+    }
+    void revert(document::Project& project) override {
+        if (!applied_) {
+            return;
+        }
+        project.image_sources.pop_back();
+        project.calques.pop_back();
+        if (materialisedFirst_) {
+            project.calques.pop_back();
+        }
+        if (auto* src = const_cast<document::ImageSource*>(project.findImageSource(source_))) {
+            for (const auto& [i, alpha] : moved_) {
+                src->original.rgba[i * 4 + 3] = alpha;
+            }
+        }
+        if (project.findImageSource(project.active_image_source) == nullptr) {
+            project.active_image_source = {};
+        }
+        if (project.findCalque(project.active_calque) == nullptr) {
+            project.active_calque = {};
+        }
+    }
+    [[nodiscard]] std::string name() const override { return "Détacher l'objet en calque"; }
+    [[nodiscard]] bool affectsEmbroidery() const override { return false; }
+    [[nodiscard]] std::size_t movedPixels() const { return moved_.size(); }
+
+private:
+    ObjectId source_;
+    std::vector<std::uint8_t> mask_;
+    document::Calque calque_;
+    ObjectId background_;
+    bool applied_{false};
+    bool materialisedFirst_{false};
+    std::vector<std::pair<std::size_t, std::uint8_t>> moved_;
 };
 
 // Ajoute un calque au-dessus de tous les autres. Sur un document sans calque, le calque implicite

@@ -27,11 +27,13 @@
 #include "detail_zone_controller.hpp"
 #include "digitize_pipeline.hpp"
 #include "edit_controller.hpp"
+#include "fake_point_backend.hpp"
 #include "file_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "image_controller.hpp"
 #include "inspector_controller.hpp"
 #include "layers/region_layer.hpp"
+#include "object_pick_controller.hpp"
 #include "point_edit.hpp"
 #include "region_controller.hpp"
 #include "segmentation_settings.hpp"
@@ -153,6 +155,7 @@ struct Rig {
     DetailZoneController detail{studio, images};
     DetailZoneController linework{studio, images, document::MaskKind::Linework};
     SegmentationSpaceController space{studio, images, regions};
+    ObjectPickController picker{studio, images};
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow* window{nullptr};
@@ -212,6 +215,7 @@ private:
         ctx->setContextProperty(QStringLiteral("detailZones"), &rig.detail);
         ctx->setContextProperty(QStringLiteral("lineworkZones"), &rig.linework);
         ctx->setContextProperty(QStringLiteral("segmentationSpace"), &rig.space);
+        ctx->setContextProperty(QStringLiteral("objectPicker"), &rig.picker);
         rig.engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
         QVERIFY2(!rig.engine.rootObjects().isEmpty(), qPrintable(rig.warnings.join('\n')));
         rig.window = qobject_cast<QQuickWindow*>(rig.engine.rootObjects().front());
@@ -1348,6 +1352,42 @@ private slots:
         QVERIFY(rig.session.project().findImageSource(object)->segmentation.has_value());
         QVERIFY(rig.session.undo());
         QVERIFY(!rig.session.project().findImageSource(object)->segmentation.has_value());
+    }
+
+    // SEG-ENTITY-01 L7 : « Cliquer sur un objet » de bout en bout dans la vraie fenêtre, avec un
+    // faux modèle IA : un clic SUR le canevas -> trois propositions (la mieux notée affichée),
+    // « Autre proposition », « Créer le calque » -> un calque image, un seul Ctrl+Z.
+    void clickingAnObjectMakesItALayer() {
+        Rig rig;
+        open(rig);
+        rig.picker.setTransportFactory(test_support::fakePointBackend());
+        rig.images.setAiSettingsFile(QString::fromStdWString(
+            test_support::writeFakePointSettings(rig.dir.path().toStdWString()).wstring()));
+        QVERIFY(rig.press("objectPickToggle"));
+        QTRY_VERIFY(rig.picker.active());
+        const auto& seg = *rig.session.project().segmentation;
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(seg.width / 2, seg.height / 2).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+        QVERIFY2(!rig.picker.messageIsError(), qPrintable(rig.picker.message()));
+        QCOMPARE(rig.picker.candidateIndex(), 1); // la mieux notée d'abord
+        QTRY_VERIFY(rig.named("objectPickOverlay") != nullptr &&
+                    rig.named("objectPickOverlay")->isVisible());
+        // Capture de l'outil en cours (porte UX) : seulement si OPENSTITCH_UX_SHOT_DIR est défini.
+        if (const auto dir = qEnvironmentVariable("OPENSTITCH_UX_SHOT_DIR"); !dir.isEmpty()) {
+            rig.window->grabWindow().save(dir + QStringLiteral("/ux-object-pick-active.png"));
+        }
+        QVERIFY(rig.press("objectPickNext"));
+        QCOMPARE(rig.picker.candidateIndex(), 2);
+        const auto depth = rig.session.undoNames().size();
+        QVERIFY(rig.press("objectPickCreate"));
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        QCOMPARE(rig.session.project().image_sources.size(), std::size_t{1});
+        QVERIFY(rig.picker.message().contains(QStringLiteral("créé")));
+        QCOMPARE(rig.picker.candidateCount(), 0); // prêt pour l'objet suivant
+        QTRY_VERIFY(rig.images.imageLayers().size() == 2);
+        QVERIFY(rig.session.undo());
+        QVERIFY(rig.session.project().image_sources.empty());
     }
 
     // --- audit par zone : coquilles de l'espace Segmentation ---------------------------------
