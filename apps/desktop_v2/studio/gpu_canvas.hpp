@@ -5,6 +5,7 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QVariantList>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -155,6 +156,8 @@ public:
     // MODEL polyline ([{x, y}] in mm, Y up) -> flat [x0, y0, x1, y1, ...] in logical px, for QML
     // overlays that draw document geometry (boundary-blend frontiers). Pure view mapping.
     Q_INVOKABLE [[nodiscard]] QVariantList modelToScreen(const QVariantList& pointsMm) const;
+    // Point d'écran (px de l'élément) -> point du document {x, y} en mm, Y vers le haut.
+    Q_INVOKABLE [[nodiscard]] QVariantMap screenToModel(double x, double y) const;
 signals:
     void controllerChanged();
     void panModeChanged();

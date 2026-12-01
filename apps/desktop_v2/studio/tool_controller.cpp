@@ -26,11 +26,17 @@ struct ToolSpec {
 
 // Outils opérationnels dans Studio ; le libellé, le raccourci et le geste viennent du registre.
 constexpr ToolSpec kSpecs[] = {
-    {"draw.rectangle", "▭", "Formes"},   {"draw.ellipse", "◯", "Formes"},
-    {"draw.polygon", "⬠", "Formes"},     {"draw.polygon-regular", "⬡", "Formes"},
-    {"draw.bezier", "✒", "Tracés"},      {"draw.freeform", "✎", "Tracés"},
-    {"node.edit", "◇", "Édition"},       {"knife", "✂", "Édition"},
-    {"warp-brush", "≈", "Édition"},      {"bucket", "▣", "Édition"},
+    {"draw.rectangle", "▭", "Formes"},
+    {"draw.ellipse", "◯", "Formes"},
+    {"draw.polygon", "⬠", "Formes"},
+    {"draw.polygon-regular", "⬡", "Formes"},
+    {"draw.bezier", "✒", "Tracés"},
+    {"draw.freeform", "✎", "Tracés"},
+    {"text", "T", "Texte"},
+    {"node.edit", "◇", "Édition"},
+    {"knife", "✂", "Édition"},
+    {"warp-brush", "≈", "Édition"},
+    {"bucket", "▣", "Édition"},
     {"select.lasso", "➰", "Sélection"},
 };
 
@@ -224,6 +230,9 @@ void ToolController::setHint() {
     } else if (tool_ == QStringLiteral("bucket")) {
         text = QStringLiteral(
             "Appuyer dans un vide fermé : aperçu ; relâcher : créer une forme. Échap : annuler.");
+    } else if (tool_ == QStringLiteral("text")) {
+        text = QStringLiteral("Cliquer où placer le texte, puis l'écrire. Pour modifier un "
+                              "texte : le sélectionner, puis clic droit › Modifier le texte.");
     } else if (tool_ == QStringLiteral("draw.rectangle") ||
                tool_ == QStringLiteral("draw.ellipse")) {
         text = QStringLiteral(
@@ -631,6 +640,12 @@ bool ToolController::press(double x, double y, double pxPerMm, Qt::KeyboardModif
     const PointMm raw = toModel(x, y);
     if (tool_ == QLatin1String(kNeedleTool))
         return placeNeedleOrigin(snapped(raw));
+    if (tool_ == QStringLiteral("text")) {
+        // Le clic fixe le début de la ligne de base ; le dialogue de texte fait le reste.
+        const PointMm at = snapped(raw);
+        emit textPlacementRequested(at.x, at.y);
+        return true;
+    }
     if (tool_ == QStringLiteral("warp-brush"))
         return warp_.begin(raw);
     if (tool_ == QStringLiteral("bucket"))

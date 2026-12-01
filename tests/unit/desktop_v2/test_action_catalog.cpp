@@ -8,6 +8,7 @@
 #include "digitize_pipeline.hpp"
 #include "document_session.hpp"
 #include "edit_batch.hpp"
+#include "font_list.hpp"
 #include "inspector_model.hpp"
 #include "object_labels.hpp"
 #include "openstitch/project_ops/factory.hpp"
@@ -526,4 +527,103 @@ TEST_CASE("boundary blend actions link, edit and unlink two neighbouring zones",
     REQUIRE(run(s, "fade.boundary_remove", {}, {a}).committed);
     CHECK(s.project().findEmbroidery(ObjectId{a})->boundary_blends.empty());
     CHECK(s.project().findEmbroidery(ObjectId{b})->boundary_blends.empty());
+}
+
+// --- Dialogue de texte du Studio (outil Texte, plusieurs lignes, couleur, police, tracé) -------
+
+namespace {
+std::vector<std::uint64_t> lettersOf(const DocumentSession& s) {
+    std::vector<std::uint64_t> ids;
+    for (const auto& e : s.project().embroidery_objects) {
+        ids.push_back(e.id.value);
+    }
+    return ids;
+}
+} // namespace
+
+TEST_CASE("a text typed on several lines keeps its line breaks", "[desktop_v2][actions][text]") {
+    auto s = blank();
+    REQUIRE(run(s, "text.add", {{"text", "AB\r\nCD"}, {"font_file", fontFile()}}).committed);
+    REQUIRE(s.project().text_objects.size() == 1);
+    CHECK(s.project().text_objects.front().text == "AB\nCD");
+    CHECK(textEditValues(s.project(), s.project().text_objects.front().id.value).at("text") ==
+          "AB\nCD");
+}
+
+TEST_CASE("a new text starts where the user clicked, in the chosen thread colour",
+          "[desktop_v2][actions][text]") {
+    auto s = blank();
+    REQUIRE(run(s, "text.add",
+                {{"text", "Hi"},
+                 {"font_file", fontFile()},
+                 {"origin_x_mm", "12,5"},
+                 {"origin_y_mm", " -20 "},
+                 {"rgb", "#1A2B3C"}})
+                .committed);
+    const auto& t = s.project().text_objects.front();
+    CHECK(t.origin.x.value == 12'500);
+    CHECK(t.origin.y.value == -20'000);
+    CHECK(t.rgb == std::array<std::uint8_t, 3>{0x1a, 0x2b, 0x3c});
+
+    ActionContext ctx;
+    ctx.project = &s.project();
+    std::string error;
+    CHECK(buildAction(*findAction("text.add"),
+                      {{"text", "Hi"}, {"font_file", fontFile()}, {"rgb", "bleu"}}, ctx, error)
+              .empty());
+    CHECK(error.find("#RRGGBB") != std::string::npos);
+}
+
+TEST_CASE("editing a text keeps its curved path and survives a missing font file",
+          "[desktop_v2][actions][text]") {
+    auto s = blank();
+    // Copie de la police : elle disparaîtra avant la modification.
+    const auto copy = fs::temp_directory_path() / "openstitch_text_edit_font.ttf";
+    fs::copy_file(fontFile(), copy, fs::copy_options::overwrite_existing);
+    const std::string batch =
+        R"({"schema":"openstitch.batch/1","operations":[{"op":"add_text","text":"Wave",)"
+        R"("font_file":)" +
+        std::string("\"") + fs::path(copy).generic_string() + "\"" +
+        R"(,"base":"path","base_path_mm":[[0,0],[20,10],[40,0],[60,10]]}]})";
+    REQUIRE(s.applyBatch(batch, "Texte").committed);
+    fs::remove(copy);
+    const auto owner = selectedTextOwner(s.project(), lettersOf(s));
+    REQUIRE(owner.has_value());
+
+    auto values = textEditValues(s.project(), *owner);
+    CHECK(values.at("base") == "path");
+    CHECK(values.at("font_file") != fs::path(copy).generic_string()); // repli sur la police livrée
+    values["text"] = "Vague";
+
+    ActionContext ctx;
+    ctx.ids = lettersOf(s);
+    ctx.project = &s.project();
+    std::string error;
+    const auto edit = buildAction(textEditAction(), values, ctx, error);
+    INFO(error);
+    REQUIRE_FALSE(edit.empty());
+    REQUIRE(s.applyBatch(edit, textEditAction().label).committed);
+    const auto& t = s.project().text_objects.front();
+    CHECK(t.text == "Vague");
+    CHECK(t.base.kind == document::TextBaseKind::Path);
+    CHECK(t.base.path.size() == 4);
+}
+
+TEST_CASE("the font list names the bundled fonts and finds them again",
+          "[desktop_v2][actions][text]") {
+    const auto fonts = listFonts({fs::path(OPENSTITCH_FONTS_DIR)});
+    REQUIRE(fonts.size() >= 2);
+    for (std::size_t i = 1; i < fonts.size(); ++i) {
+        CHECK(fonts[i - 1].label <= fonts[i].label); // ordre stable (déterministe)
+    }
+    const auto again = listFonts({fs::path(OPENSTITCH_FONTS_DIR), fs::path(OPENSTITCH_FONTS_DIR)});
+    CHECK(again.size() == fonts.size()); // un dossier listé deux fois : aucun doublon
+    const auto bold = std::ranges::find_if(
+        fonts, [](const FontChoice& f) { return f.file.find("VeraBd") != std::string::npos; });
+    REQUIRE(bold != fonts.end());
+    CHECK(bold->label.find("Bold") != std::string::npos);
+    CHECK(indexOfFont(fonts, bold->file, bold->face) ==
+          static_cast<int>(std::distance(fonts.begin(), bold)));
+    CHECK(indexOfFont(fonts, bold->file, 3) == -1);
+    CHECK(indexOfFont(fonts, "", 0) == -1);
 }

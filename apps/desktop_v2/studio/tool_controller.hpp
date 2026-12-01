@@ -120,6 +120,10 @@ public:
     Q_INVOKABLE bool deleteSelectedNodes();
     Q_INVOKABLE bool setSelectedNodeKind(bool smooth);
     Q_INVOKABLE bool removeHole();
+    // Clic droit › « Ajouter du texte ici » : même demande que l'outil Texte, sans changer d'outil.
+    Q_INVOKABLE void requestTextAt(double xMm, double yMm) {
+        emit textPlacementRequested(xMm, yMm);
+    }
 
     [[nodiscard]] const std::vector<ToolOverlayItem>& overlay() const { return overlay_; }
     // Diagonale (mm) de la boîte des nœuds de la forme éditée ; 0 sans nœuds visibles.
@@ -136,6 +140,9 @@ signals:
     void needleOriginChanged();
     // Le dernier objet créé est sélectionné.
     void objectCreated(const QString& id);
+    // Outil Texte : un clic demande un nouveau texte dont la ligne de base part de (x, y) mm,
+    // repère du document (Y vers le haut). Le dialogue de texte (QML) répond.
+    void textPlacementRequested(double xMm, double yMm);
 
 private:
     // KnifePath : couteau en tracé libre ; Lasso : sélection par contour main levée. Tous deux

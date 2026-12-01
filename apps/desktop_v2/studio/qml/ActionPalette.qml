@@ -14,7 +14,6 @@ Controls.Popup {
     objectName: "actionPalette"
     modal: true
     focus: true
-    closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
     parent: Controls.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(560, parent ? parent.width - 32 : 560)
@@ -26,6 +25,12 @@ Controls.Popup {
     property var currentFields: []
     property string filePickerKey: ""
     property string error: ""
+    // Dialogue de texte de la fenêtre (Main) : « Ajouter / Modifier le texte » s'y ouvrent.
+    property var textDialog: null
+    // Un formulaire ouvert ne se ferme pas au clic extérieur (la saisie serait perdue) ;
+    // la liste, elle, se ferme comme un menu.
+    closePolicy: currentId === "" ? (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside)
+                                  : Controls.Popup.CloseOnEscape
 
     function openList() {
         currentId = ""
@@ -34,6 +39,14 @@ Controls.Popup {
         search.text = ""
         results.model = actions.searchAll("") // fresh enabled states even if the text was empty
         search.forceActiveFocus()
+    }
+
+    // Ouvre directement le formulaire d'une action (clic droit › Modifier la lettre…).
+    function openAction(id, label) {
+        error = ""
+        open()
+        choose({ id: id, label: label || id, enabled: true, kind: "action",
+                 hasFields: actions.fields(id).length > 0 })
     }
 
     function choose(entry) {
@@ -49,6 +62,15 @@ Controls.Popup {
                 open()
                 error = why
             }
+            return
+        }
+        // Texte : dialogue dédié (plusieurs lignes, liste des polices, réglages avancés repliés).
+        if (textDialog && (entry.id === "text.add" || entry.id === "text.edit")) {
+            close()
+            if (entry.id === "text.add")
+                textDialog.openAdd()
+            else
+                textDialog.openEdit()
             return
         }
         if (!entry.hasFields) {
@@ -234,7 +256,7 @@ Controls.Popup {
             visible: palette.error !== ""
             Layout.fillWidth: true
             text: palette.error
-            color: Theme.accent
+            color: Theme.error
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize

@@ -95,7 +95,8 @@ int main(int argc, char** argv) {
              "Recette : ouvre ces panneaux avant --screenshot (liste séparée par des "
              "virgules : vue, fils, analyse, satin, fondu, points, tirage, applique, corriger, "
              "script, script-apercu (tout sélectionner puis aperçu du script), "
-             "inspecteur, preferences, avances, recherche:<texte> ; un seul panneau à la fois "
+             "inspecteur, preferences, avances, texte, texte-avance, recherche:<texte> ; un seul "
+             "panneau à la fois "
              "par groupe, le dernier gagne)"),
          QStringLiteral("liste")});
     parser.addOption({QStringLiteral("theme"),
@@ -407,6 +408,13 @@ int main(int argc, char** argv) {
                                               {QStringLiteral("refine"), true}});
                                      });
                     waitImage->start();
+                }
+            } else if (name == QStringLiteral("texte") || name == QStringLiteral("texte-avance")) {
+                // Dialogue « Ajouter du texte » (recette / capture UX), réglages avancés dépliés.
+                if (auto* text = window->findChild<QObject*>(QStringLiteral("textDialog"))) {
+                    QMetaObject::invokeMethod(text, "openAdd", Q_ARG(QVariant, 0.0),
+                                              Q_ARG(QVariant, 0.0));
+                    text->setProperty("advanced", name == QStringLiteral("texte-avance"));
                 }
             }
         }

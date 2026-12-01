@@ -30,6 +30,7 @@
 #include "node_edit.hpp"
 #include "openstitch/project_io/project_io.hpp"
 #include "studio_controller.hpp"
+#include "thread_controller.hpp"
 #include "tool_controller.hpp"
 #include "tool_registry.hpp"
 #include "usage_controller.hpp"
@@ -150,6 +151,7 @@ struct Rig {
     ToolController tools{controller};
     VectorController vectors{controller};
     VectorSpaceController stage{controller};
+    ThreadController threads{controller};
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow* window{nullptr};
@@ -215,6 +217,7 @@ private slots:
     void offsetShapesCreatesAGrownOrShrunkCopyInOneStep();
     void outlineAroundTheSelectionIsARingInOneStep();
     void snappingIsConfigurable();
+    void textToolPlacesTextWhereClickedThenEditsAndRemovesIt();
 };
 
 void StudioToolsTest::initTestCase() {
@@ -245,6 +248,7 @@ void StudioToolsTest::open(Rig& rig) {
     ctx->setContextProperty(QStringLiteral("tools"), &rig.tools);
     ctx->setContextProperty(QStringLiteral("vectors"), &rig.vectors);
     ctx->setContextProperty(QStringLiteral("vectorStage"), &rig.stage);
+    ctx->setContextProperty(QStringLiteral("threads"), &rig.threads);
     rig.engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
     QVERIFY2(!rig.engine.rootObjects().isEmpty(), qPrintable(rig.warnings.join('\n')));
     rig.window = qobject_cast<QQuickWindow*>(rig.engine.rootObjects().front());
@@ -1428,5 +1432,105 @@ void StudioToolsTest::usageLogRecordsToolsAndActions() {
     QVERIFY(later.contains(QStringLiteral("after_on")));
 }
 
+void StudioToolsTest::textToolPlacesTextWhereClickedThenEditsAndRemovesIt() {
+    Rig rig;
+    open(rig);
+    auto* dialog = rig.window->findChild<QObject*>(QStringLiteral("textDialog"));
+    QVERIFY(dialog);
+    // L'outil du registre est opérationnel (il était refusé : « pas encore disponible »).
+    rig.tools.setActiveTool(QStringLiteral("text"));
+    QCOMPARE(rig.tools.activeTool(), QStringLiteral("text"));
+    QVERIFY(!rig.tools.hint().isEmpty());
+    QSignalSpy placed(&rig.tools, &ToolController::textPlacementRequested);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, 10, 5));
+    QCOMPARE(placed.count(), 1);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(dialog->property("editing").toBool(), false);
+    const auto values = dialog->property("values").toMap();
+    // Au pixel près (arrondi au dixième de mm) : le texte part de là où l'on a cliqué.
+    const double clickX = values.value(QStringLiteral("origin_x_mm")).toDouble();
+    const double clickY = values.value(QStringLiteral("origin_y_mm")).toDouble();
+    QVERIFY2(std::abs(clickX - 10.0) < 0.3 && std::abs(clickY - 5.0) < 0.3,
+             qPrintable(QStringLiteral("%1 ; %2").arg(clickX).arg(clickY)));
+    QVERIFY(!values.value(QStringLiteral("font_file")).toString().isEmpty());
+
+    // Vraies frappes : le champ a le clavier, « T » et « E » (raccourcis d'outils) s'écrivent au
+    // lieu de changer d'outil, et Entrée ajoute une ligne au lieu de valider.
+    QTest::keyClick(rig.window, 'T');
+    QTest::keyClick(rig.window, 'e');
+    QTest::keyClick(rig.window, Qt::Key_Return);
+    QTest::keyClick(rig.window, 'x');
+    QTRY_COMPARE(dialog->property("values").toMap().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("Te\nx"));
+    QVERIFY(dialog->property("opened").toBool());
+    QCOMPARE(rig.tools.activeTool(), QStringLiteral("text"));
+
+    // Texte vide : refus lisible, rien n'est créé.
+    const auto before = steps(rig);
+    QMetaObject::invokeMethod(dialog, "setValue", Q_ARG(QVariant, QStringLiteral("text")),
+                              Q_ARG(QVariant, QStringLiteral("  ")));
+    QMetaObject::invokeMethod(dialog, "submit");
+    QVERIFY(!dialog->property("error").toString().isEmpty());
+    QCOMPARE(steps(rig), before);
+
+    QMetaObject::invokeMethod(dialog, "setValue", Q_ARG(QVariant, QStringLiteral("text")),
+                              Q_ARG(QVariant, QStringLiteral("Hi\nYo")));
+    // Ctrl+Entrée au clavier valide (le champ de texte a gardé le focus).
+    QTest::keyClick(rig.window, Qt::Key_Return, Qt::ControlModifier);
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(steps(rig), before + 1);
+    // Texte ajouté : retour à la Sélection (un clic sur le texte le sélectionne, sans rouvrir
+    // « Ajouter du texte »).
+    QCOMPARE(rig.tools.activeTool(), QStringLiteral("select"));
+    QCOMPARE(rig.session.project().text_objects.size(), std::size_t{1});
+    const auto& text = rig.session.project().text_objects.front();
+    QCOMPARE(text.text, std::string("Hi\nYo"));
+    QCOMPARE(text.origin.x.value, static_cast<std::int32_t>(std::lround(clickX * 1000)));
+    QCOMPARE(text.origin.y.value, static_cast<std::int32_t>(std::lround(clickY * 1000)));
+
+    // Les lettres créées sont sélectionnées : « Modifier le texte » s'offre et rouvre le dialogue.
+    settle(rig);
+    // Les lettres créées sont VRAIMENT sélectionnées (des broderies, pas des formes mal typées).
+    QVERIFY(!rig.session.selection().targets().empty());
+    for (const auto& t : rig.session.selection().targets()) {
+        QVERIFY(rig.session.project().findEmbroidery(ObjectId{t.id}) != nullptr);
+    }
+    QVERIFY(rig.actions.selectionIsText());
+    QCOMPARE(rig.actions.runCommand(QStringLiteral("cmd.text.edit")), QString());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(dialog->property("editing").toBool());
+    QCOMPARE(dialog->property("values").toMap().value(QStringLiteral("text")).toString(),
+             QStringLiteral("Hi\nYo"));
+    QMetaObject::invokeMethod(dialog, "setValue", Q_ARG(QVariant, QStringLiteral("text")),
+                              Q_ARG(QVariant, QStringLiteral("Salut")));
+    QMetaObject::invokeMethod(dialog, "submit");
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(rig.session.project().text_objects.front().text, std::string("Salut"));
+    QCOMPARE(steps(rig), before + 2);
+
+    // Nouveau texte : les fils du projet s'offrent en pastilles et la couleur proposée en est
+    // un (jamais un noir arbitraire quand le projet a des fils). Annuler ne crée rien.
+    settle(rig);
+    rig.tools.requestTextAt(20.0, 10.0);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    const auto colors = dialog->property("projectColors").toStringList();
+    QVERIFY(!colors.isEmpty());
+    QVERIFY(colors.contains(
+        dialog->property("values").toMap().value(QStringLiteral("rgb")).toString().toLower()));
+    QVERIFY(dialog->property("values").toMap().value(QStringLiteral("text")).toString().isEmpty());
+    QTest::keyClick(rig.window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(steps(rig), before + 2);
+
+    // Supprimer le texte entier : une étape, plus aucun texte ni lettre ; puis plus rien à offrir.
+    settle(rig);
+    QCOMPARE(rig.actions.runCommand(QStringLiteral("cmd.text.remove")), QString());
+    QTRY_VERIFY(rig.session.project().text_objects.empty());
+    QCOMPARE(steps(rig), before + 3);
+    settle(rig);
+    QVERIFY(!rig.actions.selectionIsText());
+    QVERIFY(!rig.actions.runCommand(QStringLiteral("cmd.text.edit")).isEmpty());
+    QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+}
 QTEST_MAIN(StudioToolsTest)
 #include "test_studio_tools.moc"

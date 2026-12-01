@@ -10,6 +10,7 @@
 #include <QVariantMap>
 
 #include "action_catalog.hpp"
+#include "font_list.hpp"
 #include "studio_controller.hpp"
 
 namespace openstitch::desktop_v2::studio {
@@ -56,6 +57,15 @@ public:
     Q_INVOKABLE QString run(const QString& id, const QVariantMap& values);
     [[nodiscard]] QString lastMessage() const { return message_; }
     [[nodiscard]] bool lastOk() const { return ok_; }
+    // Dialogue de texte : polices installées [{label, file, face}] (dossiers lus une fois, à la
+    // première demande) et rang de (file, face) dans cette liste (-1 si absente).
+    Q_INVOKABLE [[nodiscard]] QVariantList fonts();
+    Q_INVOKABLE [[nodiscard]] int fontIndex(const QString& file, int face);
+    // Texte qui possède TOUTES les lettres sélectionnées : vrai si « Modifier le texte »
+    // s'applique.
+    Q_INVOKABLE [[nodiscard]] bool selectionIsText() const;
+    // Lettre seule sélectionnée ("" sinon) : libellé de « Modifier la lettre ».
+    Q_INVOKABLE [[nodiscard]] QString selectedLetter() const;
 signals:
     void commandRequested(const QString& id);
     void actionsChanged();
@@ -75,6 +85,8 @@ private:
     DocumentSession::Token token_{};
     QString message_;
     bool ok_{true};
+    std::vector<FontChoice> fonts_;
+    bool fontsScanned_{false};
 };
 
 } // namespace openstitch::desktop_v2::studio

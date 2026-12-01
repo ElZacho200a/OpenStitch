@@ -182,9 +182,9 @@ private slots:
 
     void everyStudioComponentIsRegistered() {
         const auto qmldir = readFile(QStringLiteral(OPENSTITCH_STUDIO_QML_DIR "/qmldir"));
-        for (const auto* name :
-             {"StudioLabel", "StudioPanel", "StudioToolTip", "StudioTextField", "StudioCheckBox",
-              "StudioSwitch", "StudioSlider", "StudioSpinBox", "StudioComboBox"}) {
+        for (const auto* name : {"StudioLabel", "StudioPanel", "StudioToolTip", "StudioTextField",
+                                 "StudioTextArea", "StudioCheckBox", "StudioSwitch", "StudioSlider",
+                                 "StudioSpinBox", "StudioComboBox"}) {
             QVERIFY2(qmldir.contains(QLatin1String(name) + QLatin1String(" 1.0 ")), name);
             QVERIFY2(QFile::exists(QStringLiteral(OPENSTITCH_STUDIO_QML_DIR "/") +
                                    QLatin1String(name) + QLatin1String(".qml")),

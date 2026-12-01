@@ -264,6 +264,7 @@ Item {
                 CanvasContextMenu {
                     id: contextMenu
                     scriptAvailable: typeof selectionScript !== "undefined"
+                    canvas: spaceCanvas
                     onHoopRequested: function(x, y) { root.hoopRequested(x, y) }
                     onScriptRequested: digitizeHub.openPanel = "script"
                 }

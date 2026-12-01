@@ -42,6 +42,7 @@ add_library(openstitch_desktop_v2_core STATIC
     core/density_service.cpp
     core/param_spec.cpp
     core/action_catalog.cpp
+    core/font_list.cpp
     core/view_tools.cpp
     core/document_services.cpp
     core/thread_plan.cpp
@@ -79,7 +80,7 @@ target_compile_definitions(openstitch_desktop_v2_core PRIVATE
 target_link_libraries(openstitch_desktop_v2_core
     PUBLIC openstitch::core openstitch::document openstitch::commands openstitch::project_ops
            openstitch::stitch openstitch::stitch_generation openstitch::stitch_render openstitch::formats openstitch::image
-           openstitch::mcp openstitch::optimization openstitch::stitch_analysis openstitch::autodigitize openstitch::segmentation openstitch::stipple openstitch::project_io
+           openstitch::mcp openstitch::optimization openstitch::stitch_analysis openstitch::autodigitize openstitch::segmentation openstitch::stipple openstitch::project_io openstitch::lettering
            openstitch::ai_segmentation
     PRIVATE openstitch::warnings)
 # Moteur de thèmes (core/theme_*) : JSON lu derrière une API sans type tiers.

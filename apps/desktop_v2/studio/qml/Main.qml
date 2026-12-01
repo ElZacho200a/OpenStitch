@@ -200,7 +200,24 @@ Window {
         window.closeApproved = false
         window.persistSession()
     }
-    ActionPalette { id: palette }
+    ActionPalette { id: palette; textDialog: textDialog }
+    // Texte brodé : outil Texte (clic sur le canevas), clic droit, palette (Ctrl+K).
+    TextDialog { id: textDialog; onClosed: if (window.canvas) window.canvas.forceActiveFocus() }
+    function addTextAt(xMm, yMm) { textDialog.openAdd(xMm, yMm) }
+    function runTextAction(id, done) {
+        const refusal = actions.run(id, {})
+        showFeedback(refusal === "" ? done : refusal, refusal === "" ? "success" : "error")
+    }
+    function editSelectedText() {
+        if (actions.selectionIsText())
+            textDialog.openEdit()
+        else
+            showFeedback(qsTr("Sélectionnez les lettres d'un seul texte."), "error")
+    }
+    Connections {
+        target: window.toolController
+        function onTextPlacementRequested(xMm, yMm) { window.addTextAt(xMm, yMm) }
+    }
     CompanionPanel { id: companionPanel }
 
     // Registre des DockPanel : rouvrir un panneau masqué, le remettre à sa position par défaut, ou
@@ -408,6 +425,10 @@ Window {
         case "cmd.edit.mirror-h": editor.mirror(true); break
         case "cmd.edit.mirror-v": editor.mirror(false); break
         case "cmd.edit.eyedropper": editor.eyedropper = !editor.eyedropper; break
+        case "cmd.text.edit": editSelectedText(); return // le dialogue garde le clavier
+        case "cmd.text.glyph": palette.openAction("text.glyph", qsTr("Modifier la lettre « %1 »").arg(actions.selectedLetter())); return
+        case "cmd.text.glyph-reset": runTextAction("text.glyph.reset", qsTr("Lettre rétablie")); break
+        case "cmd.text.remove": runTextAction("text.remove", qsTr("Texte supprimé")); break
         case "cmd.select.all": editor.selectAll(); break
         case "cmd.select.invert": editor.invertSelection(); break
         case "cmd.select.clear": studio.clearSelection(); break

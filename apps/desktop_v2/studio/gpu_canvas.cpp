@@ -677,6 +677,11 @@ QVariantList GpuCanvas::modelToScreen(const QVariantList& pointsMm) const {
     return out;
 }
 
+QVariantMap GpuCanvas::screenToModel(double x, double y) const {
+    const auto w = camera_.screenToWorld({x, y});
+    return {{QStringLiteral("x"), w.x}, {QStringLiteral("y"), -w.y}}; // modèle : Y vers le haut
+}
+
 QVariantList GpuCanvas::rulerTicks(bool horizontal) const {
     QVariantList ticks;
     const double length = horizontal ? width() : height();

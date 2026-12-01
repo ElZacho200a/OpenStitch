@@ -159,7 +159,7 @@ Item {
                 }
 
                 // Clic droit : mêmes actions de sélection que dans l'espace Points.
-                CanvasContextMenu { id: contextMenu; shapeScope: true }
+                CanvasContextMenu { id: contextMenu; shapeScope: true; canvas: spaceCanvas }
 
                 ToolOverlay {
                     objectName: "toolOverlay"

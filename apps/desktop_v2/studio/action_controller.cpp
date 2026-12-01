@@ -59,6 +59,11 @@ const std::vector<StudioCommand>& studioCommands() {
             {"cmd.edit.mirror-h", "Miroir horizontal", "Édition", "Ctrl+Shift+H", "selection"},
             {"cmd.edit.mirror-v", "Miroir vertical", "Édition", "Ctrl+Shift+V", "selection"},
             {"cmd.edit.eyedropper", "Pipette de couleur", "Édition", "I", "selection"},
+            // Texte posé : hors catalogue (il faut une sélection), proposé ici et au clic droit.
+            {"cmd.text.edit", "Modifier le texte…", "Texte", "", "text"},
+            {"cmd.text.glyph", "Modifier la lettre sélectionnée…", "Texte", "", "letter"},
+            {"cmd.text.glyph-reset", "Rétablir la lettre sélectionnée", "Texte", "", "letter"},
+            {"cmd.text.remove", "Supprimer le texte entier", "Texte", "", "text"},
             {"cmd.select.all", "Tout sélectionner", "Sélection", "Ctrl+A", ""},
             {"cmd.select.invert", "Inverser la sélection", "Sélection", "Ctrl+I", ""},
             {"cmd.select.clear", "Effacer la sélection", "Sélection", "Échap", "selection"},
@@ -185,6 +190,22 @@ QString ActionController::commandReason(const StudioCommand& command) const {
             return QStringLiteral("deux objets au moins");
         }
     }
+    if (command.needs == "text" && !selectionIsText()) {
+        return QStringLiteral("sélectionnez les lettres d'un seul texte");
+    }
+    if (command.needs == "letter") {
+        const auto ctx = context();
+        if (const auto target = glyphTargetOf(*ctx.project, ctx.ids); !target.ok) {
+            auto why = qs(target.message);
+            if (!why.isEmpty()) {
+                why[0] = why[0].toLower();
+                if (why.endsWith(QLatin1Char('.'))) {
+                    why.chop(1);
+                }
+            }
+            return why.isEmpty() ? QStringLiteral("sélectionnez une lettre d'un texte") : why;
+        }
+    }
     return {};
 }
 
@@ -303,6 +324,42 @@ QVariantList ActionController::fields(const QString& id) const {
     return list;
 }
 
+QVariantList ActionController::fonts() {
+    if (!fontsScanned_) {
+        fonts_ = listFonts(defaultFontDirs());
+        fontsScanned_ = true;
+    }
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(fonts_.size()));
+    for (const auto& f : fonts_) {
+        list.push_back(QVariantMap{{QStringLiteral("label"), qs(f.label)},
+                                   {QStringLiteral("file"), qs(f.file)},
+                                   {QStringLiteral("face"), f.face}});
+    }
+    return list;
+}
+
+int ActionController::fontIndex(const QString& file, int face) {
+    if (!fontsScanned_) {
+        (void)fonts();
+    }
+    return indexOfFont(fonts_, file.toStdString(), face);
+}
+
+bool ActionController::selectionIsText() const {
+    const auto ctx = context();
+    return !ctx.ids.empty() && selectedTextOwner(*ctx.project, ctx.ids).has_value();
+}
+
+QString ActionController::selectedLetter() const {
+    const auto ctx = context();
+    if (ctx.ids.empty()) {
+        return {};
+    }
+    const auto target = glyphTargetOf(*ctx.project, ctx.ids);
+    return target.ok ? qs(target.letter) : QString();
+}
+
 QString ActionController::finish(const ActionDef& def, bool ok, const QString& message) {
     ok_ = ok;
     message_ = qs(def.label) + (ok ? QStringLiteral(" : fait.") : QStringLiteral(" : ") + message);
@@ -344,17 +401,37 @@ QString ActionController::runImpl(const QString& id, const QVariantMap& values) 
     if (def->id == "text.remove") {
         session.selection().clear(); // removed letters can no longer be selected
     } else {
+        // Un identifiant créé peut désigner un texte (toutes ses lettres), une broderie ou une
+        // forme vectorielle (`vector_ids` d'un texte, d'un import) : chacun est sélectionné par ce
+        // qu'il est vraiment, une forme brodée par sa broderie.
+        const auto& project = session.project();
         std::vector<Target> created;
+        const auto add = [&created](Target t) {
+            if (std::ranges::find(created, t) == created.end()) {
+                created.push_back(t);
+            }
+        };
+        const auto embroideryOfVector =
+            [&project](std::uint64_t vectorId) -> const document::EmbroideryObject* {
+            const auto it = std::ranges::find_if(project.embroidery_objects, [&](const auto& e) {
+                return e.source_vector.value == vectorId;
+            });
+            return it != project.embroidery_objects.end() ? &*it : nullptr;
+        };
         for (const auto newId : createdObjectIds(result.report)) {
-            if (session.project().findText(ObjectId{newId}) != nullptr) {
-                for (const auto& emb : session.project().embroidery_objects) {
-                    const auto* vec = session.project().findObject(emb.source_vector);
+            if (project.findText(ObjectId{newId}) != nullptr) {
+                for (const auto& emb : project.embroidery_objects) {
+                    const auto* vec = project.findObject(emb.source_vector);
                     if (vec && vec->text_owner && vec->text_owner->value == newId) {
-                        created.push_back({TargetKind::EmbroideryObject, emb.id.value});
+                        add({TargetKind::EmbroideryObject, emb.id.value});
                     }
                 }
-            } else {
-                created.push_back({TargetKind::EmbroideryObject, newId});
+            } else if (project.findEmbroidery(ObjectId{newId}) != nullptr) {
+                add({TargetKind::EmbroideryObject, newId});
+            } else if (project.findObject(ObjectId{newId}) != nullptr) {
+                const auto* emb = embroideryOfVector(newId);
+                add(emb != nullptr ? Target{TargetKind::EmbroideryObject, emb->id.value}
+                                   : Target{TargetKind::VectorObject, newId});
             }
         }
         if (!created.empty()) {

@@ -22,10 +22,57 @@ Controls.Menu {
     // Espace Points : ouvre le panneau « Script » (SCRIPT-01) sur la sélection courante.
     property bool scriptAvailable: false
     signal scriptRequested()
-    function openAt(x, y) { atX = x; atY = y; popup(x, y) }
     // Largeur = entrée la plus large : sans cela le style Basic tronque les libellés longs
-    // (« Séparer en formes indépendantes », raccourcis) au lieu d'élargir le menu.
     width: { var w = 0; for (var i = 0; i < count; ++i) w = Math.max(w, itemAt(i).implicitWidth); return Math.max(w, implicitWidth) }
+    // Canevas qui a ouvert le menu : convertit le point du clic en mm pour « Ajouter du texte ici ».
+    property var canvas: null
+    readonly property var actionCtl: typeof actions !== "undefined" ? actions : null
+    readonly property var toolCtl: typeof tools !== "undefined" ? tools : null
+    // État « texte » relu à chaque ouverture (la sélection change sans signal propre ici).
+    property bool textSelected: false
+    property string letter: ""
+    function openAt(x, y) {
+        atX = x; atY = y
+        textSelected = actionCtl ? actionCtl.selectionIsText() : false
+        letter = actionCtl ? actionCtl.selectedLetter() : ""
+        popup(x, y)
+    }
+    function addTextHere() {
+        if (!toolCtl)
+            return
+        const p = canvas ? canvas.screenToModel(atX, atY) : ({ x: 0, y: 0 })
+        toolCtl.requestTextAt(Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10)
+    }
+
+    // Texte : ajouter là où l'on a cliqué ; modifier ou supprimer le texte sélectionné.
+    Controls.MenuItem {
+        objectName: "contextAddText"
+        text: qsTr("Ajouter du texte ici…")
+        enabled: menu.toolCtl !== null
+        onTriggered: menu.addTextHere()
+    }
+    Controls.MenuItem {
+        objectName: "contextEditText"
+        text: qsTr("Modifier le texte…")
+        visible: menu.textSelected
+        height: visible ? implicitHeight : 0
+        onTriggered: menu.actionCtl.runCommand("cmd.text.edit")
+    }
+    Controls.MenuItem {
+        objectName: "contextEditLetter"
+        text: qsTr("Modifier la lettre « %1 »…").arg(menu.letter)
+        visible: menu.letter !== ""
+        height: visible ? implicitHeight : 0
+        onTriggered: menu.actionCtl.runCommand("cmd.text.glyph")
+    }
+    Controls.MenuItem {
+        objectName: "contextRemoveText"
+        text: qsTr("Supprimer le texte entier")
+        visible: menu.textSelected
+        height: visible ? implicitHeight : 0
+        onTriggered: menu.actionCtl.runCommand("cmd.text.remove")
+    }
+    Controls.MenuSeparator { }
 
     Controls.Menu {
         title: qsTr("Sélection")

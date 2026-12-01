@@ -1,5 +1,7 @@
 singleton Theme 1.0 Theme.qml
 ActionPalette 1.0 ActionPalette.qml
+TextDialog 1.0 TextDialog.qml
+StudioTextArea 1.0 StudioTextArea.qml
 FilePanel 1.0 FilePanel.qml
 HoopPopover 1.0 HoopPopover.qml
 Inspector 1.0 Inspector.qml
@@ -19,7 +21,6 @@ ThemeGallery 1.0 ThemeGallery.qml
 ThemeSection 1.0 ThemeSection.qml
 StudioToolTip 1.0 StudioToolTip.qml
 StudioTextField 1.0 StudioTextField.qml
-StudioTextArea 1.0 StudioTextArea.qml
 StudioCheckBox 1.0 StudioCheckBox.qml
 StudioSwitch 1.0 StudioSwitch.qml
 StudioSlider 1.0 StudioSlider.qml

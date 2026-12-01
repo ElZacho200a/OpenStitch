@@ -25,6 +25,10 @@ std::string quote(const std::string& s) {
         if (c == '"' || c == '\\') {
             out += '\\';
             out += c;
+        } else if (c == '\n') {
+            out += "\\n"; // texte sur plusieurs lignes : le lettrage sépare les lignes au '\n'
+        } else if (c == '\r') {
+            // Windows « \r\n » : seul le '\n' compte
         } else if (static_cast<unsigned char>(c) < 0x20) {
             out += ' ';
         } else {
@@ -129,7 +133,12 @@ FieldDef fileField(std::string key, std::string label, std::string def) {
 
 // Réglages typographiques communs à « Ajouter du texte » et « Modifier le texte » : mêmes champs,
 // mêmes bornes que les arguments des opérations `add_text` / `set_text` du moteur.
-std::vector<FieldDef> textStyleFields() {
+std::vector<FieldDef> textStyleFields(bool keepPath = false) {
+    std::vector<Choice> bases = {
+        {"line", "Ligne droite"}, {"arc", "Arc de cercle"}, {"circle", "Cercle"}};
+    if (keepPath) { // modification d'un texte posé sur un tracé : on peut garder ce tracé
+        bases.push_back({"path", "Tracé actuel (inchangé)"});
+    }
     return {
         numberField("letter_spacing_mm", "Espacement des lettres", -20, 50, "0", "mm"),
         numberField("word_spacing_mm", "Espacement des mots", -20, 100, "0", "mm"),
@@ -137,8 +146,7 @@ std::vector<FieldDef> textStyleFields() {
         boolField("kerning", "Crénage de la police", true),
         numberField("density_mm", "Densité (écart des traversées)", 0.2, 2, "0.4", "mm"),
         numberField("max_satin_width_mm", "Largeur satin maximale", 1, 20, "6", "mm"),
-        choiceField("base", "Base du texte",
-                    {{"line", "Ligne droite"}, {"arc", "Arc de cercle"}, {"circle", "Cercle"}}),
+        choiceField("base", "Base du texte", std::move(bases)),
         numberField("base_radius_mm", "Rayon de l'arc ou du cercle", 1, 1000, "50", "mm"),
         boolField("base_inside", "Texte en dessous (sommets vers le centre)", false),
         choiceField("letter_connector", "Entre les lettres",
@@ -148,7 +156,58 @@ std::vector<FieldDef> textStyleFields() {
             {{"inherit", "Règle générale"}, {"trim", "Couper"}, {"no_trim", "Sans coupe"}})};
 }
 
+std::string hexColor(const std::array<std::uint8_t, 3>& c) {
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "#%02x%02x%02x", c[0], c[1], c[2]);
+    return buf;
+}
+
+// Couleur de fil d'un texte : « #RRGGBB » (casse libre) ; vide = non fourni.
+bool validHexColor(const std::string& s) {
+    return s.size() == 7 && s[0] == '#' && std::all_of(s.begin() + 1, s.end(), [](char c) {
+               return std::isxdigit(static_cast<unsigned char>(c)) != 0;
+           });
+}
+
+// Champs communs du texte qu'on crée ou qu'on modifie : couleur, police (fichier + visage) et
+// point de la ligne de base. Le dialogue de texte du Studio les remplit ; la palette les montre.
+std::vector<FieldDef> textPlacementFields(const std::string& font) {
+    return {textField("rgb", "Couleur du fil (#RRGGBB)", "#000000", false),
+            fileField("font_file", "Police (TTF / OTF)", font),
+            intField("face_index", "Visage de la police (fichier .ttc)", 0, 64, "0"),
+            numberField("origin_x_mm", "Position X", -1000, 1000, "0", "mm"),
+            numberField("origin_y_mm", "Position Y", -1000, 1000, "0", "mm")};
+}
+
+// Couleur, police et position ; `error` reçoit la raison d'un refus (chaîne vide rendue).
+std::string textPlacementJson(const Values& v, std::string& error) {
+    std::string out;
+    const auto it = v.find("rgb");
+    if (it != v.end() && !it->second.empty()) {
+        if (!validHexColor(it->second)) {
+            error = "Couleur du fil : format #RRGGBB attendu (par exemple #1a2b3c).";
+            return {};
+        }
+        out += R"(,"rgb":)" + quote(it->second);
+    }
+    out += R"(,"font_file":)" + quote(v.at("font_file")) + R"(,"face_index":)" +
+           std::to_string(static_cast<int>(std::lround(number(v, "face_index")))) +
+           R"(,"origin_mm":[)" + num(number(v, "origin_x_mm")) + "," +
+           num(number(v, "origin_y_mm")) + "]";
+    return out;
+}
+
 std::string textStyleJson(const Values& v) {
+    if (v.at("base") == "path") {
+        // Base « tracé » : le tracé reste celui du texte, seuls les autres réglages changent.
+        return R"(,"letter_spacing_mm":)" + num(number(v, "letter_spacing_mm")) +
+               R"(,"word_spacing_mm":)" + num(number(v, "word_spacing_mm")) +
+               R"(,"line_spacing":)" + num(number(v, "line_spacing")) + R"(,"kerning":)" +
+               (flag(v, "kerning") ? "true" : "false") + R"(,"density_mm":)" +
+               num(number(v, "density_mm")) + R"(,"max_satin_width_mm":)" +
+               num(number(v, "max_satin_width_mm")) + R"(,"letter_connector":")" +
+               v.at("letter_connector") + R"(","word_connector":")" + v.at("word_connector") + "\"";
+    }
     return R"(,"letter_spacing_mm":)" + num(number(v, "letter_spacing_mm")) +
            R"(,"word_spacing_mm":)" + num(number(v, "word_spacing_mm")) + R"(,"line_spacing":)" +
            num(number(v, "line_spacing")) + R"(,"kerning":)" +
@@ -256,17 +315,22 @@ std::vector<ActionDef> makeCatalog() {
                          {"contour", "Contour"}}),
             choiceField("align", "Alignement",
                         {{"center", "Centré"}, {"left", "À gauche"}, {"right", "À droite"}}),
-            numberField("rotation_deg", "Rotation", -360, 360, "0", "°"),
-            fileField("font_file", "Police (TTF / OTF)", defaultFont())};
+            numberField("rotation_deg", "Rotation", -360, 360, "0", "°")};
+        for (auto& f : textPlacementFields(defaultFont())) {
+            a.fields.push_back(std::move(f));
+        }
         for (auto& f : textStyleFields()) {
             a.fields.push_back(std::move(f));
         }
-        a.build = [](const Values& v, const ActionContext&, std::string&) {
+        a.build = [](const Values& v, const ActionContext&, std::string& error) {
+            const std::string placement = textPlacementJson(v, error);
+            if (placement.empty()) {
+                return std::string();
+            }
             return wrap(R"({"op":"add_text","text":)" + quote(v.at("text")) +
                         R"(,"cap_height_mm":)" + num(number(v, "cap_height_mm")) + R"(,"fill":")" +
                         v.at("fill") + R"(","align":")" + v.at("align") + R"(","rotation_deg":)" +
-                        num(number(v, "rotation_deg")) + R"(,"font_file":)" +
-                        quote(v.at("font_file")) + textStyleJson(v) + "}");
+                        num(number(v, "rotation_deg")) + placement + textStyleJson(v) + "}");
         };
         out.push_back(std::move(a));
     }
@@ -723,10 +787,18 @@ bool validateAction(const ActionDef& action, Values& values, const ActionContext
         if (!values.contains(f.key)) {
             values[f.key] = f.def;
         }
-        const std::string& text = values[f.key];
+        std::string& text = values[f.key];
         switch (f.kind) {
         case FieldKind::Number:
         case FieldKind::Integer: {
+            // Saisie française « 1,5 » et espaces autour : acceptés, la valeur est normalisée.
+            std::ranges::replace(text, ',', '.');
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
+                text.pop_back();
+            }
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
+                text.erase(text.begin());
+            }
             char* end = nullptr;
             const double x = std::strtod(text.c_str(), &end);
             if (text.empty() || end == text.c_str() || *end != '\0' || !std::isfinite(x) ||
@@ -758,7 +830,9 @@ bool validateAction(const ActionDef& action, Values& values, const ActionContext
             }
             if (f.kind == FieldKind::File) {
                 std::error_code ec;
-                if (!std::filesystem::exists(std::filesystem::path(text), ec)) {
+                // Chemin UTF-8 (dossier accentué) : jamais lu dans la page de code ANSI.
+                if (!std::filesystem::exists(
+                        std::filesystem::path(std::u8string(text.begin(), text.end())), ec)) {
                     error = f.label + " : fichier introuvable.";
                     return false;
                 }
@@ -853,10 +927,23 @@ Values textEditValues(const document::Project& project, std::uint64_t textId) {
     case document::TextBaseKind::Circle:
         v["base"] = "circle";
         break;
+    case document::TextBaseKind::Path:
+        v["base"] = "path"; // tracé conservé tel quel (pas de champ pour le redessiner ici)
+        break;
     default:
-        v["base"] = "line"; // Path n'a pas de champ ici : repli sur la ligne, voir la doc
+        v["base"] = "line";
         break;
     }
+    v["rgb"] = hexColor(t->rgb);
+    // Police : celle du texte si son fichier existe encore, sinon la police par défaut (un texte
+    // en police intégrée ou dont le fichier a disparu reste ainsi modifiable).
+    std::error_code ec;
+    const bool fileOk =
+        !t->font.file.empty() &&
+        std::filesystem::exists(
+            std::filesystem::path(std::u8string(t->font.file.begin(), t->font.file.end())), ec);
+    v["font_file"] = fileOk ? t->font.file : defaultFont();
+    v["face_index"] = std::to_string(fileOk ? t->font.face_index : 0);
     v["base_radius_mm"] = mm(t->base.radius);
     v["base_inside"] = t->base.inside ? "1" : "0";
     const auto connector = [](document::ConnectorMode m) -> std::string {
@@ -891,8 +978,11 @@ const ActionDef& textEditAction() {
                          {"contour", "Contour"}}),
             choiceField("align", "Alignement",
                         {{"center", "Centré"}, {"left", "À gauche"}, {"right", "À droite"}}),
-            numberField("rotation_deg", "Rotation", -360, 360, "0", "°")};
-        for (auto& f : textStyleFields()) {
+            numberField("rotation_deg", "Rotation", -360, 360, "0", "°"),
+            textField("rgb", "Couleur du fil (#RRGGBB)", "#000000", false),
+            fileField("font_file", "Police (TTF / OTF)", defaultFont()),
+            intField("face_index", "Visage de la police (fichier .ttc)", 0, 64, "0")};
+        for (auto& f : textStyleFields(true)) {
             a.fields.push_back(std::move(f));
         }
         a.build = [](const Values& v, const ActionContext& c, std::string& error) {
@@ -902,11 +992,31 @@ const ActionDef& textEditAction() {
                 error = "Sélectionnez les lettres d'un seul texte.";
                 return std::string();
             }
+            const auto* text = c.project->findText(ObjectId{*owner});
+            if (v.at("base") == "path" && text->base.kind != document::TextBaseKind::Path) {
+                error = "Base du texte : ce texte n'est pas posé sur un tracé.";
+                return std::string();
+            }
+            std::string extra;
+            if (const auto& rgb = v.at("rgb"); !rgb.empty()) {
+                if (!validHexColor(rgb)) {
+                    error = "Couleur du fil : format #RRGGBB attendu (par exemple #1a2b3c).";
+                    return std::string();
+                }
+                extra += R"(,"rgb":)" + quote(rgb);
+            }
+            // Police : envoyée seulement si elle change (ou si le texte n'a plus de fichier).
+            const int face = static_cast<int>(std::lround(number(v, "face_index")));
+            if (text->font.file.empty() || v.at("font_file") != text->font.file ||
+                face != text->font.face_index) {
+                extra += R"(,"font_file":)" + quote(v.at("font_file")) + R"(,"face_index":)" +
+                         std::to_string(face);
+            }
             return wrap(R"({"op":"set_text","text_object":)" + std::to_string(*owner) +
                         R"(,"text":)" + quote(v.at("text")) + R"(,"cap_height_mm":)" +
                         num(number(v, "cap_height_mm")) + R"(,"fill":")" + v.at("fill") +
                         R"(","align":")" + v.at("align") + R"(","rotation_deg":)" +
-                        num(number(v, "rotation_deg")) + textStyleJson(v) + "}");
+                        num(number(v, "rotation_deg")) + extra + textStyleJson(v) + "}");
         };
         return a;
     }();
