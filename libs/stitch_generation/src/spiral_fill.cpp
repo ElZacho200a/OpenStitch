@@ -23,6 +23,9 @@ constexpr double kMinSegmentUm = 100.0;
 // Garde-fou seulement : le routage indexé en grille reste quasi linéaire bien au-delà.
 constexpr std::size_t kMaxRoutedRuns = 1'000'000;
 constexpr double kMaxBridgeUm = 5'000.0; // Limiter les traversées cousues, surtout sur tissu fin.
+// En dessous de ce nombre d'arcs, la spirale est cousue dans l'ordre (spirale continue).
+constexpr std::size_t kMinSweptArcs = 4;
+constexpr std::size_t kMaxOrderedStrips = 4'000; // au-delà : bandes dans l'ordre du balayage
 
 using FillStitches = std::vector<FillStitch>;
 
@@ -52,7 +55,7 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
     // de `bridge`), sinon la plus proche tout court (saut). Départage total par (distance², rang
     // de portion, sens) : même ordre que l'ancien balayage quadratique, donc même résultat ;
     // l'index en grille des extrémités le rend quasi linéaire (formes à milliers de fragments :
-    // grands remplissages radiaux ou en spirale sur une forme à bras).
+    // anneaux centrés du concentrique sur une forme à bras).
     struct Choice {
         double distance2 = std::numeric_limits<double>::infinity();
         std::size_t run = 0;
@@ -248,8 +251,15 @@ std::vector<FillStitch> fill_spiral(const geometry::PathSet& baseRegion,
                   frame.center.y + r * std::sin(dir * theta)};
     };
 
-    FillEmitter emit(region, maxLen, 0.0);
+    // Arcs rognés de la spirale, dans l'ordre de θ : points cousus et θ de début et de fin.
+    struct Arc {
+        std::vector<P2> pts;
+        double t0;
+        double t1;
+    };
+    std::vector<Arc> arcs;
     double theta = 0.0;
+    double prevTheta = 0.0;
     P2 prev = at(0.0);
     P2 lastSewn = prev; // dernier point émis le long de la spirale (pour `min_length`)
     bool open = false;  // la corde précédente se terminait dans la région (pas de rupture)
@@ -277,16 +287,163 @@ std::vector<FillStitch> fill_spiral(const geometry::PathSet& baseRegion,
                 continue;
             }
             if (!(open && t0 <= 1e-9)) {
-                emit.start_at(a);
+                arcs.push_back({{a}, prevTheta + t0 * (nextTheta - prevTheta), 0.0});
             }
-            emit.line_to(e);
+            arcs.back().pts.push_back(e);
+            arcs.back().t1 = prevTheta + t1 * (nextTheta - prevTheta);
             open = t1 >= 1.0 - 1e-9;
         }
         lastSewn = next;
         prev = next;
+        prevTheta = nextTheta;
         theta = nextTheta;
     }
-    return route_parts(region, maxLen, emit.take());
+
+    FillEmitter emit(region, maxLen, 0.0);
+    // Spirale continue ou presque (moins de 4 arcs) : tracé dans l'ordre, comme toujours.
+    if (arcs.size() < kMinSweptArcs) {
+        for (const Arc& arc : arcs) {
+            emit.start_at(arc.pts.front());
+            for (std::size_t i = 1; i < arc.pts.size(); ++i) {
+                emit.line_to(arc.pts[i]);
+            }
+        }
+        return route_parts(region, maxLen, emit.take());
+    }
+
+    // Balayage en bandes, comme le radial : la « ligne de balayage » est le tour. Un arc prolonge
+    // la bande ouverte dont le dernier arc, décalé d'un tour (2π, un `row_spacing` plus loin),
+    // le recouvre le plus en angle ; sinon il ouvre une bande. Une bande (un bras de la forme)
+    // est cousue d'un seul tenant, chaque arc dans le sens qui le rapproche de la fin du
+    // précédent : aller-retour d'un bord à l'autre du bras, liaisons d'un tour au suivant.
+    struct Strip {
+        std::vector<std::size_t> arcs;
+        std::vector<bool> backward; // sens de couture de chaque arc
+        P2 end;                     // fin de la bande cousue dans son sens direct
+    };
+    const auto dist2 = [](P2 a, P2 c) {
+        return (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y);
+    };
+    std::vector<Strip> strips;
+    std::vector<std::size_t> openStrips; // bandes encore prolongeables
+    for (std::size_t q = 0; q < arcs.size(); ++q) {
+        const Arc& arc = arcs[q];
+        // Bandes dépassées : plus aucun arc suivant (θ croissant) ne peut recouvrir leur dernier.
+        std::erase_if(openStrips, [&](std::size_t s) {
+            return arc.t0 >= arcs[strips[s].arcs.back()].t1 + kTwoPi;
+        });
+        double bestOverlap = 0.0;
+        std::size_t best = strips.size();
+        for (const std::size_t s : openStrips) {
+            const Arc& lastArc = arcs[strips[s].arcs.back()];
+            const double overlap =
+                std::min(lastArc.t1 + kTwoPi, arc.t1) - std::max(lastArc.t0 + kTwoPi, arc.t0);
+            if (overlap > bestOverlap) {
+                bestOverlap = overlap;
+                best = s;
+            }
+        }
+        if (best == strips.size()) {
+            openStrips.push_back(strips.size());
+            strips.push_back({{q}, {false}, arc.pts.back()});
+            continue;
+        }
+        Strip& st = strips[best];
+        const bool back = dist2(st.end, arc.pts.back()) < dist2(st.end, arc.pts.front());
+        st.arcs.push_back(q);
+        st.backward.push_back(back);
+        st.end = back ? arc.pts.front() : arc.pts.back();
+    }
+
+    // Couture : départ au centre (première bande), puis la bande dont un bout est joignable par
+    // une liaison intérieure courte (cousue, tolérance de bord 25 µm), sinon la plus proche
+    // (saut, caché ou coupé par le linker de génération). Départage (distance², bande, sens).
+    const double bridge = std::min(kMaxBridgeUm, 2.0 * maxLen);
+    const double bridge2 = bridge * bridge;
+    const RegionSegmentTester tester(region);
+    const auto start_of = [&](const Strip& st, bool reversed) {
+        return reversed ? st.end
+                        : (st.backward.front() ? arcs[st.arcs.front()].pts.back()
+                                               : arcs[st.arcs.front()].pts.front());
+    };
+    struct Cand {
+        double d2;
+        std::size_t strip;
+        bool reversed;
+    };
+    const auto before = [](const Cand& a, const Cand& c) {
+        if (a.d2 != c.d2) {
+            return a.d2 < c.d2;
+        }
+        return a.strip != c.strip ? a.strip < c.strip : !a.reversed && c.reversed;
+    };
+    std::vector<bool> done(strips.size(), false);
+    std::vector<Cand> close;
+    P2 cur{};
+    const auto reach = [&](P2 p) {
+        if (emit.empty()) {
+            emit.start_at(p);
+        } else if (dist2(cur, p) <= bridge2 &&
+                   tester.stays_inside(to_um(cur), to_um(p), Micrometers{25})) {
+            emit.line_to(p);
+        } else {
+            emit.start_at(p); // liaison strictement intérieure (cousue), sinon saut
+        }
+    };
+    std::size_t next = 0;
+    bool reversed = false;
+    for (std::size_t count = 0; count < strips.size(); ++count) {
+        if (count > 0) {
+            Cand pick{std::numeric_limits<double>::infinity(), 0, false};
+            close.clear();
+            for (std::size_t s = 0; s < strips.size(); ++s) {
+                if (done[s]) {
+                    continue;
+                }
+                for (int v = 0; v != 2; ++v) {
+                    const Cand c{dist2(cur, start_of(strips[s], v == 1)), s, v == 1};
+                    if (before(c, pick)) {
+                        pick = c;
+                    }
+                    if (c.d2 <= bridge2) {
+                        close.push_back(c);
+                    }
+                }
+                if (strips.size() > kMaxOrderedStrips) {
+                    break; // garde-fou : ordre du balayage, seul le sens est choisi
+                }
+            }
+            // total-order-ok: cle (distance2, bande, sens) unique
+            std::sort(close.begin(), close.end(), before);
+            for (const Cand& c : close) {
+                if (tester.stays_inside(to_um(cur), to_um(start_of(strips[c.strip], c.reversed)),
+                                        Micrometers{25})) {
+                    pick = c;
+                    break;
+                }
+            }
+            next = pick.strip;
+            reversed = pick.reversed;
+        }
+        const Strip& st = strips[next];
+        for (std::size_t k = 0; k < st.arcs.size(); ++k) {
+            const std::size_t j = reversed ? st.arcs.size() - 1 - k : k;
+            const std::vector<P2>& pts = arcs[st.arcs[j]].pts;
+            // Sens de l'arc : celui de la bande, inversé si la bande est cousue à rebours.
+            const bool back = st.backward[j] != reversed;
+            for (std::size_t i = 0; i < pts.size(); ++i) {
+                const P2 p = pts[back ? pts.size() - 1 - i : i];
+                if (i == 0) {
+                    reach(p);
+                } else {
+                    emit.line_to(p);
+                }
+                cur = p;
+            }
+        }
+        done[next] = true;
+    }
+    return emit.take();
 }
 
 } // namespace openstitch::stitch_generation

@@ -229,7 +229,7 @@ struct Polar {
     return f;
 }
 
-// Réordonne les portions déjà rognées d'un tracé (spirale, rayons, anneaux centrés) sans modifier
+// Réordonne les portions déjà rognées d'un tracé (spirale, anneaux centrés) sans modifier
 // leurs trajets internes : la première portion reste en tête ; une liaison courte est cousue
 // seulement si le segment complet reste dans la région, sinon c'est un saut. Glouton au plus
 // proche, indexé en grille (quasi linéaire jusqu'à des centaines de milliers de portions). Rend
