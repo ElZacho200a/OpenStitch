@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts" / "ai_bench"))
 
 import backends as bk  # noqa: E402
+import click_layers  # noqa: E402
 import entity_group  # noqa: E402
 import fixtures  # noqa: E402
 import metrics  # noqa: E402
@@ -296,6 +297,44 @@ class PointsProbeTests(unittest.TestCase):
         self.assertIs(points_probe.pick(regions, "boat", "large"), large)
         self.assertIs(points_probe.pick(regions, "boat+", "score"), other)
         self.assertIsNone(points_probe.pick(regions, "sun", "score"))
+
+    def test_click_layers_choose_a_passing_candidate_else_the_full_prompt(self):
+        ents = {"boat": {"pos": [[0, 0], [1, 0]], "neg": [[6, 4]]},
+                "sun": {"pos": [[6, 4]], "neg": [[0, 4]]}}
+        regions = [metrics.Region("boat:c0", self.grid.pack(bytes([1] + [0] * 34)), 0.9),  # manque (1,0)
+                   metrics.Region("boat:c1", self.grid.pack(bytes([1] * 20 + [0] * 15)), 0.5),
+                   metrics.Region("sun:c0", self.grid.pack(bytes([1] * 35)), 0.9),  # couvre (0,4) : refuse
+                   metrics.Region("sun+:c0", self.grid.pack(bytes([0] * 34 + [1])), 0.8)]
+        chosen = click_layers.choose_masks(self.grid, regions, ents)
+        self.assertEqual([(n, how) for n, _, how in chosen], [("boat", "1 clic"), ("sun", "clics inclure/exclure")])
+        self.assertEqual(chosen[0][1], regions[1].mask)
+        self.assertEqual(chosen[1][1], regions[3].mask)
+
+    def test_click_layers_stack_is_a_partition_and_the_archive_is_openraster(self):
+        import zipfile
+        g = self.grid
+        big = g.pack(bytes([1] * 20 + [0] * 15))
+        small = g.pack(bytes([1] * 5 + [0] * 30))
+        stack = click_layers.layer_stack(g, [("soleil", small, "1 clic"), ("ciel", big, "1 clic")])
+        self.assertEqual([n for n, _ in stack], ["reste", "ciel", "soleil"])  # fond, grand, petit
+        masks = [m for _, m in stack]
+        self.assertEqual(masks[0] | masks[1] | masks[2], g.valid)
+        self.assertEqual([masks[0] & masks[1], masks[0] & masks[2], masks[1] & masks[2]], [0, 0, 0])
+        self.assertEqual([metrics.count(m) for m in masks], [15, 15, 5])  # le petit objet garde ses pixels
+        rgb = bytes(range(105))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "objets.ora"
+            click_layers.write_ora(path, g.width, g.height, rgb, [(n, bytes(g.unpack(m))) for n, m in stack])
+            with zipfile.ZipFile(path) as z:
+                first = z.infolist()[0]
+                self.assertEqual((first.filename, first.compress_type), ("mimetype", zipfile.ZIP_STORED))
+                self.assertEqual(z.read("mimetype"), b"image/openraster")
+                xml = z.read("stack.xml").decode("utf-8")
+                self.assertLess(xml.index('name="soleil"'), xml.index('name="reste"'))  # le dessus d'abord
+                w, h, ch, px = pngio.decode(z.read("data/calque02.png"))
+                self.assertEqual((w, h, ch), (g.width, g.height, 4))
+                self.assertEqual(sum(1 for a in px[3::4] if a), 5)  # transparent hors de l'objet
+                self.assertEqual(px[0:4], rgb[0:3] + b"\xff")
 
     def test_real_case_is_pinned_and_points_fit_the_image(self):
         # galion-couchant-01 : illustration reelle versee avec ses droits ; pas de masque or, des points

@@ -1,4 +1,4 @@
-# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L6
+# SEG-ENTITY-01 — Segmentation par entités et parties : lots L1 à L7
 
 *Lots du 2026-11-30 au 2026-12-01 (L1 : banc et baseline ; L2 : regroupement post hoc ; L3 : granularités SAM 2.1 ; L4 : première image réelle). Aucun nouveau modèle installé ni exécuté, aucune intégration
 dans `ai-worker/`, aucun changement de Studio ni du moteur. Fiche Notion : SEG-ENTITY-01 (chantier pivot
@@ -282,6 +282,56 @@ Inspection des images de contrôle :
 
 Non vérifié : VRAM ; contours contre un or (seulement points + inspection) ; plusieurs utilisateurs réels
 (le clic est toujours le premier point `pos`, pas un clic humain) ; branchement dans Studio.
+
+## L7 — de la segmentation à la broderie : SAM pour les ensembles, couleur dans chaque calque (2026-12-01)
+
+Question du mainteneur : des segmentations *complètes* et des résultats **brodables**, pas seulement le
+test par points. Trois images réelles du dépôt, 120 mm de large (211,67 dpi), rendus réalistes du moteur
+et DST exportés ; captures dans `build/seg-entity-captures/` (hors dépôt).
+
+**Segmentations complètes (train).** Couleur actuelle : 989 morceaux, aucun objet. SAM automatique
+(`detail`) : 161 masques, 28 % de l'image non couverts (tous les traits noirs), train et viaduc toujours
+morcelés. SAM par clics : cinq objets nets (viaduc et rivière avec clics d'exclusion).
+
+**Ce qui ne suffit pas : identité SAM + palette globale.** Objets SAM découpés par les 7 classes de
+couleur du projet actuel, importés par `semantic_import` : rendu quasi identique au projet actuel, et
+jusqu'à 5 fois plus de changements de fil (la couture suit les objets). L'identité seule ne change ni
+les couleurs ni le choix des points.
+
+**Ce qui marche : la couleur refaite DANS chaque objet** (idée du mainteneur : « SAM est bon pour les
+gros ensembles, notre segmentation pour les détails »). Livré par les calques existants (HP-OBJ-024),
+qui portent déjà chacun leur image et leur segmentation, et dont la transparence est du fond pour la
+segmentation :
+
+- `scripts/ai_bench/click_layers.py` : clics → masques SAM 2.1 (premier candidat qui passe le test par
+  points, sinon invite inclure/exclure) → fichier OpenRaster, calque « reste » au fond puis objets du
+  plus grand au plus petit, sans recouvrement ; `--contours eau,rive` étiquette des calques en traits ;
+- `openstitch-cli project digitize-layers` (`project_ops::digitize_layers_into`) : chaque calque est
+  segmenté et numérisé seul par la chaîne commune (`digitize_objects`), un seul projet, un seul DST,
+  l'ordre des calques étant l'ordre de couture (voir `docs/source/cli-project.md`).
+
+| Image | Actuel, défaut | Actuel, formes+ | Calques SAM, formes+ |
+|---|---|---|---|
+| Galion : points / fils / coupes | 11 381 / 4 / 169 | 23 153 / 5 / 255 | 23 006 / 20 / 370 |
+| Train | 10 997 / 6 / 375 | 22 820 / 8 / 635 | 25 283 / 42 / 755 |
+| Lac (formes+ ; calques : eau, rive, arbres en traits) | 18 682 / 6 / 747 | 45 273 / 7 / 1 435 | 38 790 / 38 / 1 397 |
+
+« formes+ » = `--satin-bands --flow-fill --solid-block --fine-structures`. Inspection des rendus :
+
+- **Galion** : nettement meilleur en calques. Coque, mâts et voiles lisibles, petits voiliers et soleil
+  présents, bandes du couchant ; le projet entier mélange coque et nuages ;
+- **Train** : train et viaduc d'un bloc, montagne avec sa neige ; la locomotive (rouge très sombre) est
+  en partie rendue au tissu noir par la règle de la couleur du fond, et la pierre du viaduc reste
+  morcelée ;
+- **Lac** : l'eau en traits (hachures) est la bonne technique pour une gravure ; feuillage et branche en
+  aplats restent lourds. Aucun réglage global ne convient à cette image : il faut une technique par objet,
+  ce que les étiquettes de calque permettent ;
+- **Coût** : 4 à 7 fois plus de changements de fil (une palette par calque, couture par calque).
+
+Non vérifié : essai sur machine ; clics réels d'un utilisateur ; erreurs « hors-cadre » des contrôles
+(cadre par défaut de 100 mm pour un dessin de 120 mm, même défaut pour `project digitize`) ; bouton
+Studio « numériser tous les calques » (Studio importe déjà un `.ora` en calques, mais ne numérise que le
+calque actif).
 
 ## Prochaines étapes proposées
 

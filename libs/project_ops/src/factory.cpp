@@ -10,6 +10,7 @@
 #include <map>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "debug_dump.hpp"
@@ -657,6 +658,219 @@ Result<void> apply_blend_zones(document::Project& project, const image::Image& w
     return {};
 }
 
+namespace {
+
+// Finitions d'un projet issu de la numérisation automatique (image unique ou calques).
+Result<void> apply_digitize_finishing(document::Project& project, const DigitizeSettings& s) {
+    if (auto finishing = apply_basic_finishing(project, s.trim_threshold_mm, s.lock); !finishing) {
+        return std::unexpected(finishing.error());
+    }
+    project.finishing.hidden_travel.enabled = s.hidden_travel;
+    project.finishing.hidden_travel.allow_same_color_surface = s.hidden_same_color;
+    if (auto levels = parse_route_levels(s.hidden_levels, project.finishing.hidden_travel);
+        !levels) {
+        return std::unexpected(levels.error());
+    }
+    project.finishing.hidden_travel.max_bridge_length = mm_to_um(s.hidden_max_mm);
+    return {};
+}
+
+segmentation::SegmentationOptions segmentation_options(const DigitizeSettings& s) {
+    segmentation::SegmentationOptions options{.max_colors = s.max_colors,
+                                              .min_region_px = s.min_region_px,
+                                              .smoothing_radius_px = s.smoothing_px};
+    if (s.fine_structures) {
+        options.fine_structures = segmentation::FineStructureOptions{};
+    }
+    return options;
+}
+
+// Étiquette de mode en fin de nom de calque (« eau [contours] ») : retirée du nom, mode rendu.
+std::string take_layer_mode(std::string& name, const std::string& fallback) {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kTags{{
+        {"[contours]", "contours"},
+        {"[traits]", "contours"},
+        {"[formes]", "shapes"},
+        {"[shapes]", "shapes"},
+    }};
+    for (const auto& [tag, mode] : kTags) {
+        if (name.size() >= tag.size() &&
+            name.compare(name.size() - tag.size(), tag.size(), tag) == 0) {
+            name.erase(name.size() - tag.size());
+            while (!name.empty() && name.back() == ' ') {
+                name.pop_back();
+            }
+            return std::string(mode);
+        }
+    }
+    return fallback;
+}
+
+// Écart RGB (euclidien) sous lequel un pixel d'un calque du dessus prend la couleur du fond laissé
+// en tissu sous le calque du fond : ciel entre les feuilles, trait noir sur tissu noir.
+constexpr int kLayerBackgroundTolerance = 24;
+
+// Rend transparents les pixels opaques de `image` proches de `rgb` ; nombre de pixels rendus.
+std::size_t clear_background_colour(image::Image& image, const std::array<std::uint8_t, 3>& rgb) {
+    std::size_t cleared = 0;
+    const int limit = kLayerBackgroundTolerance * kLayerBackgroundTolerance;
+    for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
+        if (image.rgba[i + 3] < 128) {
+            continue;
+        }
+        int d2 = 0;
+        for (std::size_t c = 0; c < 3; ++c) {
+            const int d = static_cast<int>(image.rgba[i + c]) - static_cast<int>(rgb[c]);
+            d2 += d * d;
+        }
+        if (d2 <= limit) {
+            image.rgba[i + 3] = 0;
+            ++cleared;
+        }
+    }
+    return cleared;
+}
+
+} // namespace
+
+Result<LayersDigitizeReport> digitize_layers_into(document::Project& project,
+                                                  std::vector<LayerImage> layers,
+                                                  const DigitizeSettings& s, const StatusLog& log) {
+    if (!project.embroidery_objects.empty() || !project.vector_objects.empty() ||
+        !project.calques.empty() || !project.image_sources.empty()) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "le projet contient déjà des objets ou des calques : la numérisation par "
+                    "calques ne s'applique qu'à un projet neuf",
+                    "créez un projet neuf (project digitize-layers)");
+    }
+    if (layers.empty()) {
+        return fail(ErrorCategory::UserInput, "aucun calque à numériser",
+                    "fournissez un fichier OpenRaster (.ora) ou plusieurs images PNG");
+    }
+    if (!(s.dpi > 0.0)) {
+        return fail(ErrorCategory::UserInput, "la résolution (dpi) doit être strictement positive");
+    }
+    if (s.mode != "shapes" && s.mode != "contours") {
+        return fail(
+            ErrorCategory::UserInput, "mode « " + s.mode + " » non pris en charge par calques",
+            "shapes ou contours ; « [contours] » en fin de nom choisit le mode d'un calque");
+    }
+    if (s.coherent_lines) {
+        return fail(ErrorCategory::UserInput,
+                    "--coherent-lines n'est pas pris en charge par calques",
+                    "retirez l'option ou numérisez l'image entière (project digitize)");
+    }
+    auto preOps = parse_pre_spec(s.pre);
+    if (!preOps) {
+        return std::unexpected(preOps.error());
+    }
+    const int width = layers.front().image.width;
+    const int height = layers.front().image.height;
+    for (const auto& layer : layers) {
+        if (layer.image.empty() || layer.image.width != width || layer.image.height != height) {
+            return fail(ErrorCategory::InvalidFile,
+                        "les calques n'ont pas tous la même taille (« " + layer.name + " »)",
+                        "exportez tous les calques sur la même toile");
+        }
+    }
+    if (auto finishing = apply_digitize_finishing(project, s); !finishing) {
+        return std::unexpected(finishing.error());
+    }
+
+    const Millimeters mmPerPx{25.4 / s.dpi};
+    LayersDigitizeReport report;
+    report.image_width_px = static_cast<std::size_t>(width);
+    report.image_height_px = static_cast<std::size_t>(height);
+    std::optional<std::array<std::uint8_t, 3>>
+        fabricRgb; // fond laissé en tissu sous le calque du fond
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        LayerDigitizeReport lr;
+        lr.name = std::move(layers[i].name);
+        DigitizeSettings ls = s;
+        ls.mode = take_layer_mode(lr.name, s.mode);
+        if (lr.name.empty()) {
+            lr.name = "Calque " + std::to_string(i + 1);
+        }
+        lr.mode = ls.mode;
+        // Le fond n'existe que sous le calque du fond ; ailleurs, seule la transparence en tient
+        // lieu (une région d'objet n'est jamais « le fond »).
+        if (i > 0) {
+            ls.skip_background = 0;
+        }
+        const document::Calque calque{project.object_ids.next(), lr.name, layers[i].visible, false};
+        lr.calque = calque.id;
+        project.calques.push_back(calque);
+
+        document::ImageSource source;
+        source.mm_per_px = mmPerPx;
+        source.original = std::move(layers[i].image);
+        // Même décision que pour l'image entière : la couleur du fond reste du tissu partout, y
+        // compris dans un objet (le calque garde cette transparence : Studio re-segmente pareil).
+        if (i > 0 && fabricRgb) {
+            lr.background_cleared_px = clear_background_colour(source.original, *fabricRgb);
+        }
+        image::Image working = source.original;
+        if (!preOps->empty()) {
+            auto processed = image::apply_pipeline(source.original, *preOps);
+            if (!processed) {
+                return fail(ErrorCategory::OperationImpossible,
+                            "traitement d'image impossible (calque « " + lr.name +
+                                " ») : " + processed.error().message,
+                            "vérifier --pre");
+            }
+            working = std::move(*processed);
+            source.ops = *preOps;
+        }
+        const auto keep = [&](std::string why) {
+            lr.skipped = std::move(why);
+            report.warnings.push_back("calque « " + lr.name + " » non numérisé : " + lr.skipped);
+            project.image_sources.push_back({calque.id, std::move(source)});
+            report.layers.push_back(std::move(lr));
+        };
+        auto seg = segmentation::segment(working, segmentation_options(ls));
+        if (!seg) {
+            keep(seg.error().message);
+            continue;
+        }
+        lr.regions = seg->region_count();
+        source.segmentation = std::move(*seg);
+        if (i == 0) {
+            const auto candidate = segmentation::background_candidate(*source.segmentation);
+            lr.background_skipped = s.skip_background < 0 ? (candidate && candidate->recommended)
+                                                          : (s.skip_background != 0);
+            if (lr.background_skipped && candidate) {
+                fabricRgb = candidate->rgb;
+            }
+        }
+        const DigitizeSource src{&*source.segmentation, &working, mmPerPx};
+        auto outcome = digitize_objects(src, project.object_ids, ls, lr.background_skipped, log);
+        if (!outcome) {
+            keep(outcome.error().message);
+            continue;
+        }
+        for (auto& v : outcome->objects.vectors) {
+            v.source_image = calque.id;
+            v.calque = calque.id;
+            project.vector_objects.push_back(std::move(v));
+        }
+        lr.embroidery_objects = outcome->objects.embroideries.size();
+        for (auto& e : outcome->objects.embroideries) {
+            project.embroidery_objects.push_back(std::move(e));
+        }
+        for (auto& w : outcome->objects.warnings) {
+            report.warnings.push_back(lr.name + " : " + w);
+        }
+        say(log, "Calque « " + lr.name + " » (" + lr.mode + ") : " + std::to_string(lr.regions) +
+                     " région(s), " + std::to_string(lr.embroidery_objects) + " objet(s)" +
+                     (lr.background_skipped ? ", fond ignoré" : ""));
+        project.image_sources.push_back({calque.id, std::move(source)});
+        report.layers.push_back(std::move(lr));
+    }
+    report.vector_objects = project.vector_objects.size();
+    report.embroidery_objects = project.embroidery_objects.size();
+    return report;
+}
+
 Result<DigitizeReport> digitize_image_into(document::Project& project,
                                            const std::filesystem::path& imagePath,
                                            const DigitizeSettings& s, const StatusLog& log) {
@@ -743,16 +957,9 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
     }
 
     // Finitions (Lots E/F) : nouveau projet -> activées ; réglables.
-    if (auto finishing = apply_basic_finishing(project, s.trim_threshold_mm, s.lock); !finishing) {
+    if (auto finishing = apply_digitize_finishing(project, s); !finishing) {
         return std::unexpected(finishing.error());
     }
-    project.finishing.hidden_travel.enabled = s.hidden_travel;
-    project.finishing.hidden_travel.allow_same_color_surface = s.hidden_same_color;
-    if (auto levels = parse_route_levels(s.hidden_levels, project.finishing.hidden_travel);
-        !levels) {
-        return std::unexpected(levels.error());
-    }
-    project.finishing.hidden_travel.max_bridge_length = mm_to_um(s.hidden_max_mm);
 
     // Stippling : pas de segmentation, l'image est lue comme une carte de tons.
     std::optional<segmentation::BackgroundCandidate> candidate;
@@ -764,13 +971,7 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
                     working, project.imageSource().mm_per_px,
                     {.edge_threshold = s.blend_edge, .min_zone_mm2 = s.blend_min_zone_mm2});
             }
-            segmentation::SegmentationOptions options{.max_colors = s.max_colors,
-                                                      .min_region_px = s.min_region_px,
-                                                      .smoothing_radius_px = s.smoothing_px};
-            if (s.fine_structures) {
-                options.fine_structures = segmentation::FineStructureOptions{};
-            }
-            return segmentation::segment(working, options);
+            return segmentation::segment(working, segmentation_options(s));
         }();
         if (!seg) {
             return fail(ErrorCategory::OperationImpossible,
