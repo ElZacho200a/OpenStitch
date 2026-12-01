@@ -45,6 +45,9 @@ Item {
     // Un seul outil modal à la fois : id de la barre -> état des deux contrôleurs.
     function activateTool(id) {
         if (!root.hasTools) return
+        // Choisir un outil de la barre (régions, zones de détail ou de traits) quitte la séparation
+        // d'objet : sinon les clics iraient encore au modèle IA (revue UX L7).
+        if (root.picking && id !== "") objectPicker.active = false
         const zoneTool = id === "detail" || id === "detailErase" || id === "linework" || id === "lineworkErase"
         regionTools.tool = (id === "" || zoneTool) ? "select" : id
         if (root.hasDetail)
@@ -296,9 +299,10 @@ Item {
             objectName: "objectPickBadge"
             visible: root.picking
             z: 20
+            // En haut, sous la barre de vue : jamais sur les cartes du bas du canevas.
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 64
+            anchors.top: parent.top
+            anchors.topMargin: 76
             width: Math.min(parent.width - 32, badgeText.implicitWidth + 24)
             height: badgeText.implicitHeight + 12
             radius: height / 2
@@ -309,9 +313,10 @@ Item {
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, parent.parent.width - 56)
                 elide: Text.ElideRight
-                text: root.picking && objectPicker.busy
-                      ? qsTr("Recherche de l'objet…")
-                      : qsTr("Séparation d'objet — clic : l'objet · Alt+clic : retirer une zone · Échap : quitter")
+                text: !root.picking ? ""
+                      : objectPicker.busy ? qsTr("Recherche de l'objet…")
+                      : objectPicker.pointCount > 0 ? qsTr("Séparation d'objet — Échap : recommencer")
+                      : qsTr("Séparation d'objet — Échap : quitter")
                 color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
             }
         }

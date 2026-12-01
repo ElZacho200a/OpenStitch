@@ -1375,6 +1375,7 @@ private slots:
                     rig.named("objectPickOverlay")->isVisible());
         // Capture de l'outil en cours (porte UX) : seulement si OPENSTITCH_UX_SHOT_DIR est défini.
         if (const auto dir = qEnvironmentVariable("OPENSTITCH_UX_SHOT_DIR"); !dir.isEmpty()) {
+            QTest::qWait(600); // capture seulement : laisser finir les transitions de couleur
             rig.window->grabWindow().save(dir + QStringLiteral("/ux-object-pick-active.png"));
         }
         QVERIFY(rig.press("objectPickNext"));
@@ -1429,6 +1430,14 @@ private slots:
         QVERIFY(rig.press("objectPickToggle"));
         QVERIFY(rig.picker.active());
         QVERIFY(rig.press("segmentationTab_1")); // onglet Régions : l'outil se termine
+        QTRY_VERIFY(!rig.picker.active());
+        // Un outil de zones (détail) quitte aussi la séparation.
+        QVERIFY(rig.press("segmentationTab_0"));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QVERIFY(QMetaObject::invokeMethod(
+            rig.window->findChild<QObject*>(QStringLiteral("segmentationSpace")), "activateTool",
+            Q_ARG(QVariant, QStringLiteral("detail"))));
         QTRY_VERIFY(!rig.picker.active());
     }
 
