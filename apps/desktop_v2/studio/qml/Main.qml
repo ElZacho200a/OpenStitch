@@ -201,6 +201,22 @@ Window {
         window.persistSession()
     }
     ActionPalette { id: palette }
+    // Outil Texte (T) : un clic sur le canevas ouvre « Ajouter du texte » posé à ce point.
+    Connections {
+        target: typeof tools !== "undefined" ? tools : null
+        function onTextPlacementRequested(xMm, yMm) {
+            palette.openForm("text.add", { "origin_x_mm": String(xMm), "origin_y_mm": String(yMm) })
+        }
+    }
+    // Le texte créé est sélectionné : on quitte l'outil Texte pour que « Modifier le texte » et la
+    // poignée de déplacement s'appliquent au clic suivant, au lieu de rouvrir un formulaire.
+    Connections {
+        target: typeof actions !== "undefined" ? actions : null
+        function onRan(id, ok) {
+            if (ok && id === "text.add" && typeof tools !== "undefined" && tools.activeTool === "text")
+                tools.activeTool = "select"
+        }
+    }
     CompanionPanel { id: companionPanel }
 
     // Registre des DockPanel : rouvrir un panneau masqué, le remettre à sa position par défaut, ou

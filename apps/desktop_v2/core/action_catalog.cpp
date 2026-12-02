@@ -261,8 +261,20 @@ std::vector<ActionDef> makeCatalog() {
         for (auto& f : textStyleFields()) {
             a.fields.push_back(std::move(f));
         }
-        a.build = [](const Values& v, const ActionContext&, std::string&) {
-            return wrap(R"({"op":"add_text","text":)" + quote(v.at("text")) +
+        a.build = [](const Values& v, const ActionContext&, std::string& error) {
+            // Position facultative, hors formulaire : l'outil Texte du canevas pose le texte au
+            // point cliqué (mm du modèle, Y vers le haut). Absente : origine du cadre.
+            std::string origin;
+            if (v.contains("origin_x_mm") && v.contains("origin_y_mm")) {
+                const double x = number(v, "origin_x_mm");
+                const double y = number(v, "origin_y_mm");
+                if (!std::isfinite(x) || !std::isfinite(y)) {
+                    error = "Position du texte invalide.";
+                    return std::string();
+                }
+                origin = R"(,"origin_mm":[)" + num(x) + "," + num(y) + "]";
+            }
+            return wrap(R"({"op":"add_text","text":)" + quote(v.at("text")) + origin +
                         R"(,"cap_height_mm":)" + num(number(v, "cap_height_mm")) + R"(,"fill":")" +
                         v.at("fill") + R"(","align":")" + v.at("align") + R"(","rotation_deg":)" +
                         num(number(v, "rotation_deg")) + R"(,"font_file":)" +

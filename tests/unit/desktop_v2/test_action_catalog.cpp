@@ -125,6 +125,19 @@ TEST_CASE("add text creates stitched objects from a font", "[desktop_v2][actions
     CHECK_FALSE(s.project().embroidery_objects.empty());
 }
 
+TEST_CASE("add text at a clicked point uses it as the baseline origin", "[desktop_v2][actions]") {
+    auto s = blank();
+    const auto r = run(s, "text.add",
+                       {{"text", "Hi"},
+                        {"font_file", fontFile()},
+                        {"origin_x_mm", "12.5"},
+                        {"origin_y_mm", "-7.25"}});
+    REQUIRE(r.committed);
+    REQUIRE(s.project().text_objects.size() == 1);
+    CHECK(s.project().text_objects.front().origin.x.value == 12'500);
+    CHECK(s.project().text_objects.front().origin.y.value == -7'250);
+}
+
 TEST_CASE("an SVG import creates objects; a missing file is refused before any batch is built",
           "[desktop_v2][actions]") {
     const fs::path svg = fs::temp_directory_path() / "openstitch_v2_import.svg";
