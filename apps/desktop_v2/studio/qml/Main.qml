@@ -295,7 +295,8 @@ Window {
     Connections {
         target: window.canvas
         function onTextEditRequested(vectorId) {
-            window.editCanvasText(vectorId)
+            if (!window.simpleMode)
+                window.editCanvasText(vectorId)
         }
     }
     Connections {
@@ -626,7 +627,11 @@ Window {
                 canvas.fitDesign()
         }
     }
-    Shortcut { sequence: studio.selectionTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = false } }
+    Shortcut {
+        sequence: studio.selectionTool.shortcut
+        enabled: !textCanvasEditor.visible && (!window.simpleMode || (workspaceLoader.item && !workspaceLoader.item.showSource))
+        onActivated: { if (canvas) canvas.panMode = false }
+    }
     Shortcut { sequence: studio.panTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = true } }
     // Escape inside a field only leaves the field; it must not silently drop the selection.
     Shortcut {
@@ -992,10 +997,97 @@ Window {
                 readonly property bool hasEmbroidery: studio.objects.length > 0
                 property string requestedView: ""
                 readonly property bool showSource: hasImage && (!hasEmbroidery || requestedView === "source")
+                readonly property var colourController: typeof inspector !== "undefined" ? inspector : null
+                readonly property var box: editor.selectionBox
+                // Les sélections de formes provenant du mode expert sont conservées, mais
+                // non éditables ici tant que l'utilisateur n'a pas choisi des objets brodés.
+                readonly property bool canEdit: hasEmbroidery && !showSource && !studio.busy
+                                                && editor.selectedEmbroideryCount > 0
+                                                && editor.selectedEmbroideryCount === editor.selectedCount
+                readonly property bool canColour: canEdit && colourController !== null
+                                                  && colourController.count > 0
+                property string editError: ""
+
+                function resetFields() {
+                    widthField.text = ""
+                    heightField.text = ""
+                    editError = ""
+                }
+                function resizeSelection(axis, text) {
+                    if (!canEdit)
+                        return false
+                    const value = Number(text.trim().replace(",", "."))
+                    const oldSize = axis === "width" ? box.width : box.height
+                    if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(oldSize)
+                            || oldSize <= 0 || !Number.isFinite(box.cx) || !Number.isFinite(box.cy)) {
+                        editError = qsTr("Indiquez une dimension positive en millimètres.")
+                        return false
+                    }
+                    const factor = value / oldSize
+                    if (Math.abs(factor - 1) < 0.0001) {
+                        resetFields()
+                        return true
+                    }
+                    if (!editor.scale(factor, box.cx, box.cy)) {
+                        editError = editor.message
+                        return false
+                    }
+                    resetFields()
+                    window.showFeedback(qsTr("Dimensions modifiées"), "success")
+                    return true
+                }
+                function applyColour(hex) {
+                    if (!canColour)
+                        return false
+                    const error = colourController.setColour(hex)
+                    editError = error
+                    if (error === "")
+                        window.showFeedback(qsTr("Couleur modifiée"), "success")
+                    return error === ""
+                }
+                function runEdit(kind) {
+                    if (!canEdit)
+                        return
+                    let ok = false
+                    if (kind === "rotate")
+                        ok = editor.rotate90(true)
+                    else if (kind === "duplicate")
+                        ok = editor.duplicate(5)
+                    else if (kind === "delete")
+                        ok = editor.deleteSelection()
+                    editError = ok ? "" : editor.message
+                    if (ok)
+                        window.showFeedback(editor.message || qsTr("Modification effectuée"), "success")
+                }
+                onShowSourceChanged: {
+                    if (simpleCanvas) {
+                        simpleCanvas.cancelGesture()
+                        // GpuCanvas sélectionne aussi via la scène en l'absence de couche de points :
+                        // le mode image doit rester une navigation, sans toucher à la sélection.
+                        simpleCanvas.panMode = showSource
+                    }
+                    if (colourDialog.visible)
+                        colourDialog.close()
+                }
+                Connections {
+                    target: studio
+                    function onSelectionChanged() {
+                        simpleRoot.resetFields()
+                        if (colourDialog.visible)
+                            colourDialog.close()
+                    }
+                }
+                ColorDialog {
+                    id: colourDialog
+                    objectName: "simpleColourDialog"
+                    title: qsTr("Couleur de la sélection")
+                    onAccepted: simpleRoot.applyColour(selectedColor.toString())
+                }
 
                 function attachSource() {
                     if (sourceController)
                         sourceController.attachCanvas(simpleCanvas)
+                    simpleCanvas.panMode = showSource
                 }
                 function fit() {
                     if (showSource && sourceController)
@@ -1007,6 +1099,9 @@ Window {
                     target: studio
                     function onDocumentReplaced() {
                         simpleRoot.requestedView = ""
+                        simpleRoot.resetFields()
+                        if (colourDialog.visible)
+                            colourDialog.close()
                         Qt.callLater(simpleRoot.fit)
                     }
                 }
@@ -1038,10 +1133,23 @@ Window {
                             onClicked: simpleRoot.fit()
                         }
                         StudioButton {
+                            objectName: "simpleSelectButton"
+                            text: qsTr("Sélectionner")
+                            active: !simpleRoot.showSource && !simpleCanvas.panMode
+                            enabled: simpleRoot.hasEmbroidery && !simpleRoot.showSource && !studio.busy
+                            onClicked: {
+                                simpleCanvas.panMode = false
+                                simpleCanvas.forceActiveFocus()
+                            }
+                        }
+                        StudioButton {
                             objectName: "simplePanButton"
                             text: qsTr("Déplacer la vue")
                             active: simpleCanvas.panMode
-                            onClicked: simpleCanvas.panMode = !simpleCanvas.panMode
+                            onClicked: {
+                                simpleCanvas.panMode = true
+                                simpleCanvas.forceActiveFocus()
+                            }
                         }
                         Item { Layout.fillWidth: true }
                         StudioButton {
@@ -1053,20 +1161,30 @@ Window {
                             onClicked: filePanel.openExportDialog()
                         }
                     }
-                    StudioCard {
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        GpuCanvas {
-                            id: simpleCanvas
+                        spacing: Theme.gap
+                        StudioCard {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            GpuCanvas {
+                                id: simpleCanvas
                             objectName: "simpleCanvas"
                             anchors.fill: parent
                             controller: studio
-                            // Pas de contrôleur d'outils ou de gestes techniques dans le mode Simple.
+                            // Même éditeur que le mode Expert, sans outils de nœuds ni digitizer.
+                            editor: simpleRoot.showSource || studio.busy ? null : window.editController
                             layers: ({ sourceImage: simpleRoot.showSource,
                                        regions: false, vectors: false,
                                        stitches: !simpleRoot.showSource,
                                        selectionOverlays: !simpleRoot.showSource })
                             focus: true
+                        }
+                        TransformHandles {
+                            anchors.fill: parent
+                            canvas: simpleCanvas
+                            visible: simpleRoot.canEdit && !simpleCanvas.panMode
                         }
                         ColumnLayout {
                             anchors.centerIn: parent
@@ -1084,6 +1202,161 @@ Window {
                                 enabled: !studio.busy
                                 Layout.alignment: Qt.AlignHCenter
                                 onClicked: window.openProject()
+                            }
+                        }
+                    }
+                        StudioCard {
+                            objectName: "simpleInspector"
+                            visible: simpleRoot.hasEmbroidery && !simpleRoot.showSource
+                            Layout.preferredWidth: 268
+                            Layout.minimumWidth: 240
+                            Layout.fillHeight: true
+                            Controls.ScrollView {
+                                anchors.fill: parent
+                                anchors.margins: Theme.panelPadding
+                                clip: true
+                                contentWidth: availableWidth
+                                Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 10
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        role: "heading"
+                                        text: simpleRoot.canEdit ? qsTr("Modifier la sélection") : qsTr("Votre broderie")
+                                    }
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        text: simpleRoot.canEdit
+                                              ? qsTr("%1 objet(s) sélectionné(s)").arg(editor.selectedEmbroideryCount)
+                                              : qsTr("Cliquez sur une zone de la broderie pour la modifier.")
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        StudioButton {
+                                            objectName: "simpleSelectAllButton"
+                                            text: qsTr("Tout sélectionner")
+                                            enabled: !studio.busy
+                                            onClicked: {
+                                                editor.selectAll()
+                                                simpleCanvas.panMode = false
+                                            }
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleClearSelectionButton"
+                                            iconName: "close"
+                                            tooltip: qsTr("Annuler la sélection")
+                                            enabled: studio.hasSelection
+                                            onClicked: studio.clearSelection()
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: simpleRoot.canEdit
+                                        spacing: 6
+                                        StudioLabel { role: "body"; text: qsTr("Dimensions") }
+                                        StudioLabel {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Les proportions sont conservées.")
+                                        }
+                                        StudioLabel {
+                                            Layout.fillWidth: true
+                                            text: simpleRoot.box.width === undefined ? ""
+                                                : qsTr("Actuellement : %1 × %2 mm")
+                                                    .arg(Number(simpleRoot.box.width).toFixed(1))
+                                                    .arg(Number(simpleRoot.box.height).toFixed(1))
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            StudioTextField {
+                                                id: widthField
+                                                objectName: "simpleWidthField"
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 70
+                                                placeholderText: qsTr("Largeur (mm)")
+                                                Accessible.name: placeholderText
+                                                enabled: simpleRoot.box.width > 0
+                                                onAccepted: simpleRoot.resizeSelection("width", text)
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleApplyWidthButton"
+                                                text: qsTr("OK")
+                                                enabled: widthField.enabled && widthField.text.trim().length > 0
+                                                tooltip: qsTr("Appliquer la largeur")
+                                                onClicked: simpleRoot.resizeSelection("width", widthField.text)
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            StudioTextField {
+                                                id: heightField
+                                                objectName: "simpleHeightField"
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 70
+                                                placeholderText: qsTr("Hauteur (mm)")
+                                                Accessible.name: placeholderText
+                                                enabled: simpleRoot.box.height > 0
+                                                onAccepted: simpleRoot.resizeSelection("height", text)
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleApplyHeightButton"
+                                                text: qsTr("OK")
+                                                enabled: heightField.enabled && heightField.text.trim().length > 0
+                                                tooltip: qsTr("Appliquer la hauteur")
+                                                onClicked: simpleRoot.resizeSelection("height", heightField.text)
+                                            }
+                                        }
+                                        StudioLabel { role: "body"; text: qsTr("Couleur"); visible: simpleRoot.canColour }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            visible: simpleRoot.canColour
+                                            Rectangle {
+                                                implicitWidth: 24
+                                                implicitHeight: 24
+                                                radius: Theme.radius
+                                                border.color: Theme.border
+                                                color: simpleRoot.canColour && simpleRoot.colourController.colour !== ""
+                                                       ? simpleRoot.colourController.colour : Theme.raised
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleColourButton"
+                                                Layout.fillWidth: true
+                                                text: qsTr("Changer la couleur…")
+                                                onClicked: {
+                                                    if (simpleRoot.colourController.colour !== "")
+                                                        colourDialog.selectedColor = simpleRoot.colourController.colour
+                                                    colourDialog.open()
+                                                }
+                                            }
+                                        }
+                                        StudioLabel { role: "body"; text: qsTr("Transformer") }
+                                        StudioButton {
+                                            objectName: "simpleRotateButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Tourner de 90°")
+                                            onClicked: simpleRoot.runEdit("rotate")
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleDuplicateButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Dupliquer")
+                                            onClicked: simpleRoot.runEdit("duplicate")
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleDeleteButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Supprimer la sélection")
+                                            tooltip: qsTr("Annulable avec Ctrl+Z")
+                                            onClicked: simpleRoot.runEdit("delete")
+                                        }
+                                    }
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        visible: simpleRoot.editError.length > 0
+                                        tone: "error"
+                                        text: simpleRoot.editError
+                                    }
+                                }
                             }
                         }
                     }
