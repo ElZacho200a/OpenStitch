@@ -501,6 +501,7 @@ void StudioCompanionTest::preferencesPersistAndRestore() {
         prefs.setTheme(QStringLiteral("bogus")); // ignoré
         prefs.rememberSession({{QStringLiteral("file"), QStringLiteral("C:/x/a.osp")},
                                {QStringLiteral("workspace"), 2},
+                               {QStringLiteral("space"), QStringLiteral("vector")},
                                {QStringLiteral("editOpen"), true},
                                {QStringLiteral("zoom"), 3.5}});
     }
@@ -513,6 +514,7 @@ void StudioCompanionTest::preferencesPersistAndRestore() {
     const auto session = again.session();
     QCOMPARE(session.value(QStringLiteral("file")).toString(), QStringLiteral("C:/x/a.osp"));
     QCOMPARE(session.value(QStringLiteral("workspace")).toString(), QStringLiteral("2"));
+    QCOMPARE(session.value(QStringLiteral("space")).toString(), QStringLiteral("vector"));
     QCOMPARE(session.value(QStringLiteral("editOpen")).toString(), QStringLiteral("1"));
     QCOMPARE(again.languages(), QStringList{QStringLiteral("fr")});
     again.resetDefaults();
@@ -588,7 +590,13 @@ void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
         QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
         QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
         QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("simple"));
-        QVERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("spaceTabs")));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("spaceTabs")));
+        QCOMPARE(rig.window->findChildren<GpuCanvas*>().size(), 1);
+        // Les raccourcis des quatre étapes et les actions destructives techniques
+        // ne doivent pas traverser l'hôte Simple.
+        QTest::keyClick(rig.window, Qt::Key_1, Qt::ControlModifier);
+        QTest::keyClick(rig.window, Qt::Key_Delete);
+        QCOMPARE(workspace->property("current"), expertSpace);
         QCOMPARE(rig.session.revision(), revision);
         QVERIFY(rig.session.undoNames() == undo);
         QVERIFY(rig.session.selection().targets() == selection);
@@ -599,6 +607,7 @@ void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
         QTRY_VERIFY(!rig.window->property("simpleMode").toBool());
         QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
         QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
+        QTRY_COMPARE(rig.window->findChildren<GpuCanvas*>().size(), 1);
         QCOMPARE(workspace->property("current"), expertSpace);
         QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("expert"));
         QCOMPARE(rig.session.revision(), revision);
