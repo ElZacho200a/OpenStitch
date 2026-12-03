@@ -6,7 +6,6 @@
 
 #include <atomic>
 #include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
 #include <optional>
 
 #include <algorithm>
@@ -14,23 +13,39 @@
 
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/clean.hpp"
-#include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/measure.hpp"
-#include "openstitch/geometry/simplify.hpp"
 
 namespace openstitch::vectorization {
 
 namespace {
 
-// Centre de pixel -> coordonnées physiques (µm), origine au centre de
+// Frontière de pixel -> coordonnées physiques (µm), origine au centre de
 // l'image, Y vers le haut (le repère du modèle, ADR-003).
 geometry::PathNode to_model(const cv::Point& px, int width, int height, double mmPerPx) {
-    const double xMm = (static_cast<double>(px.x) + 0.5 - width / 2.0) * mmPerPx;
-    const double yMm = (height / 2.0 - (static_cast<double>(px.y) + 0.5)) * mmPerPx;
+    const double xMm = (static_cast<double>(px.x) - width / 2.0) * mmPerPx;
+    const double yMm = (height / 2.0 - static_cast<double>(px.y)) * mmPerPx;
     return geometry::PathNode{
         Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(xMm * 1000.0))},
                Micrometers{static_cast<std::int32_t>(std::lround(yMm * 1000.0))}},
         geometry::NodeType::Corner, std::nullopt, std::nullopt};
+}
+
+// L'union peut conserver les extrémités de rectangles le long d'un bord droit.
+void remove_collinear_nodes(geometry::Path& path) {
+    const auto first = path.nodes.front().pos;
+    auto previous = path.nodes.back().pos;
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < path.nodes.size(); ++i) {
+        const auto current = path.nodes[i].pos;
+        const auto next = i + 1 < path.nodes.size() ? path.nodes[i + 1].pos : first;
+        const bool straight = (previous.x == current.x && current.x == next.x) ||
+                              (previous.y == current.y && current.y == next.y);
+        if (!straight) {
+            path.nodes[kept++] = path.nodes[i];
+        }
+        previous = current;
+    }
+    path.nodes.resize(kept);
 }
 
 double total_area_um2(const std::vector<geometry::PathSet>& sets) {
@@ -89,19 +104,10 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         return fail(ErrorCategory::Internal, "Résolution de travail invalide");
     }
 
-    // Masque binaire de la région, restreint à sa boîte englobante + 1 px de
-    // marge éteinte (audit perf 2026-09, docs/performance-audit.md : un
-    // masque pleine image par région coûtait O(régions x pixels) à
-    // l'auto-numérisation). Hors de la boîte, le masque pleine image ne
-    // contenait que des zéros : même parcours de `findContours` (même ordre
-    // de balayage relatif), points ramenés au repère image par `offset`.
+    // Limiter le masque à la boîte englobante de la région.
     const auto label = static_cast<std::uint32_t>(id.value);
-    const bool useDetail =
-        options.detail_mask != nullptr && options.detail_mask->matches(seg.width, seg.height);
     const auto width = static_cast<std::size_t>(seg.width);
     int minX = seg.width, minY = seg.height, maxX = -1, maxY = -1;
-    std::uint64_t detailSum = 0;
-    std::uint64_t regionPixels = 0;
     cv::Mat mask;
     int x0 = 0;
     int y0 = 0;
@@ -119,17 +125,13 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         if (maxX < 0) {
             return fail(ErrorCategory::Internal, "La région n'a produit aucun contour");
         }
-        x0 = minX - 1;
-        y0 = minY - 1;
-        mask = cv::Mat(maxY - minY + 3, maxX - minX + 3, CV_8U, cv::Scalar(0));
+        x0 = minX;
+        y0 = minY;
+        mask = cv::Mat(maxY - minY + 1, maxX - minX + 1, CV_8U, cv::Scalar(0));
         for (const std::uint32_t p : px) {
             const int x = static_cast<int>(p % width);
             const int y = static_cast<int>(p / width);
             mask.ptr<std::uint8_t>(y - y0)[x - x0] = 255;
-            if (useDetail) {
-                detailSum += options.detail_mask->weights[p];
-                ++regionPixels;
-            }
         }
         if (task.cancelled()) {
             return cancelled_error();
@@ -152,9 +154,9 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         if (maxX < 0) {
             return fail(ErrorCategory::Internal, "La région n'a produit aucun contour");
         }
-        x0 = minX - 1;
-        y0 = minY - 1;
-        mask = cv::Mat(maxY - minY + 3, maxX - minX + 3, CV_8U, cv::Scalar(0));
+        x0 = minX;
+        y0 = minY;
+        mask = cv::Mat(maxY - minY + 1, maxX - minX + 1, CV_8U, cv::Scalar(0));
         for (int y = minY; y <= maxY; ++y) {
             if ((y % 32) == 0 && task.cancelled()) {
                 return cancelled_error();
@@ -164,71 +166,63 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
             for (int x = minX; x <= maxX; ++x) {
                 if (row[x] == label) {
                     dst[x - x0] = 255;
-                    if (useDetail) {
-                        detailSum +=
-                            options.detail_mask->weights[static_cast<std::size_t>(y) * width +
-                                                         static_cast<std::size_t>(x)];
-                        ++regionPixels;
-                    }
                 }
             }
         }
     }
-    // Région « de détail » : tolérances réduites (le plancher de 0,1 mm = pas machine reste
-    // respecté pour le polygone ; 1 µm pour les courbes).
-    const bool isDetail = useDetail && regionPixels > 0 && detailSum >= 128ULL * regionPixels;
-    const double factor = isDetail ? std::clamp(options.detail_tolerance_factor, 0.05, 1.0) : 1.0;
-    const double simplifyTol =
-        std::max(std::min(100.0, static_cast<double>(options.simplify_tolerance.value)),
-                 static_cast<double>(options.simplify_tolerance.value) * factor);
-    const double curveTol = static_cast<double>(options.curve_tolerance.value) * factor;
-
-    // Contours extérieurs ET trous (RETR_CCOMP) ; CHAIN_APPROX_SIMPLE retire
-    // déjà les points colinéaires. La hiérarchie exacte est reconstruite plus
-    // loin par le nettoyage (règle pair-impair), inutile de l'exploiter ici.
-    std::vector<std::vector<cv::Point>> contours;
-    cv::findContours(mask, contours, cv::RETR_CCOMP, cv::CHAIN_APPROX_SIMPLE, cv::Point(x0, y0));
-    if (task.cancelled()) {
-        return cancelled_error();
-    }
-    if (contours.empty()) {
-        return fail(ErrorCategory::Internal, "La région n'a produit aucun contour");
-    }
-
-    std::vector<geometry::Path> raw;
-    raw.reserve(contours.size());
-    for (const auto& contour : contours) {
+    // Chaque segment horizontal couvre des cellules entières. Prolonger les
+    // rectangles quand le même segment se répète sur la ligne suivante.
+    std::vector<geometry::Path> rectangles;
+    struct Run {
+        int begin;
+        int end;
+        std::size_t rectangle;
+    };
+    std::vector<Run> previousRow;
+    std::vector<Run> currentRow;
+    const auto corner = [&](int x, int y) {
+        return to_model(cv::Point{x + x0, y + y0}, seg.width, seg.height, options.mm_per_px.value);
+    };
+    for (int y = 0; y < mask.rows; ++y) {
         if (task.cancelled()) {
             return cancelled_error();
         }
-        if (contour.size() < 3) {
-            continue; // micro-artefact d'un pixel isolé
+        const auto* row = mask.ptr<std::uint8_t>(y);
+        auto previous = previousRow.begin();
+        for (int x = 0; x < mask.cols;) {
+            if (row[x] == 0) {
+                ++x;
+                continue;
+            }
+            const int begin = x++;
+            while (x < mask.cols && row[x] != 0) {
+                ++x;
+            }
+            while (previous != previousRow.end() && previous->begin < begin) {
+                ++previous;
+            }
+            if (previous != previousRow.end() && previous->begin == begin && previous->end == x) {
+                auto& nodes = rectangles[previous->rectangle].nodes;
+                nodes[2] = corner(x, y + 1);
+                nodes[3] = corner(begin, y + 1);
+                currentRow.push_back(*previous);
+            } else {
+                currentRow.push_back({begin, x, rectangles.size()});
+                geometry::Path rectangle;
+                rectangle.closed = true;
+                rectangle.nodes = {corner(begin, y), corner(x, y), corner(x, y + 1),
+                                   corner(begin, y + 1)};
+                rectangles.push_back(std::move(rectangle));
+            }
         }
-        geometry::Path path;
-        path.closed = true;
-        path.nodes.reserve(contour.size());
-        for (const cv::Point& pt : contour) {
-            path.nodes.push_back(to_model(pt, seg.width, seg.height, options.mm_per_px.value));
-        }
-        // Tolérance de simplification ADAPTATIVE : un petit contour (typiquement
-        // un trou fin — mât, cordage traversant une voile) ne doit pas être
-        // aplati au point de disparaître, sinon le remplissage déborde par
-        // dessus l'élément qui devrait rester au-dessus. On borne la tolérance à
-        // une fraction du périmètre du contour.
-        double perim = 0.0;
-        for (std::size_t i = 0; i < path.nodes.size(); ++i) {
-            perim += length_um(path.nodes[(i + 1) % path.nodes.size()].pos - path.nodes[i].pos);
-        }
-        const auto adaptiveTol =
-            Micrometers{static_cast<std::int32_t>(std::min<double>(simplifyTol, perim / 16.0))};
-        raw.push_back(options.curve_tolerance.value > 0 ? path
-                                                        : geometry::simplify(path, adaptiveTol));
+        previousRow.swap(currentRow);
+        currentRow.clear();
     }
 
     if (task.cancelled()) {
         return cancelled_error();
     }
-    auto sets = geometry::clean_to_path_sets(raw);
+    auto sets = geometry::union_nonzero(rectangles);
     if (task.cancelled()) {
         return cancelled_error();
     }
@@ -239,26 +233,13 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         return fail(ErrorCategory::OperationImpossible,
                     "La région est trop petite pour produire une forme vectorielle exploitable");
     }
-    if (options.curve_tolerance.value > 0) {
-        // Ajustement de courbes APRÈS le nettoyage : la topologie (trous,
-        // auto-intersections) est déjà corrigée sur les contours denses.
-        const auto fit = [&](const geometry::Path& path) {
-            double perim = 0.0;
-            for (std::size_t i = 0; i < path.nodes.size(); ++i) {
-                perim += length_um(path.nodes[(i + 1) % path.nodes.size()].pos - path.nodes[i].pos);
-            }
-            const auto tol = Micrometers{
-                static_cast<std::int32_t>(std::max(1.0, std::min<double>(curveTol, perim / 16.0)))};
-            return geometry::fit_curves(path, {.tolerance = tol});
-        };
-        for (geometry::PathSet& set : *sets) {
-            if (task.cancelled()) {
-                return cancelled_error();
-            }
-            set.outer = fit(set.outer);
-            for (geometry::Path& hole : set.holes) {
-                hole = fit(hole);
-            }
+    for (auto& set : *sets) {
+        if (task.cancelled()) {
+            return cancelled_error();
+        }
+        remove_collinear_nodes(set.outer);
+        for (auto& hole : set.holes) {
+            remove_collinear_nodes(hole);
         }
     }
     if (task.cancelled()) {

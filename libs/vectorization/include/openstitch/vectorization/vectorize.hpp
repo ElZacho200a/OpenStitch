@@ -14,19 +14,11 @@
 namespace openstitch::vectorization {
 
 struct VectorizeOptions {
-    Millimeters mm_per_px{25.4 / 96.0};  // résolution de travail de l'image
-    Micrometers simplify_tolerance{200}; // 0,2 mm : sous le pas machine (0,1 mm) x2
-    // > 0 : les contours deviennent des COURBES de Bézier (ajustement de
-    // Schneider avec détection des coins, `geometry::fit_curves`) au lieu de
-    // polygones Douglas-Peucker ; `simplify_tolerance` est alors ignorée. L'écart
-    // maximal au contour de pixels est `curve_tolerance` (bornée à périmètre/16
-    // pour les petits trous). Prendre ~1,5 px ou plus : en dessous, l'escalier de
-    // la trame empêche de réduire le nombre de nœuds. 0 (défaut) : polygones.
+    Millimeters mm_per_px{25.4 / 96.0}; // résolution de travail de l'image
+    // Paramètres conservés pour les appelants. La vectorisation exacte ne
+    // déforme pas les frontières, quelle que soit la tolérance demandée.
+    Micrometers simplify_tolerance{200};
     Micrometers curve_tolerance{0};
-    // Zones de détail (optionnel) : une région dont la moyenne du masque est >= 128 est vectorisée
-    // avec des tolérances multipliées par `detail_tolerance_factor` (contour plus fidèle, plus de
-    // nœuds). Le masque doit avoir la taille de la segmentation, sinon il est ignoré. Sans masque,
-    // résultat inchangé.
     const segmentation::DetailMask* detail_mask{nullptr};
     double detail_tolerance_factor{0.5};
 };
@@ -50,10 +42,8 @@ private:
     std::vector<std::uint32_t> pixels_;
 };
 
-// Transforme une région segmentée en contours vectoriels propres :
-// extraction des contours et des trous (Suzuki-Abe via OpenCV), conversion
-// en coordonnées physiques (µm, origine au centre de l'image, Y vers le
-// haut), simplification Douglas-Peucker puis nettoyage Clipper2.
+// Union exacte des surfaces des pixels, aux arrondis près de la conversion
+// en µm (origine au centre de l'image, Y vers le haut).
 // Une région en plusieurs morceaux produit plusieurs PathSet.
 [[nodiscard]] Result<std::vector<geometry::PathSet>>
 vectorize_region(const segmentation::Segmentation& seg, RegionId id,
