@@ -231,6 +231,7 @@ private slots:
     void forgetSessionClearsAndPersists();
     void paletteCommandsRunThroughTheWindowDispatcher();
     void preferencesPersistAndRestore();
+    void experienceModePersistsIndependently();
     void helpIsGeneratedFromDefinitions();
     void companionApproveIsOneUndoStep();
     void companionRejectChangesNothing();
@@ -516,6 +517,55 @@ void StudioCompanionTest::preferencesPersistAndRestore() {
     again.resetDefaults();
     QCOMPARE(again.theme(), QStringLiteral("system"));
     QVERIFY(!again.reducedMotion());
+}
+
+void StudioCompanionTest::experienceModePersistsIndependently() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = std::filesystem::path(dir.path().toStdWString());
+    {
+        QFile legacy(dir.filePath(QStringLiteral("studio-session.txt")));
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        QVERIFY(legacy.write("workspace=2\nreducedMotion=1\n") > 0);
+    }
+    {
+        PreferencesController prefs(path);
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("expert"));
+        const auto session = prefs.session();
+        QSignalSpy modeChanged(&prefs, &PreferencesController::experienceModeChanged);
+        QSignalSpy themeChanged(&prefs, &PreferencesController::changed);
+        prefs.setExperienceMode(QStringLiteral("simple"));
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("simple"));
+        prefs.setExperienceMode(QStringLiteral("simple"));
+        prefs.setExperienceMode(QStringLiteral("invalid"));
+        QCOMPARE(modeChanged.count(), 1);
+        QCOMPARE(themeChanged.count(), 0);
+        QCOMPARE(prefs.session(), session);
+        QVERIFY(prefs.reducedMotion());
+        prefs.setTheme(QStringLiteral("light"));
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("simple"));
+    }
+    PreferencesController restored(path);
+    QCOMPARE(restored.experienceMode(), QStringLiteral("simple"));
+    QCOMPARE(restored.theme(), QStringLiteral("light"));
+    restored.forgetSession();
+    QCOMPARE(restored.experienceMode(), QStringLiteral("simple"));
+    PreferencesController afterForget(path);
+    QCOMPARE(afterForget.experienceMode(), QStringLiteral("simple"));
+    QSignalSpy resetChanged(&afterForget, &PreferencesController::experienceModeChanged);
+    afterForget.resetDefaults();
+    QCOMPARE(afterForget.experienceMode(), QStringLiteral("expert"));
+    QCOMPARE(resetChanged.count(), 1);
+    PreferencesController afterReset(path);
+    QCOMPARE(afterReset.experienceMode(), QStringLiteral("expert"));
+    // Une valeur inconnue sur disque doit également revenir au mode sûr.
+    {
+        QFile invalid(dir.filePath(QStringLiteral("studio-session.txt")));
+        QVERIFY(invalid.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(invalid.write("experienceMode=unknown\n") > 0);
+    }
+    PreferencesController invalidMode(path);
+    QCOMPARE(invalidMode.experienceMode(), QStringLiteral("expert"));
 }
 
 void StudioCompanionTest::helpIsGeneratedFromDefinitions() {
