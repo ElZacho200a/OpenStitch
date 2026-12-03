@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -18,12 +19,14 @@
 #include "openstitch/autodigitize/autodigitize.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/commands/text_commands.hpp"
+#include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/formats/dxf.hpp"
 #include "openstitch/formats/svg_import.hpp"
 #include "openstitch/image/image.hpp"
 #include "openstitch/lettering/font.hpp"
 #include "openstitch/lettering/lettering.hpp"
 #include "openstitch/project_ops/inspect.hpp"
+#include "openstitch/project_ops/text_preview.hpp"
 
 namespace openstitch::project_ops::detail {
 
@@ -444,6 +447,10 @@ OpStatus read_text_fields(const json& args, document::TextObject& t, bool& origi
     return OpStatus::success();
 }
 
+fs::path font_path(const std::string& file) {
+    return fs::path(std::u8string(reinterpret_cast<const char8_t*>(file.data()), file.size()));
+}
+
 OpStatus load_font(const std::string& file, int faceIndex, std::optional<lettering::Font>& out) {
     std::error_code ec;
     if (file.empty()) {
@@ -451,10 +458,10 @@ OpStatus load_font(const std::string& file, int faceIndex, std::optional<letteri
             code::kUsage, "font_file obligatoire : chemin d'un fichier de police TrueType/OpenType",
             "les polices intégrées de l'application ne sont pas accessibles en ligne de commande");
     }
-    if (!fs::is_regular_file(fs::path(file), ec)) {
+    if (!fs::is_regular_file(font_path(file), ec)) {
         return OpStatus::failure(code::kIo, "fichier de police introuvable : " + file);
     }
-    auto font = lettering::Font::from_file(fs::path(file), faceIndex);
+    auto font = lettering::Font::from_file(font_path(file), faceIndex);
     if (!font) {
         return OpStatus::failure(code::kRefused, "police illisible : " + font.error().message,
                                  "attendu : un fichier TrueType ou OpenType valide");
@@ -484,6 +491,22 @@ OpStatus apply_text(OpContext& ctx, document::TextObject text, const lettering::
         return OpStatus::failure(
             code::kRefused,
             "aucune lettre à broder : le texte est vide ou la police n'en contient aucune");
+    }
+    if (!isNew) {
+        const auto attached = std::ranges::find_if(
+            ctx.project.vector_objects,
+            [&](const document::VectorObject& vector) { return vector.text_owner == text.id; });
+        if (attached != ctx.project.vector_objects.end()) {
+            for (auto& vector : built->vectors) {
+                vector.calque = attached->calque;
+                vector.group = attached->group;
+                vector.visible = attached->visible;
+            }
+        }
+    } else {
+        for (auto& vector : built->vectors) {
+            vector.calque = ctx.project.active_calque;
+        }
     }
     json letters = json::array();
     for (const auto& e : built->embroideries) {
@@ -547,6 +570,51 @@ std::vector<ArgSpec> text_style_args() {
             false, {}, "scale [0.1 ; 10]")};
 }
 
+OpStatus prepare_text(const document::Project& project, const document::TextObject* before,
+                      const json& args, document::TextObject& text,
+                      std::optional<lettering::Font>& font) {
+    if (before) {
+        text = *before;
+    }
+    bool originGiven = false;
+    if (auto st = read_text_fields(args, text, originGiven); !st.ok) {
+        return st;
+    }
+    const auto file = args.value("font_file", text.font.file);
+    const int face = args.value("face_index", text.font.face_index);
+    if (auto st = load_font(file, face, font); !st.ok) {
+        if (before && file.empty()) {
+            return OpStatus::failure(code::kUsage,
+                                     "ce texte utilise une police intégrée : fournissez font_file",
+                                     "chemin d'un fichier TrueType/OpenType");
+        }
+        return st;
+    }
+    if (!before || args.contains("font_file") || args.contains("face_index")) {
+        text.font.family = font->family_name();
+        const auto encoded = fs::absolute(font_path(file)).u8string();
+        text.font.file.assign(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        text.font.builtin.clear();
+        text.font.face_index = face;
+    }
+    if (before && !originGiven) {
+        // Si la police change, mesurer le décalage sur l'ancienne géométrie.
+        std::optional<lettering::Font> oldFont;
+        const bool sameFont = file == before->font.file && face == before->font.face_index;
+        if (!sameFont) {
+            (void)load_font(before->font.file, before->font.face_index, oldFont);
+        }
+        const auto* original = sameFont ? &*font : (oldFont ? &*oldFont : nullptr);
+        if (original) {
+            if (const auto moved = lettering::text_displacement(
+                    project, *before, *original, lettering::layout_options_for(*before))) {
+                text.origin = text.origin + *moved;
+            }
+        }
+    }
+    return OpStatus::success();
+}
+
 OpSpec op_add_text() {
     OpSpec s;
     s.name = "add_text";
@@ -565,21 +633,11 @@ OpSpec op_add_text() {
         R"("cap_height_mm":12,"align":"center","rgb":"#204080"})";
     s.apply = [](OpContext& ctx) -> OpStatus {
         document::TextObject text;
-        text.rgb = {0, 0, 0};
-        bool originGiven = false;
-        if (auto st = read_text_fields(ctx.args, text, originGiven); !st.ok) {
-            return st;
-        }
-        const std::string file = ctx.args.at("font_file").get<std::string>();
-        const int face = ctx.args.value("face_index", 0);
         std::optional<lettering::Font> font;
-        if (auto st = load_font(file, face, font); !st.ok) {
+        if (auto st = prepare_text(ctx.project, nullptr, ctx.args, text, font); !st.ok) {
             return st;
         }
         text.id = ctx.project.object_ids.next();
-        text.font.family = font->family_name();
-        text.font.file = fs::absolute(fs::path(file)).string();
-        text.font.face_index = face;
         return apply_text(ctx, std::move(text), *font, true);
     };
     return s;
@@ -607,42 +665,135 @@ OpSpec op_set_text() {
                                      "voir `project inspect --json` (text_objects)");
         }
         const document::TextObject before = *existing;
-        document::TextObject text = before;
-        bool originGiven = false;
-        if (auto st = read_text_fields(ctx.args, text, originGiven); !st.ok) {
-            return st;
-        }
-        std::string file = before.font.file;
-        int face = before.font.face_index;
-        if (ctx.args.contains("font_file")) {
-            file = ctx.args.at("font_file").get<std::string>();
-        }
-        if (ctx.args.contains("face_index")) {
-            face = ctx.args.at("face_index").get<int>();
-        }
+        document::TextObject text;
         std::optional<lettering::Font> font;
-        if (auto st = load_font(file, face, font); !st.ok) {
-            if (file.empty()) {
-                return OpStatus::failure(
-                    code::kUsage, "ce texte utilise une police intégrée : fournissez font_file",
-                    "chemin d'un fichier TrueType/OpenType");
-            }
+        if (auto st = prepare_text(ctx.project, &before, ctx.args, text, font); !st.ok) {
             return st;
-        }
-        if (ctx.args.contains("font_file") || ctx.args.contains("face_index")) {
-            text.font.family = font->family_name();
-            text.font.file = fs::absolute(fs::path(file)).string();
-            text.font.builtin.clear();
-            text.font.face_index = face;
-        }
-        if (!originGiven) {
-            // Les lettres ont pu être déplacées : on repart de leur position visible.
-            if (const auto moved = lettering::text_displacement(
-                    ctx.project, before, *font, lettering::layout_options_for(before))) {
-                text.origin = text.origin + *moved;
-            }
         }
         return apply_text(ctx, std::move(text), *font, false);
+    };
+    return s;
+}
+
+// Transforme la géométrie existante sans régénérer les lettres. La pose du texte
+// suit la même commande afin que sa prochaine réédition conserve la transformation.
+class TransformTextBlock final : public commands::ICommand {
+public:
+    TransformTextBlock(document::TextObject before, document::TextObject after,
+                       std::unique_ptr<commands::ICommand> geometry)
+        : before_(std::move(before)), after_(std::move(after)), geometry_(std::move(geometry)) {}
+
+    void apply(document::Project& project) override {
+        geometry_->apply(project);
+        if (auto* text = project.findText(after_.id)) {
+            *text = after_;
+        }
+    }
+
+    void revert(document::Project& project) override {
+        geometry_->revert(project);
+        if (auto* text = project.findText(before_.id)) {
+            *text = before_;
+        }
+    }
+
+    [[nodiscard]] std::string name() const override { return geometry_->name(); }
+
+private:
+    document::TextObject before_;
+    document::TextObject after_;
+    std::unique_ptr<commands::ICommand> geometry_;
+};
+
+OpSpec op_transform_text_block() {
+    OpSpec s;
+    s.name = "transform_text_block";
+    s.summary = "Pivote ou redimensionne un bloc de texte autour d'un point, sans changer "
+                "les identifiants de ses lettres et tout en conservant la pose pour la réédition.";
+    s.args = {arg("text_object", "object_id", "objet texte visé", true),
+              arg("center_mm", "array", "pivot [x, y] en mm", true),
+              arg("angle_deg", "number", "rotation anti-horaire en degrés", false),
+              arg("factor", "number", "facteur d'échelle uniforme", false)};
+    s.example =
+        R"({"op":"transform_text_block","text_object":12,"center_mm":[5,8],"angle_deg":25})";
+    s.apply = [](OpContext& ctx) -> OpStatus {
+        const ObjectId id{ctx.args.at("text_object").get<std::uint64_t>()};
+        const auto* original = ctx.project.findText(id);
+        if (!original) {
+            return OpStatus::failure(code::kUnknownObject, "Texte introuvable.");
+        }
+        Vec2um pivot;
+        const double degrees = ctx.args.value("angle_deg", 0.0);
+        const double factor = ctx.args.value("factor", 1.0);
+        if (!read_point(ctx.args.at("center_mm"), pivot) || !(std::abs(degrees) <= 360.0) ||
+            !(factor >= 0.05 && factor <= 20.0) || (degrees != 0.0 && factor != 1.0)) {
+            return out_of_range("Transformation du texte : pivot, rotation ou échelle invalide.");
+        }
+        std::vector<ObjectId> shapes;
+        for (const auto& vector : ctx.project.vector_objects) {
+            if (vector.text_owner != id) {
+                continue;
+            }
+            if (ctx.project.shapeEditLocked(vector.id)) {
+                return OpStatus::failure(code::kRefused,
+                                         "Une lettre ou son calque est verrouillé.");
+            }
+            shapes.push_back(vector.id);
+        }
+        if (factor == 1.0 && degrees == 0.0) {
+            return OpStatus::success({{"id", id.value}});
+        }
+        const Angle angle{degrees * std::numbers::pi / 180.0};
+        const auto transform = degrees != 0.0 ? commands::AffineTransform::rotation(pivot, angle)
+                                              : commands::AffineTransform::scale(pivot, factor);
+        const auto scaled = [factor](Micrometers length) {
+            const auto value = static_cast<double>(length.value) * factor;
+            return Micrometers{static_cast<std::int32_t>(std::lround(
+                std::clamp(value, static_cast<double>(std::numeric_limits<std::int32_t>::min()),
+                           static_cast<double>(std::numeric_limits<std::int32_t>::max()))))};
+        };
+        auto text = *original;
+        // Les textes modifiés avec une version antérieure peuvent porter un déplacement dans
+        // leurs contours uniquement ; le convertir en position avant de transformer le bloc.
+        std::optional<lettering::Font> font;
+        if (load_font(text.font.file, text.font.face_index, font).ok) {
+            if (const auto delta = lettering::text_displacement(
+                    ctx.project, text, *font, lettering::layout_options_for(text))) {
+                text.origin = text.origin + *delta;
+            }
+        }
+        text.origin = transform.apply(text.origin);
+        text.rotation =
+            Angle{std::remainder(text.rotation.radians + angle.radians, 2.0 * std::numbers::pi)};
+        text.cap_height = scaled(text.cap_height);
+        if (text.cap_height.value < 1000 || text.cap_height.value > 500000) {
+            return out_of_range("La taille des lettres doit rester entre 1 et 500 mm.");
+        }
+        text.letter_spacing = scaled(text.letter_spacing);
+        text.word_spacing = scaled(text.word_spacing);
+        text.justify_width = scaled(text.justify_width);
+        text.base.radius = scaled(text.base.radius);
+        for (auto& point : text.base.path) {
+            point = {scaled(point.x), scaled(point.y)};
+        }
+        for (auto& pair : text.kerning_pairs) {
+            pair.adjust = scaled(pair.adjust);
+        }
+        for (auto& glyph : text.glyph_edits) {
+            const auto offset = transform.apply_vector({glyph.dx, glyph.dy});
+            glyph.dx = offset.x;
+            glyph.dy = offset.y;
+        }
+        auto geometry = commands::make_transform_command(
+            ctx.project, shapes, transform,
+            degrees != 0.0 ? "Pivoter le texte" : "Redimensionner le texte");
+        if (!geometry) {
+            return OpStatus::failure(code::kRefused, "Aucune lettre à transformer.");
+        }
+        ctx.stack.execute(
+            std::make_unique<TransformTextBlock>(*original, std::move(text), std::move(geometry)),
+            ctx.project);
+        return OpStatus::success({{"id", id.value}});
     };
     return s;
 }
@@ -824,7 +975,38 @@ void register_import_ops(std::vector<OpSpec>& out) {
     out.push_back(std::move(dxf));
     out.push_back(op_add_text());
     out.push_back(op_set_text());
+    out.push_back(op_transform_text_block());
     out.push_back(op_remove_text());
 }
 
 } // namespace openstitch::project_ops::detail
+
+namespace openstitch::project_ops {
+
+Result<TextPreview> preview_text(const document::Project& project, std::optional<ObjectId> id,
+                                 std::string_view updates) {
+    const auto* before = id ? project.findText(*id) : nullptr;
+    if (id && !before) {
+        return fail(ErrorCategory::UserInput, "Ce texte n'existe plus.");
+    }
+    const auto args = nlohmann::json::parse(updates, nullptr, false);
+    if (!args.is_object()) {
+        return fail(ErrorCategory::UserInput, "Réglages du texte invalides.");
+    }
+    document::TextObject text;
+    std::optional<lettering::Font> font;
+    try {
+        if (auto st = detail::prepare_text(project, before, args, text, font); !st.ok) {
+            return fail(ErrorCategory::UserInput, std::move(st.error.message));
+        }
+    } catch (const nlohmann::json::exception&) {
+        return fail(ErrorCategory::UserInput, "Réglages du texte invalides.");
+    }
+    auto layout = lettering::layout_text(*font, text, lettering::layout_options_for(text));
+    if (!layout) {
+        return std::unexpected(layout.error());
+    }
+    return TextPreview{text.origin, text.font.family, std::move(*layout)};
+}
+
+} // namespace openstitch::project_ops

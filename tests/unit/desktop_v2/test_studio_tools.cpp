@@ -2,6 +2,8 @@
 // Studio -- famille F « outils de dessin et d'édition vectorielle » : parcours réels (shell QML,
 // vrai canevas, souris QTest, vrai moteur) avec annulation en une étape, Échap et persistance OSP.
 // Aucun mock du moteur.
+#include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
@@ -315,11 +317,24 @@ void StudioToolsTest::toolRailMatchesRegistry() {
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 
-// Outil Texte : bouton du rail et touche T ; un clic sur le canevas ouvre le formulaire
-// « Ajouter du texte » sans rien créer, et la validation pose le texte au point cliqué.
+// T, clic, saisie multiligne et validation sur le canevas avec une transaction unique.
 void StudioToolsTest::textToolPlacesTextWhereClicked() {
     Rig rig;
     open(rig);
+    const auto captureDir = qEnvironmentVariable("OPENSTITCH_TEXT_UX_ARTIFACTS");
+    if (qEnvironmentVariableIntValue("OPENSTITCH_TEXT_UX_COMPACT") == 1) {
+        rig.window->resize(1000, 640);
+        QTRY_COMPARE(rig.window->size(), QSize(1000, 640));
+    }
+    const auto capture = [&](const QString& name) {
+        if (!captureDir.isEmpty()) {
+            QVERIFY(QDir().mkpath(captureDir));
+            QVERIFY(rig.window->grabWindow().save(QDir(captureDir).filePath(name)));
+        }
+    };
+    capture(QStringLiteral("1-vecteurs.png"));
+    QElapsedTimer novice;
+    novice.start();
     QVERIFY(deepItem(rig.window->contentItem(), QStringLiteral("tool_text")));
     QTest::keyClick(rig.window, Qt::Key_T);
     QCOMPARE(rig.tools.activeTool(), QStringLiteral("text"));
@@ -327,39 +342,124 @@ void StudioToolsTest::textToolPlacesTextWhereClicked() {
 
     QSignalSpy spy(&rig.tools, &ToolController::textPlacementRequested);
     const auto before = steps(rig);
-    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, 12.0, 7.0));
+    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, -14.0, 7.0));
     QCOMPARE(spy.count(), 1);
     const double x = spy.at(0).at(0).toDouble();
     const double y = spy.at(0).at(1).toDouble();
-    QVERIFY2(std::abs(x - 12.0) < 1.0 && std::abs(y - 7.0) < 1.0,
+    QVERIFY2(std::abs(x + 14.0) < 1.0 && std::abs(y - 7.0) < 1.0,
              qPrintable(QStringLiteral("%1, %2").arg(x).arg(y)));
     QCOMPARE(steps(rig), before); // rien n'est créé avant la validation
 
-    auto* palette = rig.window->findChild<QObject*>(QStringLiteral("actionPalette"));
-    QVERIFY(palette);
-    QTRY_VERIFY(palette->property("visible").toBool());
-    QCOMPARE(palette->property("currentId").toString(), QStringLiteral("text.add"));
-
-    const QString font = QString::fromUtf8(OPENSTITCH_FONTS_DIR "/VeraBd.ttf");
-    // Le champ Texte a le focus et sa valeur par défaut est présélectionnée : taper la remplace,
-    // Entrée valide (pas de clic dans le champ ni sur « Appliquer »).
+    auto* overlay = deepItem(rig.window->contentItem(), QStringLiteral("textCanvasEditor"));
+    auto* input = deepItem(rig.window->contentItem(), QStringLiteral("textCanvasInput"));
+    QVERIFY(overlay && input);
+    QTRY_VERIFY(overlay->isVisible());
+    QTRY_VERIFY(input->hasActiveFocus());
     for (const char c : {'C', 'i', 'a', 'o'}) {
         QTest::keyClick(rig.window, c);
     }
-    QMetaObject::invokeMethod(palette, "setValue", Q_ARG(QVariant, QStringLiteral("font_file")),
-                              Q_ARG(QVariant, font));
     QTest::keyClick(rig.window, Qt::Key_Return);
-    QCOMPARE(palette->property("error").toString(), QString());
+    QTest::keyClick(rig.window, Qt::Key_T);
+    QTRY_VERIFY(
+        !overlay->property("preview").toMap().value(QStringLiteral("shapes")).toList().isEmpty());
+    QCOMPARE(steps(rig), before);
+    capture(QStringLiteral("2-brouillon.png"));
+    QTest::keyClick(rig.window, Qt::Key_Return, Qt::ControlModifier);
+    QTRY_VERIFY2(!overlay->isVisible(), qPrintable(overlay->property("error").toString()));
     QCOMPARE(steps(rig), before + 1);
+    if (!captureDir.isEmpty()) {
+        qInfo("Saisie et validation par QTest : 1 clic, 8 frappes, %lld ms", novice.elapsed());
+    }
     // Le texte créé est sélectionné et l'outil Texte est quitté (pas de formulaire au clic
     // suivant).
     QCOMPARE(rig.tools.activeTool(), QStringLiteral("select"));
     QVERIFY(!rig.session.selection().targets().empty());
     const auto& texts = rig.session.project().text_objects;
     QCOMPARE(texts.size(), std::size_t{1});
-    QCOMPARE(QString::fromStdString(texts.front().text), QStringLiteral("Ciao"));
+    QCOMPARE(QString::fromStdString(texts.front().text), QStringLiteral("Ciao\nt"));
     QVERIFY(std::abs(texts.front().origin.x.value - x * 1000.0) < 2.0);
     QVERIFY(std::abs(texts.front().origin.y.value - y * 1000.0) < 2.0);
+    const auto anchor = texts.front().origin;
+    const auto id = texts.front().id;
+    settle(rig);
+    QTRY_VERIFY(rig.canvas->vectorLayer() != nullptr);
+    capture(QStringLiteral("3-texte-valide.png"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto savedFile = captureDir.isEmpty()
+                               ? directory.filePath(QStringLiteral("lettrage.osp"))
+                               : QDir(captureDir).filePath(QStringLiteral("lettrage.osp"));
+    const auto path = std::filesystem::path(savedFile.toStdWString());
+    QVERIFY(project_io::save_project(path, rig.session.project()).has_value());
+    const auto reopened = project_io::load_project(path);
+    QVERIFY(reopened.has_value());
+    QCOMPARE(reopened->text_objects.front(), texts.front());
+    const auto& shape = rig.session.project().vector_objects.back();
+    const auto node = shape.paths.front().outer.nodes.front().pos;
+    QTest::mouseDClick(rig.window, Qt::LeftButton, {},
+                       at(rig, to_millimeters(node.x).value, to_millimeters(node.y).value));
+    QTRY_VERIFY(overlay->isVisible());
+    QTest::keyClick(rig.window, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(rig.window, Qt::Key_H);
+    QTest::keyClick(rig.window, Qt::Key_Escape);
+    QTRY_VERIFY(!overlay->isVisible());
+    QCOMPARE(steps(rig), before + 1);
+    QCOMPARE(texts.front().origin, anchor);
+    QTest::mouseDClick(rig.window, Qt::LeftButton, {},
+                       at(rig, to_millimeters(node.x).value, to_millimeters(node.y).value));
+    QTRY_VERIFY(overlay->isVisible());
+    QTest::keyClick(rig.window, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(rig.window, Qt::Key_H);
+    const auto previousPreview =
+        overlay->property("preview").toMap().value(QStringLiteral("shapes"));
+    QTRY_VERIFY(overlay->property("preview").toMap().value(QStringLiteral("shapes")) !=
+                previousPreview);
+    capture(QStringLiteral("4-reedition.png"));
+    QTest::keyClick(rig.window, Qt::Key_Return, Qt::ControlModifier);
+    QTRY_VERIFY2(!overlay->isVisible(), qPrintable(overlay->property("error").toString()));
+    QCOMPARE(steps(rig), before + 2);
+    QCOMPARE(texts.front().id, id);
+    QCOMPARE(texts.front().origin, anchor);
+    QCOMPARE(QString::fromStdString(texts.front().text), QStringLiteral("h"));
+    QTest::keyClick(rig.window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(QString::fromStdString(texts.front().text), QStringLiteral("Ciao\nt"));
+    QVERIFY(rig.controller.selectTextBlock(QString::number(id.value)));
+    QVERIFY(rig.editor.rotate(30.0));
+    QVERIFY(std::abs(texts.front().rotation.radians - std::numbers::pi / 6.0) < 1e-5);
+    QVERIFY(rig.editor.scale(1.25, 0, 0));
+    QCOMPARE(texts.front().cap_height.value, 15000);
+    QCOMPARE(steps(rig), before + 3);
+    QTest::keyClick(rig.window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::keyClick(rig.window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(texts.front().origin, anchor);
+    QCOMPARE(texts.front().cap_height.value, 12000);
+    QVERIFY(rig.controller.selectTextBlock(QString::number(id.value)));
+    QVERIFY(rig.editor.duplicate(5.0));
+    QCOMPARE(texts.size(), std::size_t{2});
+    const auto copiedId = texts.back().id;
+    QVERIFY(copiedId != id);
+    QCOMPARE(texts.back().text, texts.front().text);
+    QVERIFY(rig.editor.deleteShapes());
+    QCOMPARE(texts.size(), std::size_t{1});
+    QCOMPARE(texts.front().id, id);
+    QTest::keyClick(rig.window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(texts.back().id, copiedId);
+    QTest::keyClick(rig.window, Qt::Key_T);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, -23.0, 3.0));
+    QTRY_VERIFY(overlay->isVisible());
+    auto* fontButton = deepItem(rig.window->contentItem(), QStringLiteral("textCanvasFontButton"));
+    auto* fontMenu = rig.window->findChild<QObject*>(QStringLiteral("textFontMenu"));
+    QVERIFY(fontButton && fontMenu);
+    QTest::mouseClick(
+        rig.window, Qt::LeftButton, {},
+        fontButton->mapToScene({fontButton->width() * 0.5, fontButton->height() * 0.5}).toPoint());
+    QTRY_VERIFY(fontMenu->property("visible").toBool());
+    QVERIFY(fontMenu->property("allFonts").toList().size() >= 2);
+    capture(QStringLiteral("5-polices.png"));
+    QTest::keyClick(rig.window, Qt::Key_Escape);
+    QTRY_VERIFY(!fontMenu->property("visible").toBool());
+    QTest::keyClick(rig.window, Qt::Key_Escape);
+    QTRY_VERIFY(!overlay->isVisible());
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 

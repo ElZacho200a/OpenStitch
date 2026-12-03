@@ -15,12 +15,14 @@ CanvasToolRail {
     toolPrefix: "gesture_"
     fitTooltip: qsTr("Ajuster le motif à la fenêtre")
     // Outils du contrôleur d'outils (pas des gestes de numérisation) : id de la barre → id d'outil.
-    readonly property var toolIds: ({ "lasso": "select.lasso", "needle": "needle.origin" })
+    readonly property var toolIds: ({ "lasso": "select.lasso", "needle": "needle.origin", "text": "text" })
     readonly property var lassoEntry: {
         const spec = rail.toolCtl ? rail.toolCtl.tools.find(t => t.id === "select.lasso") : undefined
         return spec ? [{ id: "lasso", icon: "lasso", label: spec.label, shortcut: spec.shortcut, group: "selection" }] : []
     }
-    entries: rail.lassoEntry.concat(rail.digitizeCtl ? [
+    entries: rail.lassoEntry.concat(rail.toolCtl ? [
+        { id: "text", icon: "text", label: qsTr("Texte"), shortcut: "T", group: "gestes" }
+    ] : [], rail.digitizeCtl ? [
         { id: "points", icon: "stitches", label: qsTr("Geste points : poser des points à la main"), shortcut: "J", group: "gestes" },
         { id: "satin", icon: "satin", label: qsTr("Geste satin : tracer une colonne satin"), shortcut: "S", group: "gestes" },
         { id: "rungs", icon: "rungs", label: qsTr("Barreaux d'un satin"), shortcut: "", group: "gestes" },
@@ -31,6 +33,7 @@ CanvasToolRail {
     ] : [])
     activeTool: rail.toolCtl && rail.toolCtl.activeTool === "needle.origin" ? "needle"
               : rail.toolCtl && rail.toolCtl.activeTool === "select.lasso" ? "lasso"
+              : rail.toolCtl && rail.toolCtl.activeTool === "text" ? "text"
               : rail.digitizeCtl ? (rail.digitizeCtl.mode === "guided" ? "guide" : rail.digitizeCtl.mode) : ""
     onToolTriggered: id => activateTool(id)
     function activateTool(id) {

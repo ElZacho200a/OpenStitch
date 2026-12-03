@@ -1,12 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "action_controller.hpp"
 
+#include <QColor>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+#include <QStandardPaths>
 
 #include <algorithm>
 
 #include "command_catalog.hpp"
 #include "edit_batch.hpp"
+#include "openstitch/project_ops/text_preview.hpp"
 #include "tool_registry.hpp"
 
 namespace openstitch::desktop_v2::studio {
@@ -301,6 +312,211 @@ QVariantList ActionController::fields(const QString& id) const {
             {QStringLiteral("required"), field.required}});
     }
     return list;
+}
+
+QString ActionController::textFontFile(const QUrl& url) const {
+    return url.toLocalFile();
+}
+
+QVariantList ActionController::textFonts() const {
+    if (textFonts_) {
+        return *textFonts_;
+    }
+    QVariantList fonts;
+    QSet<QString> seen;
+    const auto filename = textDraft().value(QStringLiteral("font_file")).toString();
+    const auto append = [&](const QString& path, bool bundled) {
+        const auto faces = lettering::inspect_font_file(std::filesystem::path(path.toStdWString()));
+        for (const auto& face : faces) {
+            const auto family = qs(face.family);
+            const auto style = qs(face.style);
+            const auto name = family + QLatin1Char(' ') + style;
+            if (seen.contains(name.toCaseFolded())) {
+                continue;
+            }
+            seen.insert(name.toCaseFolded());
+            fonts.append(QVariantMap{
+                {QStringLiteral("key"), path + QLatin1Char(':') + QString::number(face.face_index)},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("face"), face.face_index},
+                {QStringLiteral("family"), family},
+                {QStringLiteral("style"), style},
+                {QStringLiteral("name"), name.trimmed()},
+                {QStringLiteral("bundled"), bundled}});
+        }
+    };
+    if (!filename.isEmpty()) {
+        append(filename, true);
+        append(QFileInfo(filename).dir().filePath(QStringLiteral("Vera.ttf")), true);
+    }
+    int files = 0;
+    for (const auto& dir : QStandardPaths::standardLocations(QStandardPaths::FontsLocation)) {
+        QDirIterator entries(dir,
+                             {QStringLiteral("*.ttf"), QStringLiteral("*.otf"),
+                              QStringLiteral("*.ttc"), QStringLiteral("*.otc")},
+                             QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+        while (files < 4000 && entries.hasNext()) {
+            append(entries.next(), false);
+            ++files;
+        }
+    }
+    textFonts_ = std::move(fonts);
+    return *textFonts_;
+}
+
+QVariantMap ActionController::textDraft(const QString& vectorId) const {
+    const auto& session = studio_.session();
+    const auto& project = session.project();
+    const auto* shape = project.findObject(ObjectId{vectorId.toULongLong()});
+    const auto* text = shape && shape->text_owner ? project.findText(*shape->text_owner) : nullptr;
+    if (!vectorId.isEmpty() && (!text || project.shapeEditLocked(shape->id))) {
+        return {};
+    }
+    QVariantMap draft{{QStringLiteral("revision"), QString::number(session.revision())}};
+    if (text) {
+        for (const auto& [key, value] : textEditValues(project, text->id.value)) {
+            draft.insert(qs(key), qs(value));
+        }
+        // Un texte suivant un chemin libre ou justifié peut être réédité sans perdre son tracé.
+        if (text->base.kind == document::TextBaseKind::Path) {
+            draft.insert(QStringLiteral("base"), QStringLiteral("path"));
+        }
+        if (text->align == document::TextAlign::Justify) {
+            draft.insert(QStringLiteral("align"), QStringLiteral("justify"));
+        }
+        draft.insert(QStringLiteral("id"), QString::number(text->id.value));
+        draft.insert(QStringLiteral("font_file"), qs(text->font.file));
+        draft.insert(QStringLiteral("font_family"), qs(text->font.family));
+        draft.insert(QStringLiteral("rgb"),
+                     QColor(text->rgb[0], text->rgb[1], text->rgb[2]).name());
+        return draft;
+    }
+    const auto values = defaultValues(*find(QStringLiteral("text.add")));
+    // Le binaire installé dispose de sa police, même hors du dépôt.
+    const auto bundled =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("fonts/VeraBd.ttf"));
+    draft.insert(QStringLiteral("font_file"),
+                 QFileInfo(bundled).isFile() ? bundled : qs(values.at("font_file")));
+    draft.insert(QStringLiteral("font_family"), tr("Vera Sans Gras"));
+    draft.insert(QStringLiteral("cap_height_mm"), QStringLiteral("12"));
+    draft.insert(QStringLiteral("rgb"), QStringLiteral("#b85d81"));
+    return draft;
+}
+
+QVariantMap ActionController::previewTextDraft(const QString& id,
+                                               const QVariantMap& changes) const {
+    const auto& project = studio_.session().project();
+    const auto updates =
+        QJsonDocument(QJsonObject::fromVariantMap(changes)).toJson(QJsonDocument::Compact);
+    const auto preview = project_ops::preview_text(
+        project, id.isEmpty() ? std::nullopt : std::optional{ObjectId{id.toULongLong()}},
+        std::string_view(updates.constData(), static_cast<std::size_t>(updates.size())));
+    if (!preview) {
+        return {{QStringLiteral("error"), qs(preview.error().message)}};
+    }
+    const auto point = [](Vec2um position) {
+        return QVariantMap{{QStringLiteral("x"), to_millimeters(position.x).value},
+                           {QStringLiteral("y"), to_millimeters(position.y).value}};
+    };
+    QVariantList shapes;
+    std::optional<Vec2um> minimum;
+    Vec2um maximum{};
+    bool outside = false;
+    for (const auto& glyph : preview->layout.glyphs) {
+        for (const auto& shape : glyph.shapes) {
+            QVariantList loops;
+            const auto append = [&](const geometry::Path& path) {
+                QVariantList points;
+                for (const auto& node : path.nodes) {
+                    outside = outside || !project.canvas.contains_usable(node.pos);
+                    if (!minimum) {
+                        minimum = maximum = node.pos;
+                    } else {
+                        minimum->x = std::min(minimum->x, node.pos.x);
+                        minimum->y = std::min(minimum->y, node.pos.y);
+                        maximum.x = std::max(maximum.x, node.pos.x);
+                        maximum.y = std::max(maximum.y, node.pos.y);
+                    }
+                    points.append(point(node.pos));
+                }
+                loops.append(QVariant::fromValue(points));
+            };
+            append(shape.outer);
+            for (const auto& hole : shape.holes) {
+                append(hole);
+            }
+            shapes.append(QVariant::fromValue(loops));
+        }
+    }
+    QStringList warnings;
+    for (const auto& warning : preview->layout.warnings) {
+        warnings.append(qs(warning.message));
+    }
+    if (outside) {
+        warnings.append(tr("Le texte dépasse de la zone brodable du cadre."));
+    }
+    QVariantList bounds;
+    if (minimum) {
+        bounds = {point(*minimum), point(maximum)};
+    }
+    return {{QStringLiteral("anchor"), point(preview->origin)},
+            {QStringLiteral("bounds"), bounds},
+            {QStringLiteral("fontFamily"), qs(preview->font_family)},
+            {QStringLiteral("widthMm"), to_millimeters(preview->layout.width).value},
+            {QStringLiteral("heightMm"), to_millimeters(preview->layout.height).value},
+            {QStringLiteral("shapes"), shapes},
+            {QStringLiteral("warning"), warnings.join(QLatin1Char(' '))}};
+}
+
+QString ActionController::commitTextDraft(const QString& id, const QString& revision,
+                                          const QVariantMap& changes) {
+    auto& session = studio_.session();
+    if (revision != QString::number(session.revision())) {
+        return tr("Le projet a changé. Fermez la saisie et ouvrez de nouveau le texte.");
+    }
+    if (changes.value(QStringLiteral("text")).toString().trimmed().isEmpty()) {
+        return tr("Saisissez au moins un caractère.");
+    }
+    const bool adding = id.isEmpty();
+    const auto& project = session.project();
+    const ObjectId textId{id.toULongLong()};
+    if (!adding && std::ranges::any_of(project.vector_objects, [&](const auto& shape) {
+            return shape.text_owner == textId && project.shapeEditLocked(shape.id);
+        })) {
+        return tr("Déverrouillez les lettres et leur calque pour modifier ce texte.");
+    }
+    const auto* activeLayer = project.findCalque(project.active_calque);
+    if (adding && activeLayer && activeLayer->locked) {
+        return tr("Choisissez un calque déverrouillé pour ajouter du texte.");
+    }
+    QJsonObject op = QJsonObject::fromVariantMap(changes);
+    op.insert(QStringLiteral("op"),
+              adding ? QStringLiteral("add_text") : QStringLiteral("set_text"));
+    if (!adding) {
+        op.insert(QStringLiteral("text_object"), QJsonValue(id.toLongLong()));
+    }
+    const auto batch =
+        QJsonDocument(QJsonObject{{QStringLiteral("schema"), QStringLiteral("openstitch.batch/1")},
+                                  {QStringLiteral("operations"), QJsonArray{op}}})
+            .toJson(QJsonDocument::Compact);
+    const auto result =
+        session.applyBatch(batch.toStdString(), adding ? "Créer un texte" : "Modifier le texte");
+    if (!result.committed) {
+        const auto& outcomes = result.report.outcomes;
+        return outcomes.empty() ? tr("Impossible de produire ce texte.")
+                                : qs(outcomes.back().message);
+    }
+    const auto created = createdObjectIds(result.report);
+    ObjectId owner{id.toULongLong()};
+    if (adding && !created.empty()) {
+        const auto* letter = session.project().findObject(ObjectId{created.front()});
+        owner = letter && letter->text_owner ? *letter->text_owner : ObjectId{created.front()};
+    }
+    if (!studio_.selectTextBlock(QString::number(owner.value))) {
+        session.selection().clear();
+    }
+    emit ran(adding ? QStringLiteral("text.add") : QStringLiteral("text.edit"), true);
+    return {};
 }
 
 QString ActionController::finish(const ActionDef& def, bool ok, const QString& message) {

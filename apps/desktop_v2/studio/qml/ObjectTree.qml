@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import "."
 
 // Arbre documentaire : calques (du dessus au fond) > groupes > objets, dans l'ordre de couture.
@@ -90,7 +91,7 @@ Item {
         if (needle.length > 0) {
             // Recherche : liste plate des objets dont le nom contient le texte.
             for (let i = 0; i < tree.length; ++i)
-                if (tree[i].kind === "object" && tree[i].label.toLowerCase().indexOf(needle) >= 0)
+                if ((tree[i].kind === "object" || tree[i].kind === "text") && tree[i].label.toLowerCase().indexOf(needle) >= 0)
                     rows.push(tree[i])
             return { rows: rows, counts: {} }
         }
@@ -105,12 +106,12 @@ Item {
                 for (const parent of stack)
                     counts[parent.key] = (counts[parent.key] || 0) + 1
             else
-                stack.push({ depth: r.depth, key: r.kind + ":" + r.id })
+                stack.push({ depth: r.depth, key: r.foldKey || (r.kind + ":" + r.id) })
             if (hideBelow >= 0 && r.depth > hideBelow)
                 continue
             hideBelow = -1
             rows.push(r)
-            if (r.kind !== "object" && root.collapsed[r.kind + ":" + r.id])
+            if (r.kind !== "object" && root.collapsed[r.foldKey || (r.kind + ":" + r.id)])
                 hideBelow = r.depth
         }
         return { rows: rows, counts: counts }
@@ -143,8 +144,9 @@ Item {
                                                     && studio.primarySelectionId === modelData.id
             readonly property bool isLayer: modelData.kind === "layer"
             readonly property bool isGroup: modelData.kind === "group"
+            readonly property bool isText: modelData.kind === "text"
             property bool renaming: false
-            readonly property string foldKey: modelData.kind + ":" + modelData.id
+            readonly property string foldKey: modelData.foldKey || (modelData.kind + ":" + modelData.id)
             readonly property int childCount: isObject ? 0 : (root.folded.counts[foldKey] || 0)
             readonly property bool isCollapsed: !isObject && root.collapsed[foldKey] === true
             Accessible.description: isObject ? "" : (isCollapsed ? qsTr("replié") : qsTr("déplié"))
@@ -158,6 +160,7 @@ Item {
                 if (row.isObject) studio.selectObject(row.modelData.id)
                 else if (row.isLayer) editor.selectByLayer(row.modelData.id)
                 else if (row.isGroup) editor.selectGroup(row.modelData.id)
+                else if (row.isText) studio.selectTextBlock(row.modelData.id)
             }
             width: view.width
             height: 30
@@ -251,12 +254,16 @@ Item {
                         root.clickObject(row.modelData.id, mouse.modifiers)
                     } else if (row.isGroup) {
                         editor.selectGroup(row.modelData.id)
+                    } else if (row.isText) {
+                        studio.selectTextBlock(row.modelData.id)
                     } else if (row.isLayer) {
                         editor.selectByLayer(row.modelData.id)
                     }
                 }
                 onDoubleClicked: {
-                    if (row.isObject || row.isLayer) {
+                    if (row.isText && row.Window.window && typeof row.Window.window.editCanvasText === "function") {
+                        row.Window.window.editCanvasText(row.modelData.vectorId)
+                    } else if (row.isObject || row.isLayer) {
                         row.renaming = true
                         nameEdit.forceActiveFocus()
                     }

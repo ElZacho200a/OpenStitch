@@ -104,6 +104,7 @@ public:
     Q_INVOKABLE bool moveSelection(double dxMm, double dyMm);
     Q_INVOKABLE void openProject(const QUrl& url);
     Q_INVOKABLE void selectObject(const QString& id, bool toggle = false);
+    Q_INVOKABLE bool selectTextBlock(const QString& id);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void cancel();
 signals:
