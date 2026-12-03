@@ -4,6 +4,9 @@
 #include "perf_log.hpp"
 
 #include <QColor>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -17,7 +20,9 @@
 #include "edit_batch.hpp"
 #include "inspector_model.hpp"
 #include "object_labels.hpp"
+#include "openstitch/commands/insert_design_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
+#include "openstitch/commands/text_commands.hpp"
 #include "openstitch/stitch_analysis/project_metrics.hpp"
 #include "shape_resolver.hpp"
 #include "transform_batch.hpp"
@@ -728,9 +733,56 @@ std::string EditController::mergeBatches(const std::vector<std::string>& batches
                        : R"({"schema":"openstitch.batch/1","operations":[)" + ops + "]}";
 }
 
+std::optional<ObjectId> EditController::selectedTextBlock() const {
+    const auto& project = studio_.session().project();
+    std::optional<ObjectId> owner;
+    std::set<ObjectId> shapes;
+    const auto ids = selectedGeometryIds();
+    for (const auto value : ids) {
+        const auto* embroidery = project.findEmbroidery(ObjectId{value});
+        const auto* shape =
+            project.findObject(embroidery ? embroidery->source_vector : ObjectId{value});
+        if (!shape || !shape->text_owner || (owner && owner != shape->text_owner)) {
+            return std::nullopt;
+        }
+        owner = shape->text_owner;
+        shapes.insert(shape->id);
+    }
+    if (owner && std::ranges::any_of(project.vector_objects, [&](const auto& shape) {
+            return shape.text_owner == owner && !shapes.contains(shape.id);
+        })) {
+        return std::nullopt;
+    }
+    return owner;
+}
+
+bool EditController::transformTextBlock(ObjectId owner, PointMm pivot, double degrees,
+                                        double factor) {
+    QJsonObject op{{QStringLiteral("op"), QStringLiteral("transform_text_block")},
+                   {QStringLiteral("text_object"), QJsonValue(static_cast<qint64>(owner.value))},
+                   {QStringLiteral("center_mm"), QJsonArray{pivot.x, pivot.y}},
+                   {QStringLiteral("angle_deg"), degrees},
+                   {QStringLiteral("factor"), factor}};
+    const auto json =
+        QJsonDocument(QJsonObject{{QStringLiteral("schema"), QStringLiteral("openstitch.batch/1")},
+                                  {QStringLiteral("operations"), QJsonArray{op}}})
+            .toJson(QJsonDocument::Compact);
+    return applyBatch(json.toStdString(),
+                      degrees != 0.0 ? QStringLiteral("Pivoter le texte")
+                                     : QStringLiteral("Redimensionner le texte"),
+                      {});
+}
+
 bool EditController::rotate(double degrees) {
-    return applyBatch(batchRotate(selectedGeometryIds(), degrees, selectionCentreModel()),
-                      QStringLiteral("Pivoter"), {});
+    const auto pivot = selectionCentreModel();
+    if (const auto text = selectedTextBlock()) {
+        if (!std::isfinite(degrees) || std::abs(degrees) < 1e-6) {
+            return false;
+        }
+        return transformTextBlock(*text, pivot, degrees, 1.0);
+    }
+    return applyBatch(batchRotate(selectedGeometryIds(), degrees, pivot), QStringLiteral("Pivoter"),
+                      {});
 }
 
 bool EditController::rotateAround(double degrees, double pivotXmm, double pivotYmm) {
@@ -743,6 +795,9 @@ bool EditController::rotateAround(double degrees, double pivotXmm, double pivotY
     if (selectedGeometryIds().empty()) {
         return refuse(QStringLiteral("Pivoter : sélection vide"));
     }
+    if (const auto text = selectedTextBlock()) {
+        return transformTextBlock(*text, {pivotXmm, pivotYmm}, degrees, 1.0);
+    }
     return applyBatch(batchRotate(selectedGeometryIds(), degrees, {pivotXmm, pivotYmm}),
                       QStringLiteral("Pivoter autour d'un centre"), {});
 }
@@ -753,9 +808,12 @@ QVariantMap EditController::selectionCentreMm() const {
 }
 
 bool EditController::rotate90(bool clockwise) {
-    return applyBatch(
-        batchRotate(selectedGeometryIds(), clockwise ? -90.0 : 90.0, selectionCentreModel()),
-        QStringLiteral("Pivoter de 90°"), {});
+    const double degrees = clockwise ? -90.0 : 90.0;
+    if (const auto text = selectedTextBlock()) {
+        return transformTextBlock(*text, selectionCentreModel(), degrees, 1.0);
+    }
+    return applyBatch(batchRotate(selectedGeometryIds(), degrees, selectionCentreModel()),
+                      QStringLiteral("Pivoter de 90°"), {});
 }
 
 bool EditController::mirror(bool horizontal) {
@@ -767,11 +825,50 @@ bool EditController::mirror(bool horizontal) {
 }
 
 bool EditController::scale(double factor, double anchorXmm, double anchorYmm) {
+    if (const auto text = selectedTextBlock()) {
+        if (!std::isfinite(factor) || std::abs(factor - 1.0) < 1e-4 || !std::isfinite(anchorXmm) ||
+            !std::isfinite(anchorYmm)) {
+            return false;
+        }
+        return transformTextBlock(*text, {anchorXmm, -anchorYmm}, 0.0, factor);
+    }
     return applyBatch(batchScale(selectedGeometryIds(), factor, {anchorXmm, -anchorYmm}),
                       QStringLiteral("Redimensionner"), {});
 }
 
 bool EditController::duplicate(double offsetMm) {
+    if (const auto owner = selectedTextBlock()) {
+        auto& session = studio_.session();
+        const auto& project = session.project();
+        if (!std::isfinite(offsetMm) || std::abs(offsetMm) > 1000.0) {
+            return refuse(tr("Décalage de duplication invalide."));
+        }
+        document::Project copy;
+        copy.text_objects.push_back(*project.findText(*owner));
+        std::set<ObjectId> copiedShapes;
+        for (const auto& shape : project.vector_objects) {
+            if (shape.text_owner == owner) {
+                copy.vector_objects.push_back(shape);
+                copiedShapes.insert(shape.id);
+            }
+        }
+        for (const auto& object : project.embroidery_objects) {
+            if (copiedShapes.contains(object.source_vector)) {
+                copy.embroidery_objects.push_back(object);
+            }
+        }
+        const auto offset = to_micrometers(Millimeters{offsetMm});
+        std::string reason;
+        auto command = commands::make_insert_design_command(
+            project, std::move(copy), {offset, Micrometers{-offset.value}}, &reason);
+        if (!command) {
+            return refuse(QString::fromStdString(reason));
+        }
+        session.execute(std::move(command));
+        studio_.selectTextBlock(QString::number(session.project().text_objects.back().id.value));
+        say(tr("Texte dupliqué"));
+        return true;
+    }
     const auto ids = selectedGeometryIds();
     const auto batch = batchDuplicate(ids, {offsetMm, -offsetMm});
     if (batch.empty()) {
@@ -788,6 +885,9 @@ bool EditController::duplicate(double offsetMm) {
 }
 
 bool EditController::deleteSelection() {
+    if (const auto text = selectedTextBlock()) {
+        return removeTextBlock(*text);
+    }
     const auto ids = selectedIds();
     if (ids.empty()) {
         // Aucune broderie visée, mais des formes non brodées (arbre, espace Vecteur) : Suppr les
@@ -826,7 +926,16 @@ bool EditController::removeStitchesOnly() {
         QStringLiteral("Points retirés de %1 objet(s) : forme(s) conservée(s)").arg(ids.size()));
 }
 
+bool EditController::removeTextBlock(ObjectId owner) {
+    studio_.session().execute(std::make_unique<commands::RemoveTextObjectCommand>(owner));
+    say(tr("Texte supprimé"));
+    return true;
+}
+
 bool EditController::deleteShapes() {
+    if (const auto text = selectedTextBlock()) {
+        return removeTextBlock(*text);
+    }
     auto& session = studio_.session();
     auto removal = prepareShapeRemoval(session.project(), session.selection().targets());
     if (!removal.command) {
@@ -1253,6 +1362,8 @@ QVariantList EditController::buildTree() const {
     std::vector<std::uint64_t> calqueOf(project.embroidery_objects.size(), 0);
     std::vector<std::uint64_t> groupOf(project.embroidery_objects.size(), 0);
     std::map<std::uint64_t, std::vector<std::size_t>> members;
+    std::map<std::uint64_t, std::vector<std::size_t>> textMembers;
+    std::vector<std::uint64_t> textOf(project.embroidery_objects.size(), 0);
     for (const auto index : order) {
         const auto& object = project.embroidery_objects[index];
         const auto* calque = project.calqueOfShape(object.source_vector);
@@ -1261,6 +1372,10 @@ QVariantList EditController::buildTree() const {
         groupOf[index] = shape && project.findGroup(shape->group) ? shape->group.value : 0;
         if (groupOf[index] != 0) {
             members[groupOf[index]].push_back(index);
+        }
+        if (shape && shape->text_owner && project.findText(*shape->text_owner)) {
+            textOf[index] = shape->text_owner->value;
+            textMembers[textOf[index]].push_back(index);
         }
     }
     const auto objectRow = [&](const document::EmbroideryObject& object, int depth) {
@@ -1282,15 +1397,41 @@ QVariantList EditController::buildTree() const {
     // Groupes : un en-tête par groupe direct, ses objets dessous (ordre de couture conservé).
     const auto emitScope = [&](std::uint64_t calqueId, bool implicit, int depth) {
         std::set<std::uint64_t> groupsDone;
+        std::set<std::pair<std::uint64_t, std::uint64_t>> textsDone;
+        const auto emitObject = [&](std::size_t index, int rowDepth) {
+            const auto owner = textOf[index];
+            if (owner == 0) {
+                rows.push_back(objectRow(project.embroidery_objects[index], rowDepth));
+                return;
+            }
+            if (!textsDone.emplace(groupOf[index], owner).second) {
+                return;
+            }
+            const auto* text = project.findText(ObjectId{owner});
+            const auto label = QString::fromStdString(text->text).simplified();
+            rows.push_back(QVariantMap{
+                {QStringLiteral("kind"), QStringLiteral("text")},
+                {QStringLiteral("id"), idText(owner)},
+                {QStringLiteral("label"), label},
+                {QStringLiteral("depth"), rowDepth},
+                {QStringLiteral("foldKey"),
+                 QStringLiteral("text:%1:%2:%3").arg(owner).arg(calqueId).arg(groupOf[index])},
+                {QStringLiteral("vectorId"),
+                 idText(project.embroidery_objects[index].source_vector.value)}});
+            for (const auto inner : textMembers[owner]) {
+                if (groupOf[inner] == groupOf[index] && (implicit || calqueOf[inner] == calqueId)) {
+                    rows.push_back(objectRow(project.embroidery_objects[inner], rowDepth + 1));
+                }
+            }
+        };
         for (const auto index : order) {
-            const auto& object = project.embroidery_objects[index];
             if (!implicit && calqueOf[index] != calqueId) {
                 continue;
             }
             const auto groupId = groupOf[index];
             const auto* group = groupId ? project.findGroup(ObjectId{groupId}) : nullptr;
             if (!group) {
-                rows.push_back(objectRow(object, depth));
+                emitObject(index, depth);
                 continue;
             }
             if (!groupsDone.insert(groupId).second) {
@@ -1303,7 +1444,7 @@ QVariantList EditController::buildTree() const {
                             {QStringLiteral("depth"), depth}});
             for (const auto inner : members[groupId]) {
                 if (implicit || calqueOf[inner] == calqueId) {
-                    rows.push_back(objectRow(project.embroidery_objects[inner], depth + 1));
+                    emitObject(inner, depth + 1);
                 }
             }
         }

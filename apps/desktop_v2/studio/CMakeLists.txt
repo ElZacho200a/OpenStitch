@@ -61,7 +61,7 @@ target_include_directories(openstitch_studio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(openstitch_studio_ui PUBLIC openstitch::desktop_v2_core
     openstitch::ai_segmentation openstitch::companion_backends
     openstitch::desktop_v2_live Qt6::Network Qt6::Quick
-    Qt6::QuickControls2 PRIVATE openstitch::warnings
+    Qt6::QuickControls2 PRIVATE openstitch::warnings openstitch::lettering
     # qTriangulate (layers/vector_layer.cpp) : formes vectorielles en triangles pour le GPU.
     Qt6::GuiPrivate
     # QZipReader / QZipWriter (theme_controller.cpp) : import et export des archives de thèmes.
@@ -100,7 +100,7 @@ set(studio_qml_files
     qml/StudioCheckBox.qml qml/StudioSwitch.qml qml/StudioSlider.qml qml/StudioSpinBox.qml
     qml/StudioComboBox.qml qml/StudioCard.qml qml/ThemedSurface.qml qml/StudioPopupBackground.qml
     qml/StudioPopupEnter.qml qml/StudioPopupExit.qml qml/ThemeGallery.qml qml/ThemeSection.qml
-    qml/SectionLabel.qml qml/ActionPalette.qml qml/ObjectTree.qml qml/LayerPanel.qml
+    qml/SectionLabel.qml qml/ActionPalette.qml qml/TextCanvasEditor.qml qml/TextFontMenu.qml qml/ObjectTree.qml qml/LayerPanel.qml
     qml/CanvasContextMenu.qml qml/HoopPopover.qml qml/TransformHandles.qml qml/EditBar.qml qml/FilePanel.qml
     qml/Inspector.qml qml/ParamField.qml qml/ParamSection.qml qml/RecipeCatalog.qml
     qml/DockPanel.qml qml/DockPanelRegistry.qml
@@ -141,7 +141,9 @@ openstitch_deploy_python(openstitch_v2_studio)
 add_custom_command(TARGET openstitch_v2_studio POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/resources/themes"
         "$<TARGET_FILE_DIR:openstitch_v2_studio>/themes"
-    COMMENT "Copy builtin Studio themes")
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/resources/fonts"
+        "$<TARGET_FILE_DIR:openstitch_v2_studio>/fonts"
+    COMMENT "Copy builtin Studio themes and lettering fonts")
 # Rendu photo (RENDER-PBR-01 lot D) : script de lancer de rayons à côté de l'exécutable
 # (<exe>/tools/raytrace), lu par FileController::exportPhotoRender ; Mitsuba reste externe.
 add_custom_command(TARGET openstitch_v2_studio POST_BUILD

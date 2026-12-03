@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "gpu_canvas.hpp"
+
+#include "layers/vector_layer.hpp"
 #include "perf_log.hpp"
 
 #include <QHoverEvent>
@@ -991,7 +993,13 @@ void GpuCanvas::mousePressEvent(QMouseEvent* event) {
             handle_ = handle;
             handleBox_ = selectionRect();
         } else if (hit) {
-            controller_->selectObject(QString::number(*hit), ctrl);
+            const auto& project = controller_->session().project();
+            const auto* object = project.findEmbroidery(ObjectId{*hit});
+            const auto* shape = object ? project.findObject(object->source_vector) : nullptr;
+            if (ctrl || !shape || !shape->text_owner ||
+                !controller_->selectTextBlock(QString::number(shape->text_owner->value))) {
+                controller_->selectObject(QString::number(*hit), ctrl);
+            }
             const Target target{TargetKind::EmbroideryObject, *hit};
             if (!ctrl && editor_ && std::ranges::find(selection_, target) != selection_.end() &&
                 editor_->beginMove()) {
@@ -1242,6 +1250,30 @@ void GpuCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
         }
         event->accept();
         return;
+    }
+    if (controller_ && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier &&
+        !panMode_ && !spaceDown_ && !zoomRectMode_ && !(digitize_ && digitize_->capturesMouse())) {
+        const auto world = camera_.screenToWorld({event->position().x(), event->position().y()});
+        const auto tolerance = 5.0 / camera_.scale();
+        const auto& project = controller_->session().project();
+        const document::VectorObject* vector = nullptr;
+        if (layers_.vectors && !layers_.stitches && vectorLayer_) {
+            if (const auto id = vectorLayer_->pick(world.x, world.y, tolerance)) {
+                vector = project.findObject(ObjectId{*id});
+            }
+        } else if (layers_.stitches && scene_) {
+            if (const auto id = scene_->pick(world.x, world.y, tolerance)) {
+                if (const auto* object = project.findEmbroidery(ObjectId{*id})) {
+                    vector = project.findObject(object->source_vector);
+                }
+            }
+        }
+        if (vector && vector->text_owner && project.findText(*vector->text_owner)) {
+            resetGesture();
+            emit textEditRequested(QString::number(vector->id.value));
+            event->accept();
+            return;
+        }
     }
     QQuickItem::mouseDoubleClickEvent(event);
 }

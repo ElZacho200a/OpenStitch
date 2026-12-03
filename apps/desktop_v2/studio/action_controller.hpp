@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <QObject>
 #include <QString>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -54,6 +56,14 @@ public:
     Q_INVOKABLE [[nodiscard]] QVariantList fields(const QString& id) const;
     // Validates then runs; returns "" on success, otherwise a readable refusal.
     Q_INVOKABLE QString run(const QString& id, const QVariantMap& values);
+    Q_INVOKABLE [[nodiscard]] QString textFontFile(const QUrl& url) const;
+    Q_INVOKABLE [[nodiscard]] QVariantList textFonts() const;
+    // Identifiants et révision transmis comme chaînes pour garder toute leur précision en QML.
+    Q_INVOKABLE [[nodiscard]] QVariantMap textDraft(const QString& vectorId = {}) const;
+    Q_INVOKABLE [[nodiscard]] QVariantMap previewTextDraft(const QString& id,
+                                                           const QVariantMap& changes) const;
+    Q_INVOKABLE QString commitTextDraft(const QString& id, const QString& revision,
+                                        const QVariantMap& changes);
     [[nodiscard]] QString lastMessage() const { return message_; }
     [[nodiscard]] bool lastOk() const { return ok_; }
 signals:
@@ -73,6 +83,7 @@ private:
     QString finish(const ActionDef& def, bool ok, const QString& message);
     StudioController& studio_;
     DocumentSession::Token token_{};
+    mutable std::optional<QVariantList> textFonts_;
     QString message_;
     bool ok_{true};
 };

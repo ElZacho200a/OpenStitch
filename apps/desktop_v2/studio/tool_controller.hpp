@@ -137,7 +137,7 @@ signals:
     // Le dernier objet créé est sélectionné.
     void objectCreated(const QString& id);
     // Outil Texte : clic sur le canevas (mm du modèle, Y vers le haut) ; l'interface ouvre le
-    // formulaire « Ajouter du texte » posé à ce point.
+    // brouillon « Ajouter du texte » posé à ce point.
     void textPlacementRequested(double xMm, double yMm);
 
 private:

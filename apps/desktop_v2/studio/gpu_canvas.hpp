@@ -169,6 +169,7 @@ signals:
     void overlayChanged();
     // Clic droit : position canevas et identifiant de l'objet touché (vide = fond).
     void contextMenuRequested(double x, double y, const QString& objectId);
+    void textEditRequested(const QString& vectorId);
     // Viseur du centre relâché ailleurs : nouveau centre en mm modèle (Y vers le haut).
     void fillCenterDropped(double xMm, double yMm);
     // Double-clic sur un viseur fixé : revenir au centre automatique.

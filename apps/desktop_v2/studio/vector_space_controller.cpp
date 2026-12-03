@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include <algorithm>
 
@@ -96,6 +97,16 @@ VectorSpaceController::~VectorSpaceController() {
 
 int VectorSpaceController::shapeCount() const {
     return static_cast<int>(studio_.session().project().vector_objects.size());
+}
+
+bool VectorSpaceController::hasUnconvertedShapes() const {
+    const auto& project = studio_.session().project();
+    std::set<ObjectId> sewn;
+    for (const auto& object : project.embroidery_objects) {
+        sewn.insert(object.source_vector);
+    }
+    return std::ranges::any_of(project.vector_objects,
+                               [&](const auto& shape) { return !sewn.contains(shape.id); });
 }
 
 void VectorSpaceController::say(const QString& text) {
@@ -370,11 +381,16 @@ QString VectorSpaceController::pickAt(double x, double y, double toleranceMm, bo
 void VectorSpaceController::selectShape(const QString& id, bool toggle) {
     const auto vectorId = id.toULongLong();
     auto& session = studio_.session();
-    if (session.project().findObject(ObjectId{vectorId}) == nullptr) {
+    const auto* shape = session.project().findObject(ObjectId{vectorId});
+    if (shape == nullptr) {
         return;
     }
     // Une forme déjà numérisée est sélectionnée par son objet de broderie : les outils de dessin,
     // d'édition et de nœuds (qui opèrent sur ces objets) agissent alors dessus.
+    if (!toggle && shape->text_owner &&
+        studio_.selectTextBlock(QString::number(shape->text_owner->value))) {
+        return;
+    }
     const auto* object = embroideryOf(session.project(), vectorId);
     const Target target = object ? Target{TargetKind::EmbroideryObject, object->id.value}
                                  : Target{TargetKind::VectorObject, vectorId};

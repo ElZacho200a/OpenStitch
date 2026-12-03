@@ -201,11 +201,33 @@ Window {
         window.persistSession()
     }
     ActionPalette { id: palette }
-    // Outil Texte (T) : un clic sur le canevas ouvre « Ajouter du texte » posé à ce point.
+    function editCanvasText(vectorId) {
+        textCanvasEditor.begin(vectorId, 0, 0)
+    }
+    TextCanvasEditor {
+        id: textCanvasEditor
+        anchors.fill: parent
+        z: 40
+        canvas: window.canvas
+        actionController: typeof actions !== "undefined" ? actions : null
+        threadController: typeof threads !== "undefined" ? threads : null
+        onFinished: {
+            if (window.toolController && window.toolController.activeTool === "text")
+                window.toolController.activeTool = "select"
+            if (window.canvas)
+                window.canvas.forceActiveFocus()
+        }
+    }
+    Connections {
+        target: window.canvas
+        function onTextEditRequested(vectorId) {
+            window.editCanvasText(vectorId)
+        }
+    }
     Connections {
         target: typeof tools !== "undefined" ? tools : null
         function onTextPlacementRequested(xMm, yMm) {
-            palette.openForm("text.add", { "origin_x_mm": String(xMm), "origin_y_mm": String(yMm) })
+            textCanvasEditor.begin("", xMm, yMm)
         }
     }
     // Le texte créé est sélectionné : on quitte l'outil Texte pour que « Modifier le texte » et la
@@ -477,21 +499,21 @@ Window {
         // `ownsKeyboard` : un contrôle composé (barre de fils d'un fondu…) qui gère lui-même
         // flèches, Début/Fin et Suppr ; sans lui, ces touches déplaceraient ou supprimeraient
         // l'objet sélectionné.
-        return !!item && (item.cursorPosition !== undefined || item.stepSize !== undefined ||
+        return textCanvasEditor.visible || !!item && (item.cursorPosition !== undefined || item.stepSize !== undefined ||
                           item.popup !== undefined || item.ownsKeyboard === true)
     }
 
-    Shortcut { sequence: "Ctrl+K"; onActivated: palette.openList() }
-    Shortcut { sequence: "Ctrl+J"; onActivated: companionPanel.openPanel() }
-    Shortcut { sequence: "Ctrl+,"; onActivated: prefsDialog.openDialog() }
-    Shortcut { sequence: "F1"; onActivated: shortcutsSheet.openSheet() }
-    Shortcut { sequence: "Shift+F1"; onActivated: window.dispatch("cmd.help.tool") }
-    Shortcut { sequence: "Ctrl+N"; enabled: !studio.busy; onActivated: filePanel.requestNew() }
-    Shortcut { sequence: "Ctrl+S"; enabled: !studio.busy; onActivated: window.saveProject() }
-    Shortcut { sequence: "Ctrl+Shift+S"; enabled: !studio.busy; onActivated: saveDialog.open() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: studio.canUndo; onActivated: window.undoWithFeedback() }
-    Shortcut { sequence: "Ctrl+Y"; enabled: studio.canRedo; onActivated: window.redoWithFeedback() }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: studio.canRedo; onActivated: window.redoWithFeedback() }
+    Shortcut { sequence: "Ctrl+K"; enabled: !textCanvasEditor.visible; onActivated: palette.openList() }
+    Shortcut { sequence: "Ctrl+J"; enabled: !textCanvasEditor.visible; onActivated: companionPanel.openPanel() }
+    Shortcut { sequence: "Ctrl+,"; enabled: !textCanvasEditor.visible; onActivated: prefsDialog.openDialog() }
+    Shortcut { sequence: "F1"; enabled: !textCanvasEditor.visible; onActivated: shortcutsSheet.openSheet() }
+    Shortcut { sequence: "Shift+F1"; enabled: !textCanvasEditor.visible; onActivated: window.dispatch("cmd.help.tool") }
+    Shortcut { sequence: "Ctrl+N"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: filePanel.requestNew() }
+    Shortcut { sequence: "Ctrl+S"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.saveProject() }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: saveDialog.open() }
+    Shortcut { sequence: "Ctrl+Z"; enabled: !textCanvasEditor.visible && studio.canUndo; onActivated: window.undoWithFeedback() }
+    Shortcut { sequence: "Ctrl+Y"; enabled: !textCanvasEditor.visible && studio.canRedo; onActivated: window.redoWithFeedback() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: !textCanvasEditor.visible && studio.canRedo; onActivated: window.redoWithFeedback() }
     // Arrow keys nudge the selection by 1 mm (Shift: 5 mm); Y is up in model space.
     Shortcut { sequence: "Left"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(-1, 0) }
     Shortcut { sequence: "Right"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(1, 0) }
@@ -501,13 +523,14 @@ Window {
     Shortcut { sequence: "Shift+Right"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(5, 0) }
     Shortcut { sequence: "Shift+Up"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 5) }
     Shortcut { sequence: "Shift+Down"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -5) }
-    Shortcut { sequence: "Ctrl+O"; enabled: !studio.busy; onActivated: window.openProject() }
-    Shortcut { sequence: "F"; onActivated: { if (canvas) canvas.fitDesign() } }
-    Shortcut { sequence: studio.selectionTool.shortcut; onActivated: { if (canvas) canvas.panMode = false } }
-    Shortcut { sequence: studio.panTool.shortcut; onActivated: { if (canvas) canvas.panMode = true } }
+    Shortcut { sequence: "Ctrl+O"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.openProject() }
+    Shortcut { sequence: "F"; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.fitDesign() } }
+    Shortcut { sequence: studio.selectionTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = false } }
+    Shortcut { sequence: studio.panTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = true } }
     // Escape inside a field only leaves the field; it must not silently drop the selection.
     Shortcut {
         sequence: "Escape"
+        enabled: !textCanvasEditor.visible
         onActivated: {
             if (window.keyboardOwnedByControl) { window.activeFocusItem.focus = false; return }
             // L'espace courant quitte d'abord son outil modal (recadrage, pipette, règle…) : un
@@ -520,8 +543,8 @@ Window {
             if (!canvas || !canvas.cancelGesture()) studio.clearSelection()
         }
     }
-    Shortcut { sequence: "Ctrl+A"; onActivated: editor.selectAll() }
-    Shortcut { sequence: "Ctrl+I"; onActivated: editor.invertSelection() }
+    Shortcut { sequence: "Ctrl+A"; enabled: !textCanvasEditor.visible; onActivated: editor.selectAll() }
+    Shortcut { sequence: "Ctrl+I"; enabled: !textCanvasEditor.visible; onActivated: editor.invertSelection() }
     // One focus-independent handler: selected path nodes first, otherwise the selected objects.
     Shortcut {
         sequence: "Delete"
@@ -536,18 +559,18 @@ Window {
         enabled: !window.keyboardOwnedByControl && editor.selectedEmbroideryCount > 0
         onActivated: editor.removeStitchesOnly()
     }
-    Shortcut { sequence: "Ctrl+D"; enabled: studio.hasSelection; onActivated: window.duplicateWithFeedback() }
-    Shortcut { sequence: "Ctrl+G"; enabled: editor.selectedEmbroideryCount > 1; onActivated: editor.group("") }
-    Shortcut { sequence: "Ctrl+Shift+G"; enabled: studio.hasSelection; onActivated: editor.ungroup() }
-    Shortcut { sequence: "Ctrl+R"; enabled: studio.hasSelection; onActivated: editor.rotate90(true) }
-    Shortcut { sequence: "Ctrl+Shift+R"; enabled: studio.hasSelection; onActivated: editor.rotate90(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; enabled: studio.hasSelection; onActivated: editor.mirror(true) }
-    Shortcut { sequence: "Ctrl+Shift+V"; enabled: studio.hasSelection; onActivated: editor.mirror(false) }
+    Shortcut { sequence: "Ctrl+D"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: window.duplicateWithFeedback() }
+    Shortcut { sequence: "Ctrl+G"; enabled: !textCanvasEditor.visible && editor.selectedEmbroideryCount > 1; onActivated: editor.group("") }
+    Shortcut { sequence: "Ctrl+Shift+G"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.ungroup() }
+    Shortcut { sequence: "Ctrl+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(true) }
+    Shortcut { sequence: "Ctrl+Shift+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(false) }
+    Shortcut { sequence: "Ctrl+Shift+H"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(true) }
+    Shortcut { sequence: "Ctrl+Shift+V"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(false) }
     Shortcut { sequence: "PgUp"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("forward") }
     Shortcut { sequence: "PgDown"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("backward") }
     Shortcut { sequence: "End"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("front") }
     Shortcut { sequence: "Home"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("back") }
-    Shortcut { sequence: "I"; enabled: studio.hasSelection; onActivated: editor.eyedropper = !editor.eyedropper }
+    Shortcut { sequence: "I"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.eyedropper = !editor.eyedropper }
     // Ctrl+1..4 (changement d'espace) : Shortcut de SpaceHost.
 
     // Plan de travail : semis de points fixe derrière les cartes et le canevas (transparent).
@@ -896,7 +919,7 @@ Window {
         anchors.rightMargin: Theme.inspectorWidth + 46
         // The FilePanel already owns a centred task toast; never overlap it.
         anchors.bottomMargin: filePanel.notificationVisible ? filePanel.notificationClearance : 48
-        visible: window.feedbackText.length > 0
+        visible: window.feedbackText.length > 0 && !textCanvasEditor.visible
         enabled: false
         implicitWidth: Math.min(440, Math.max(160, feedbackLabel.implicitWidth + 28))
         implicitHeight: feedbackLabel.implicitHeight + 20

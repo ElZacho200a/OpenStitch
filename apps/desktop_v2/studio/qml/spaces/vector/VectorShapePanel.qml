@@ -232,18 +232,19 @@ ColumnLayout {
 
     StudioButton {
         objectName: "vectorConvertButton"
+        visible: panel.stage !== null && (panel.stage.hasUnconvertedShapes || panel.stage.converting)
         Layout.fillWidth: true
         text: panel.stage && panel.stage.converting ? qsTr("Conversion en cours…") : qsTr("② Convertir en broderie")
         // Action principale de l'espace : la seule pleine du panneau.
         emphasized: enabled
         tooltip: qsTr("Crée les objets de broderie des formes qui n'en ont pas encore")
-        enabled: panel.stage !== null && panel.stage.shapeCount > 0 && !panel.stage.converting
+        enabled: panel.stage !== null && panel.stage.hasUnconvertedShapes && !panel.stage.converting
         onClicked: panel.convertOptionsOpen = !panel.convertOptionsOpen
     }
     // Choix avant conversion : par défaut, aucune déformation des contours vectoriels.
     Rectangle {
         objectName: "vectorConvertOptions"
-        visible: panel.convertOptionsOpen
+        visible: panel.convertOptionsOpen && panel.stage !== null && panel.stage.hasUnconvertedShapes
         Layout.fillWidth: true
         implicitHeight: convertColumn.implicitHeight + 2 * Theme.panelPadding
         radius: Theme.radius

@@ -645,7 +645,7 @@ bool ToolController::press(double x, double y, double pxPerMm, Qt::KeyboardModif
     if (tool_ == QStringLiteral("bucket"))
         return bucket_.begin(raw);
     if (tool_ == QStringLiteral("text")) {
-        // Le formulaire « Ajouter du texte » (palette d'actions) s'ouvre côté QML, avec ce point
+        // L'éditeur de texte s'ouvre côté QML, avec ce point
         // comme ligne de base ; rien n'est créé avant sa validation.
         const PointMm at = snapped(raw);
         emit textPlacementRequested(at.x, at.y);

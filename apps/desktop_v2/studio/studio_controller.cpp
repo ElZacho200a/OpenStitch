@@ -411,6 +411,27 @@ void StudioController::selectObject(const QString& id, bool toggle) {
     }
 }
 
+bool StudioController::selectTextBlock(const QString& id) {
+    const auto& project = session_.project();
+    const ObjectId owner{id.toULongLong()};
+    if (!project.findText(owner)) {
+        return false;
+    }
+    std::vector<Target> targets;
+    for (const auto& object : project.embroidery_objects) {
+        const auto* shape = project.findObject(object.source_vector);
+        if (shape && shape->text_owner == owner && object.visible && shape->visible &&
+            project.calqueVisible(object) && !project.shapeEditLocked(shape->id)) {
+            targets.push_back({TargetKind::EmbroideryObject, object.id.value});
+        }
+    }
+    if (targets.empty()) {
+        return false;
+    }
+    session_.selection().replace(std::move(targets));
+    return true;
+}
+
 void StudioController::clearSelection() {
     session_.selection().clear();
 }

@@ -29,6 +29,7 @@ class GpuCanvas;
 class VectorSpaceController : public QObject {
     Q_OBJECT
     Q_PROPERTY(int shapeCount READ shapeCount NOTIFY layerChanged)
+    Q_PROPERTY(bool hasUnconvertedShapes READ hasUnconvertedShapes NOTIFY layerChanged)
     // Précision de la vectorisation (V1) : tolérance de simplification en mm (polygones), ou
     // courbes de Bézier avec un écart maximal en pixels. Appliquée à updateFromSegmentation().
     Q_PROPERTY(double precisionMm READ precisionMm WRITE setPrecisionMm NOTIFY optionsChanged)
@@ -58,6 +59,7 @@ public:
     static constexpr std::size_t kSyncShapeLimit = 150;
 
     [[nodiscard]] int shapeCount() const;
+    [[nodiscard]] bool hasUnconvertedShapes() const;
     [[nodiscard]] int layerBuildCount() const { return builds_; }
     [[nodiscard]] int layerCacheHits() const { return cacheHits_; }
     [[nodiscard]] bool layerPending() const { return pending_; }

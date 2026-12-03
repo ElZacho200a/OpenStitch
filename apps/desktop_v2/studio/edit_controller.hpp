@@ -188,6 +188,9 @@ private:
     // les broderies de `selectedIds` PLUS les formes non brodées sélectionnées (les opérations
     // `project_ops` correspondantes acceptent une forme vectorielle).
     [[nodiscard]] std::vector<std::uint64_t> selectedGeometryIds() const;
+    [[nodiscard]] std::optional<ObjectId> selectedTextBlock() const;
+    bool transformTextBlock(ObjectId owner, PointMm pivot, double degrees, double factor);
+    bool removeTextBlock(ObjectId owner);
     // Remplace (ou complète) la sélection par des identifiants de broderie OU de forme.
     void selectMixedIds(const std::vector<std::uint64_t>& ids, bool additive = false);
     // Inversion par FORMES (espace Vecteur) : toute forme saisissable non désignée par la
