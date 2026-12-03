@@ -1009,8 +1009,10 @@ Window {
                 property string editError: ""
 
                 function resetFields() {
-                    widthField.text = ""
-                    heightField.text = ""
+                    if (widthField)
+                        widthField.text = ""
+                    if (heightField)
+                        heightField.text = ""
                     editError = ""
                 }
                 function resizeSelection(axis, text) {
@@ -1024,6 +1026,10 @@ Window {
                         return false
                     }
                     const factor = value / oldSize
+                    if (!Number.isFinite(factor) || factor <= 0) {
+                        editError = qsTr("Cette dimension est hors limites.")
+                        return false
+                    }
                     if (Math.abs(factor - 1) < 0.0001) {
                         resetFields()
                         return true
@@ -1066,7 +1072,7 @@ Window {
                         // le mode image doit rester une navigation, sans toucher à la sélection.
                         simpleCanvas.panMode = showSource
                     }
-                    if (colourDialog.visible)
+                    if (colourDialog && colourDialog.visible)
                         colourDialog.close()
                 }
                 Connections {
@@ -1081,7 +1087,11 @@ Window {
                     id: colourDialog
                     objectName: "simpleColourDialog"
                     title: qsTr("Couleur de la sélection")
-                    onAccepted: simpleRoot.applyColour(selectedColor.toString())
+                    property int openedRevision: -1
+                    onAccepted: {
+                        if (simpleRoot.canColour && openedRevision === simpleRoot.colourController.revision)
+                            simpleRoot.applyColour(selectedColor.toString())
+                    }
                 }
 
                 function attachSource() {
@@ -1170,41 +1180,41 @@ Window {
                             Layout.fillHeight: true
                             GpuCanvas {
                                 id: simpleCanvas
-                            objectName: "simpleCanvas"
-                            anchors.fill: parent
-                            controller: studio
-                            // Même éditeur que le mode Expert, sans outils de nœuds ni digitizer.
-                            editor: simpleRoot.showSource || studio.busy ? null : window.editController
-                            layers: ({ sourceImage: simpleRoot.showSource,
-                                       regions: false, vectors: false,
-                                       stitches: !simpleRoot.showSource,
-                                       selectionOverlays: !simpleRoot.showSource })
-                            focus: true
-                        }
-                        TransformHandles {
-                            anchors.fill: parent
-                            canvas: simpleCanvas
-                            visible: simpleRoot.canEdit && !simpleCanvas.panMode
-                        }
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 32, 400)
-                            visible: !simpleRoot.hasImage && !simpleRoot.hasEmbroidery
-                            StudioLabel {
-                                Layout.fillWidth: true
-                                text: qsTr("Aucune image ou broderie à afficher. Ouvrez un fichier ou retrouvez les formes de votre projet en mode Expert.")
-                                wrapMode: Text.WordWrap
+                                objectName: "simpleCanvas"
+                                anchors.fill: parent
+                                controller: studio
+                                // Même éditeur que le mode Expert, sans outils de nœuds ni digitizer.
+                                editor: simpleRoot.showSource || studio.busy ? null : window.editController
+                                layers: ({ sourceImage: simpleRoot.showSource,
+                                           regions: false, vectors: false,
+                                           stitches: !simpleRoot.showSource,
+                                           selectionOverlays: !simpleRoot.showSource })
+                                focus: true
                             }
-                            StudioButton {
-                                objectName: "simpleEmptyOpenButton"
-                                text: qsTr("Ouvrir")
-                                emphasized: true
-                                enabled: !studio.busy
-                                Layout.alignment: Qt.AlignHCenter
-                                onClicked: window.openProject()
+                            TransformHandles {
+                                anchors.fill: parent
+                                canvas: simpleCanvas
+                                visible: simpleRoot.canEdit && !simpleCanvas.panMode
+                            }
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 32, 400)
+                                visible: !simpleRoot.hasImage && !simpleRoot.hasEmbroidery
+                                StudioLabel {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Aucune image ou broderie à afficher. Ouvrez un fichier ou retrouvez les formes de votre projet en mode Expert.")
+                                    wrapMode: Text.WordWrap
+                                }
+                                StudioButton {
+                                    objectName: "simpleEmptyOpenButton"
+                                    text: qsTr("Ouvrir")
+                                    emphasized: true
+                                    enabled: !studio.busy
+                                    Layout.alignment: Qt.AlignHCenter
+                                    onClicked: window.openProject()
+                                }
                             }
                         }
-                    }
                         StudioCard {
                             objectName: "simpleInspector"
                             visible: simpleRoot.hasEmbroidery && !simpleRoot.showSource
@@ -1325,6 +1335,7 @@ Window {
                                                 onClicked: {
                                                     if (simpleRoot.colourController.colour !== "")
                                                         colourDialog.selectedColor = simpleRoot.colourController.colour
+                                                    colourDialog.openedRevision = simpleRoot.colourController.revision
                                                     colourDialog.open()
                                                 }
                                             }
