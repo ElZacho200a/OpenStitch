@@ -16,6 +16,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cmath>
 #include <deque>
 #include <filesystem>
 
@@ -24,6 +25,7 @@
 #include "edit_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "help_controller.hpp"
+#include "inspector_controller.hpp"
 #include "node_edit.hpp"
 #include "preferences_controller.hpp"
 #include "studio_controller.hpp"
@@ -147,6 +149,7 @@ struct Rig {
     StudioController controller{session};
     ActionController actions{controller};
     EditController editor{controller};
+    InspectorController inspector{controller};
     ToolController tools{controller};
     VectorController vectors{controller};
     PreferencesController prefs{std::filesystem::path(dir.path().toStdWString())};
@@ -233,6 +236,7 @@ private slots:
     void preferencesPersistAndRestore();
     void experienceModePersistsIndependently();
     void experienceModeSwitchPreservesDocument();
+    void simpleEditsAreUndoable();
     void helpIsGeneratedFromDefinitions();
     void companionApproveIsOneUndoStep();
     void companionRejectChangesNothing();
@@ -254,6 +258,7 @@ void StudioCompanionTest::open(Rig& rig, bool withWindow) {
     ctx->setContextProperty(QStringLiteral("studio"), &rig.controller);
     ctx->setContextProperty(QStringLiteral("actions"), &rig.actions);
     ctx->setContextProperty(QStringLiteral("editor"), &rig.editor);
+    ctx->setContextProperty(QStringLiteral("inspector"), &rig.inspector);
     ctx->setContextProperty(QStringLiteral("tools"), &rig.tools);
     ctx->setContextProperty(QStringLiteral("vectors"), &rig.vectors);
     ctx->setContextProperty(QStringLiteral("prefs"), &rig.prefs);
@@ -614,6 +619,60 @@ void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
         QVERIFY(rig.session.undoNames() == undo);
         QVERIFY(rig.session.selection().targets() == selection);
     }
+}
+
+void StudioCompanionTest::simpleEditsAreUndoable() {
+    Rig rig;
+    open(rig);
+    auto* mode = deepItem(rig.window->contentItem(), QStringLiteral("modeSimpleButton"));
+    QVERIFY(mode);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      mode->mapToScene(mode->boundingRect().center()).toPoint());
+    QTRY_VERIFY(rig.window->property("simpleMode").toBool());
+    rig.controller.selectObject(QStringLiteral("101"));
+    auto* root = deepItem(rig.window->contentItem(), QStringLiteral("simpleSpace"));
+    QVERIFY(root);
+    QTRY_VERIFY(root->property("canEdit").toBool());
+    const auto count = rig.session.project().embroidery_objects.size();
+    const auto original = rig.session.project().embroidery_objects.front().rgb;
+    const auto other = rig.session.project().embroidery_objects.back().rgb;
+    const auto undoCount = rig.session.undoNames().size();
+    auto* width = deepItem(rig.window->contentItem(), QStringLiteral("simpleWidthField"));
+    auto* apply = deepItem(rig.window->contentItem(), QStringLiteral("simpleApplyWidthButton"));
+    QVERIFY(width && apply);
+    const auto initialWidth = rig.editor.selectionBox().value(QStringLiteral("width")).toDouble();
+    QVERIFY(initialWidth > 0);
+    QVERIFY(width->setProperty("text", QStringLiteral("-1")));
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      apply->mapToScene(apply->boundingRect().center()).toPoint());
+    QCOMPARE(rig.session.undoNames().size(), undoCount);
+    QVERIFY(width->setProperty("text", QString::number(initialWidth / 2.0)));
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      apply->mapToScene(apply->boundingRect().center()).toPoint());
+    QTRY_COMPARE(rig.session.undoNames().size(), undoCount + 1);
+    settle(rig);
+    QVERIFY(std::abs(rig.editor.selectionBox().value(QStringLiteral("width")).toDouble() -
+                     initialWidth / 2.0) < 0.2);
+    rig.controller.undo();
+    settle(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    QVariant result;
+    QVERIFY(QMetaObject::invokeMethod(root, "applyColour", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("#ff0000")))));
+    QVERIFY(result.toBool());
+    QCOMPARE(rig.session.project().embroidery_objects.front().rgb,
+             (std::array<std::uint8_t, 3>{255, 0, 0}));
+    QCOMPARE(rig.session.project().embroidery_objects.back().rgb, other);
+    rig.controller.undo();
+    QCOMPARE(rig.session.project().embroidery_objects.front().rgb, original);
+    settle(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    QVariant ignored;
+    QVERIFY(QMetaObject::invokeMethod(root, "runEdit", Q_RETURN_ARG(QVariant, ignored),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("duplicate")))));
+    QCOMPARE(rig.session.project().embroidery_objects.size(), count + 1);
+    rig.controller.undo();
+    QCOMPARE(rig.session.project().embroidery_objects.size(), count);
 }
 
 void StudioCompanionTest::helpIsGeneratedFromDefinitions() {
