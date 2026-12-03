@@ -46,9 +46,12 @@ Window {
     readonly property var workspaceController: workspaceCtl
     property bool simpleMode: false
     property var modeCamera: ({})
-    readonly property var spaceHost: !simpleMode ? workspaceLoader.item : null
+    readonly property var spaceHost: !simpleMode && workspaceLoader.item
+                                    && workspaceLoader.item.objectName === "spaceHost"
+                                    ? workspaceLoader.item : null
     readonly property var canvas: workspaceLoader.item ? workspaceLoader.item.canvas : null
-    readonly property var historyHub: spaceHost ? spaceHost.historyPanel : null
+    readonly property var historyHub: spaceHost && spaceHost.historyPanel
+                                       ? spaceHost.historyPanel : null
     WorkspaceController { id: workspaceCtl; controller: studio }
 
     function applyExperienceMode(simple) {
@@ -62,7 +65,8 @@ Window {
             spaceHost.resetControllerTools()
         editor.eyedropper = false
         if (typeof view !== "undefined" && view !== null) {
-            view.stopSimulation()
+            if (view.simActive || view.playing)
+                view.stopSimulation()
             view.attachCanvas(null)
         }
         panelsMenu.close()
@@ -86,10 +90,15 @@ Window {
         const item = workspaceLoader.item
         if (!item || !item.canvas)
             return
-        if (simpleMode && item.objectName === "simpleSpace")
+        if (simpleMode && item.objectName === "simpleSpace") {
+            // Les filtres, guides et cartes techniques du ViewController expert ne doivent
+            // pas masquer la broderie dans le mode Simple. Un rendu réaliste isolé suivra.
             item.attachSource()
-        if (typeof view !== "undefined" && view !== null)
+            if (typeof view !== "undefined" && view !== null)
+                view.attachCanvas(null)
+        } else if (typeof view !== "undefined" && view !== null) {
             view.attachCanvas(item.canvas)
+        }
         if (modeCamera.zoom !== undefined)
             item.canvas.restoreViewState(modeCamera)
         modeCamera = ({})
@@ -239,8 +248,17 @@ Window {
         // A raster import is an image-only operation: enter the first workspace
         // after the project has been successfully adopted.
         onImageImported: {
-            if (!window.simpleMode)
+            if (!window.simpleMode) {
                 workspaceCtl.setCurrent("image")
+            } else {
+                Qt.callLater(function() {
+                    const item = workspaceLoader.item
+                    if (window.simpleMode && item && item.objectName === "simpleSpace") {
+                        item.requestedView = "source"
+                        item.fit()
+                    }
+                })
+            }
             window.showFeedback(qsTr("Image importée"), "success")
         }
         onQuitApproved: {
@@ -524,7 +542,10 @@ Window {
         case "cmd.arrange.backward": editor.stack("backward"); break
         case "cmd.arrange.front": editor.stack("front"); break
         case "cmd.arrange.back": editor.stack("back"); break
-        case "cmd.view.fit": if (canvas) canvas.fitDesign(); break
+        case "cmd.view.fit":
+            if (simpleMode && workspaceLoader.item) workspaceLoader.item.fit()
+            else if (canvas) canvas.fitDesign()
+            break
         case "cmd.view.zoom-in": if (canvas) canvas.zoomAt(1.25, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-out": if (canvas) canvas.zoomAt(0.8, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-selection": if (canvas) canvas.zoomToSelection(); break
@@ -595,7 +616,16 @@ Window {
     Shortcut { sequence: "Shift+Up"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 5) }
     Shortcut { sequence: "Shift+Down"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -5) }
     Shortcut { sequence: "Ctrl+O"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.openProject() }
-    Shortcut { sequence: "F"; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.fitDesign() } }
+    Shortcut {
+        sequence: "F"
+        enabled: !textCanvasEditor.visible
+        onActivated: {
+            if (window.simpleMode && workspaceLoader.item)
+                workspaceLoader.item.fit()
+            else if (canvas)
+                canvas.fitDesign()
+        }
+    }
     Shortcut { sequence: studio.selectionTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = false } }
     Shortcut { sequence: studio.panTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = true } }
     // Escape inside a field only leaves the field; it must not silently drop the selection.
@@ -863,7 +893,7 @@ Window {
                 }
                 StudioButton {
                     objectName: "prefsButton"
-                    visible: !headerCard.compact
+                    visible: window.simpleMode || !headerCard.compact
                     text: qsTr("Préférences")
                     quiet: true
                     tooltip: qsTr("Préférences : thème, densité, animations, compagnon IA")
@@ -884,7 +914,7 @@ Window {
 
                 StudioButton {
                     objectName: "saveProjectButton"
-                    text: headerCard.compact ? "" : (window.saveConfirmed ? qsTr("Enregistré") : qsTr("Enregistrer"))
+                    text: headerCard.compact && !window.simpleMode ? "" : (window.saveConfirmed ? qsTr("Enregistré") : qsTr("Enregistrer"))
                     iconName: window.saveConfirmed ? "check" : "save"
                     // L'action pleine n'apparaît que lorsqu'il y a réellement quelque chose à enregistrer.
                     emphasized: studio.dirty
@@ -1044,7 +1074,7 @@ Window {
                             visible: !simpleRoot.hasImage && !simpleRoot.hasEmbroidery
                             StudioLabel {
                                 Layout.fillWidth: true
-                                text: qsTr("Commencez par ouvrir une image ou une broderie.")
+                                text: qsTr("Aucune image ou broderie à afficher. Ouvrez un fichier ou retrouvez les formes de votre projet en mode Expert.")
                                 wrapMode: Text.WordWrap
                             }
                             StudioButton {
