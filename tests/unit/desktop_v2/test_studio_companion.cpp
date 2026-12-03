@@ -656,6 +656,7 @@ void StudioCompanionTest::simpleEditsAreUndoable() {
     rig.controller.undo();
     settle(rig);
     rig.controller.selectObject(QStringLiteral("101"));
+    QTRY_VERIFY(root->property("canColour").toBool());
     QVariant result;
     QVERIFY(QMetaObject::invokeMethod(root, "applyColour", Q_RETURN_ARG(QVariant, result),
                                       Q_ARG(QVariant, QVariant(QStringLiteral("#ff0000")))));
@@ -667,6 +668,7 @@ void StudioCompanionTest::simpleEditsAreUndoable() {
     QCOMPARE(rig.session.project().embroidery_objects.front().rgb, original);
     settle(rig);
     rig.controller.selectObject(QStringLiteral("101"));
+    QTRY_VERIFY(root->property("canEdit").toBool());
     QVariant ignored;
     QVERIFY(QMetaObject::invokeMethod(root, "runEdit", Q_RETURN_ARG(QVariant, ignored),
                                       Q_ARG(QVariant, QVariant(QStringLiteral("duplicate")))));
