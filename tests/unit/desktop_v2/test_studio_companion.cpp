@@ -232,6 +232,7 @@ private slots:
     void paletteCommandsRunThroughTheWindowDispatcher();
     void preferencesPersistAndRestore();
     void experienceModePersistsIndependently();
+    void experienceModeSwitchPreservesDocument();
     void helpIsGeneratedFromDefinitions();
     void companionApproveIsOneUndoStep();
     void companionRejectChangesNothing();
@@ -566,6 +567,44 @@ void StudioCompanionTest::experienceModePersistsIndependently() {
     }
     PreferencesController invalidMode(path);
     QCOMPARE(invalidMode.experienceMode(), QStringLiteral("expert"));
+}
+
+void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
+    Rig rig;
+    open(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    const auto revision = rig.session.revision();
+    const auto undo = rig.session.undoNames();
+    const auto selection = rig.session.selection().targets();
+    auto* workspace = rig.window->property("workspaceController").value<QObject*>();
+    QVERIFY(workspace);
+    const auto expertSpace = workspace->property("current");
+    for (int i = 0; i < 20; ++i) {
+        auto* simple = deepItem(rig.window->contentItem(), QStringLiteral("modeSimpleButton"));
+        QVERIFY(simple);
+        QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                          simple->mapToScene(simple->boundingRect().center()).toPoint());
+        QTRY_VERIFY(rig.window->property("simpleMode").toBool());
+        QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
+        QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("simple"));
+        QVERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("spaceTabs")));
+        QCOMPARE(rig.session.revision(), revision);
+        QVERIFY(rig.session.undoNames() == undo);
+        QVERIFY(rig.session.selection().targets() == selection);
+        auto* expert = deepItem(rig.window->contentItem(), QStringLiteral("modeExpertButton"));
+        QVERIFY(expert);
+        QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                          expert->mapToScene(expert->boundingRect().center()).toPoint());
+        QTRY_VERIFY(!rig.window->property("simpleMode").toBool());
+        QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
+        QCOMPARE(workspace->property("current"), expertSpace);
+        QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("expert"));
+        QCOMPARE(rig.session.revision(), revision);
+        QVERIFY(rig.session.undoNames() == undo);
+        QVERIFY(rig.session.selection().targets() == selection);
+    }
 }
 
 void StudioCompanionTest::helpIsGeneratedFromDefinitions() {
