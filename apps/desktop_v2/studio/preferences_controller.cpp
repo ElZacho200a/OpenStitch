@@ -12,7 +12,7 @@
 namespace openstitch::desktop_v2::studio {
 
 namespace {
-constexpr const char* kSessionKeys[] = {"file", "workspace", "editOpen", "treeMode", "zoom"};
+constexpr const char* kSessionKeys[] = {"file", "workspace", "space", "editOpen", "treeMode", "zoom"};
 
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == '\r' || s.back() == ' ')) {
