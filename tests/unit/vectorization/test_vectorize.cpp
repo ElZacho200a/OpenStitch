@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <stop_token>
+#include <string>
 
+#include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/vectorization/vectorize.hpp"
 
@@ -56,25 +58,15 @@ TEST_CASE("anneau -> un PathSet avec exterieur et un trou") {
     REQUIRE(red.has_value());
 
     const VectorizeOptions options{.mm_per_px = Millimeters{1.0},
-                                   .simplify_tolerance = Micrometers{200}};
+                                   .simplify_tolerance = Micrometers{0}};
     const auto sets = vectorize_region(*seg, *red, options);
     REQUIRE(sets.has_value());
     REQUIRE(sets->size() == 1);
-    CHECK((*sets)[0].holes.size() == 1);
-
-    // Aire exterieure ~ 16x16 mm = 256 mm² (contour par centres de pixels :
-    // ~15x15 = 225 mm²). Trou nominal 6x6 = 36 mm² : le contour d'un trou
-    // (RETR_CCOMP) longe les pixels adjacents, soit ~7x7 = 49 mm².
-    const double outerArea = std::abs(geometry::signed_area_um2((*sets)[0].outer)) / 1e6;
-    const double holeArea = std::abs(geometry::signed_area_um2((*sets)[0].holes[0])) / 1e6;
-    CHECK(outerArea > 180.0);
-    CHECK(outerArea < 260.0);
-    CHECK(holeArea > 20.0);
-    CHECK(holeArea < 55.0);
-    CHECK(holeArea < outerArea);
-
-    // La simplification reduit le rectangle a une poignee de noeuds.
-    CHECK((*sets)[0].outer.nodes.size() <= 8);
+    REQUIRE((*sets)[0].holes.size() == 1);
+    CHECK(std::abs(geometry::signed_area_um2((*sets)[0].outer)) == 256'000'000.0);
+    CHECK(std::abs(geometry::signed_area_um2((*sets)[0].holes[0])) == 36'000'000.0);
+    CHECK(geometry::path_set_area_um2((*sets)[0]) == 220'000'000.0);
+    CHECK((*sets)[0].outer.nodes.size() == 4);
 }
 
 TEST_CASE("coordonnees physiques : centre de l'image = origine, Y vers le haut") {
@@ -157,55 +149,24 @@ image::Image disc_image(int size, int r, int hole) {
     return img;
 }
 
-std::size_t total_nodes(const std::vector<geometry::PathSet>& sets) {
-    std::size_t n = 0;
-    for (const auto& s : sets) {
-        n += s.outer.nodes.size();
-        for (const auto& h : s.holes) {
-            n += h.nodes.size();
-        }
-    }
-    return n;
-}
-
 } // namespace
 
-TEST_CASE("courbes : un disque tient en au moins 3 fois moins de noeuds qu'en polygone") {
-    const auto img = disc_image(240, 100, 0);
-    const auto seg = segmentation::segment(img, {.max_colors = 2, .min_region_px = 1});
+TEST_CASE("courbes : repli exact si le disque serait deforme") {
+    const auto seg =
+        segmentation::segment(disc_image(240, 100, 0), {.max_colors = 2, .min_region_px = 1});
     REQUIRE(seg.has_value());
     const auto red = segmentation::region_at(*seg, 120, 120);
     REQUIRE(red.has_value());
 
-    constexpr double kMmPerPx = 0.2646; // 96 dpi
-    const Micrometers tol{400};         // ~1,5 px
-    const VectorizeOptions poly{.mm_per_px = Millimeters{kMmPerPx}, .simplify_tolerance = tol};
-    VectorizeOptions curved = poly;
-    curved.curve_tolerance = tol;
-
-    const auto a = vectorize_region(*seg, *red, poly);
+    const VectorizeOptions exact{.mm_per_px = Millimeters{0.2646},
+                                 .simplify_tolerance = Micrometers{0}};
+    auto curved = exact;
+    curved.curve_tolerance = Micrometers{400};
+    const auto a = vectorize_region(*seg, *red, exact);
     const auto b = vectorize_region(*seg, *red, curved);
     REQUIRE(a.has_value());
     REQUIRE(b.has_value());
-    REQUIRE(b->size() == 1);
-
-    // Critere de la feuille de route : nombre de noeuds divise par >= 3.
-    CHECK(total_nodes(*b) * 3 <= total_nodes(*a));
-    // Les courbes sont bien presentes (tangentes de Bezier).
-    bool any_curve = false;
-    for (const auto& nd : (*b)[0].outer.nodes) {
-        any_curve = any_curve || nd.tan_out.has_value();
-    }
-    CHECK(any_curve);
-    // Meme emprise et meme aire qu'en polygone (a quelques % pres).
-    const double areaPoly = std::abs(geometry::signed_area_um2((*a)[0].outer));
-    const geometry::Polyline flat = geometry::flatten((*b)[0].outer, Micrometers{20});
-    geometry::Path flatPath;
-    for (const Vec2um& p : flat.points) {
-        flatPath.nodes.push_back({p, geometry::NodeType::Corner, std::nullopt, std::nullopt});
-    }
-    const double areaCurve = std::abs(geometry::signed_area_um2(flatPath));
-    CHECK(areaCurve == Catch::Approx(areaPoly).epsilon(0.03));
+    CHECK(*a == *b);
 }
 
 TEST_CASE("courbes : un anneau garde son trou, resultat deterministe, defaut inchange") {
@@ -226,14 +187,12 @@ TEST_CASE("courbes : un anneau garde son trou, resultat deterministe, defaut inc
     CHECK((*a)[0].holes.size() == 1);
     CHECK(*a == *b);
 
-    // curve_tolerance = 0 (defaut) : strictement le comportement polygonal historique.
+    // Les deux réglages conservent les mêmes frontières exactes.
     const VectorizeOptions legacy{.mm_per_px = Millimeters{0.2646},
                                   .simplify_tolerance = Micrometers{400}};
     const auto p = vectorize_region(*seg, *red, legacy);
     REQUIRE(p.has_value());
-    for (const auto& nd : (*p)[0].outer.nodes) {
-        CHECK_FALSE(nd.tan_out.has_value());
-    }
+    CHECK(*p == *a);
 }
 
 TEST_CASE("vectorize_region : annulation avant calcul sans geometrie partielle", "[task]") {
@@ -365,77 +324,146 @@ TEST_CASE("is_overlap_grown_contour : bande fine oui, fusion ou retouche non") {
 
 namespace {
 
-// Disque rouge (rayon 40 px) sur fond blanc, 100x100.
-image::Image disc_image() {
-    image::Image img;
-    img.width = 100;
-    img.height = 100;
-    img.rgba.assign(100 * 100 * 4, 0);
-    for (int y = 0; y < 100; ++y) {
-        for (int x = 0; x < 100; ++x) {
-            const bool in = (x - 50) * (x - 50) + (y - 50) * (y - 50) <= 40 * 40;
-            if (in) {
-                set_px(img, x, y, 220, 30, 30);
-            } else {
-                set_px(img, x, y, 250, 250, 250);
-            }
+// Remplissage pair-impair aux centres des cellules, en coordonnées physiques.
+bool covers(const geometry::Path& path, int x, int y) {
+    bool inside = false;
+    for (std::size_t i = 0; i < path.nodes.size(); ++i) {
+        const auto a = path.nodes[i].pos;
+        const auto b = path.nodes[(i + 1) % path.nodes.size()].pos;
+        if (a.x.value > x && ((a.y.value > y) != (b.y.value > y))) {
+            inside = !inside;
         }
     }
-    return img;
+    return inside;
 }
 
-std::size_t node_count(const std::vector<geometry::PathSet>& sets) {
-    std::size_t n = 0;
-    for (const auto& set : sets) {
-        n += set.outer.nodes.size();
+void check_mask(const std::vector<std::string>& rows, std::size_t components, std::size_t holes) {
+    segmentation::Segmentation seg;
+    seg.width = static_cast<int>(rows.front().size());
+    seg.height = static_cast<int>(rows.size());
+    for (const auto& row : rows) {
+        for (const char pixel : row) {
+            seg.labels.push_back(pixel == '.' ? 0u : static_cast<std::uint32_t>(pixel - '0'));
+        }
     }
-    return n;
-}
+    const auto labelCount = *std::max_element(seg.labels.begin(), seg.labels.end());
+    std::vector<RegionId> ids;
+    for (std::uint32_t label = 1; label <= labelCount; ++label) {
+        ids.push_back(RegionId{label});
+        segmentation::Region region;
+        region.id = ids.back();
+        region.pixel_count =
+            static_cast<std::size_t>(std::count(seg.labels.begin(), seg.labels.end(), label));
+        seg.region_slots.push_back(region);
+    }
 
-segmentation::DetailMask uniform_mask(std::uint8_t value) {
-    segmentation::DetailMask mask;
-    mask.width = 100;
-    mask.height = 100;
-    mask.weights.assign(100 * 100, value);
-    return mask;
+    for (const int umPerPx : {2, 20, 100, 1000}) {
+        INFO("um/px " << umPerPx);
+        VectorizeOptions options{.mm_per_px = Millimeters{umPerPx / 1000.0},
+                                 .simplify_tolerance = Micrometers{0}};
+        const auto exact = vectorize_regions(seg, ids, options);
+        // Une demande d'approximation ne doit pas détruire une surface fine.
+        options.simplify_tolerance = Micrometers{200};
+        options.curve_tolerance = Micrometers{400};
+        segmentation::DetailMask detail;
+        detail.width = seg.width;
+        detail.height = seg.height;
+        detail.weights.assign(seg.labels.size(), 255);
+        options.detail_mask = &detail;
+        const auto requestedFit = vectorize_regions(seg, ids, options);
+
+        std::size_t actualComponents = 0;
+        std::size_t actualHoles = 0;
+        for (std::size_t i = 0; i < exact.size(); ++i) {
+            REQUIRE(exact[i].has_value());
+            REQUIRE(requestedFit[i].has_value());
+            CHECK(*requestedFit[i] == *exact[i]);
+            actualComponents += exact[i]->size();
+            double area = 0;
+            const auto check_path = [](const geometry::Path& path) {
+                REQUIRE(path.closed);
+                REQUIRE(path.nodes.size() >= 4);
+                for (std::size_t n = 0; n < path.nodes.size(); ++n) {
+                    const auto& a = path.nodes[n];
+                    const auto& b = path.nodes[(n + 1) % path.nodes.size()];
+                    CHECK((a.pos.x == b.pos.x || a.pos.y == b.pos.y));
+                    CHECK_FALSE(a.tan_in.has_value());
+                    CHECK_FALSE(a.tan_out.has_value());
+                }
+            };
+            for (const auto& set : *exact[i]) {
+                actualHoles += set.holes.size();
+                area += geometry::path_set_area_um2(set);
+                check_path(set.outer);
+                for (const auto& hole : set.holes) {
+                    check_path(hole);
+                }
+            }
+            CHECK(area ==
+                  static_cast<double>(seg.region_slots[i]->pixel_count) * umPerPx * umPerPx);
+        }
+        CHECK(actualComponents == components);
+        CHECK(actualHoles == holes);
+
+        for (int y = 0; y < seg.height; ++y) {
+            for (int x = 0; x < seg.width; ++x) {
+                INFO("pixel " << x << "," << y);
+                const int modelX = (2 * x + 1 - seg.width) * umPerPx / 2;
+                const int modelY = (seg.height - 2 * y - 1) * umPerPx / 2;
+                const char expected = rows[y][x];
+                for (std::size_t i = 0; i < exact.size(); ++i) {
+                    int coverage = 0;
+                    for (const auto& set : *exact[i]) {
+                        if (covers(set.outer, modelX, modelY) &&
+                            std::none_of(set.holes.begin(), set.holes.end(), [&](const auto& hole) {
+                                return covers(hole, modelX, modelY);
+                            })) {
+                            ++coverage;
+                        }
+                    }
+                    CHECK(coverage == (expected == static_cast<char>('1' + i) ? 1 : 0));
+                }
+            }
+        }
+        if (labelCount == 2) {
+            const auto overlap = geometry::intersect_polygons(*exact[0], *exact[1]);
+            REQUIRE(overlap.has_value());
+            CHECK(overlap->empty());
+        }
+    }
 }
 
 } // namespace
 
-TEST_CASE("zones de detail : une region de detail est vectorisee plus finement") {
-    const auto seg = segmentation::segment(disc_image(), {.max_colors = 2, .min_region_px = 1});
-    REQUIRE(seg.has_value());
-    const auto red = segmentation::region_at(*seg, 50, 50);
-    REQUIRE(red.has_value());
-
-    const auto detail = uniform_mask(255);
-    const auto flat = uniform_mask(0);
-    VectorizeOptions options{.mm_per_px = Millimeters{0.25},
-                             .simplify_tolerance = Micrometers{400}};
-    const auto base = vectorize_region(*seg, *red, options);
-    options.detail_mask = &detail;
-    const auto fine = vectorize_region(*seg, *red, options);
-    options.detail_mask = &flat;
-    const auto stillFlat = vectorize_region(*seg, *red, options);
-    REQUIRE((base.has_value() && fine.has_value() && stillFlat.has_value()));
-
-    CHECK(node_count(*fine) > node_count(*base));       // contour plus fidele en detail
-    CHECK(node_count(*stillFlat) == node_count(*base)); // aplat : inchange
-}
-
-TEST_CASE("zones de detail : masque de mauvaise taille ignore") {
-    const auto seg = segmentation::segment(disc_image(), {.max_colors = 2, .min_region_px = 1});
-    REQUIRE(seg.has_value());
-    const auto red = segmentation::region_at(*seg, 50, 50);
-    segmentation::DetailMask wrong;
-    wrong.width = 10;
-    wrong.height = 10;
-    wrong.weights.assign(100, 255);
-    VectorizeOptions options{.mm_per_px = Millimeters{0.25},
-                             .simplify_tolerance = Micrometers{400}};
-    const auto base = vectorize_region(*seg, *red, options);
-    options.detail_mask = &wrong;
-    const auto ignored = vectorize_region(*seg, *red, options);
-    REQUIRE((base.has_value() && ignored.has_value()));
-    CHECK(node_count(*ignored) == node_count(*base));
+TEST_CASE("surfaces raster exactes : aire et masque restitues", "[vectorization]") {
+    SECTION("pixel isole") {
+        check_mask({"...", ".1.", "..."}, 1, 0);
+    }
+    SECTION("ligne horizontale") {
+        check_mask({std::string(100, '1')}, 1, 0);
+    }
+    SECTION("ligne verticale") {
+        check_mask(std::vector<std::string>(100, "1"), 1, 0);
+    }
+    SECTION("rectangle 2 x 10") {
+        check_mask(std::vector<std::string>(10, ".11."), 1, 0);
+    }
+    SECTION("diagonale") {
+        check_mask({"1....", ".1...", "..1..", "...1.", "....1"}, 5, 0);
+    }
+    SECTION("ramification en T") {
+        check_mask({".....", ".111.", "..1..", "..1.."}, 1, 0);
+    }
+    SECTION("anneau fin") {
+        check_mask({"11111", "1...1", "1...1", "11111"}, 1, 1);
+    }
+    SECTION("bord asymetrique") {
+        check_mask({"11...", "1....", "111..", "....."}, 1, 0);
+    }
+    SECTION("regions adjacentes") {
+        check_mask({"1122", "1222", "1112"}, 2, 0);
+    }
+    SECTION("contact par un coin") {
+        check_mask({"11..", "11..", "..11", "..11"}, 2, 0);
+    }
 }

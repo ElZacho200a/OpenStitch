@@ -22,9 +22,36 @@ def call(cli, *args):
     return data
 
 
+def _boundary_segments(edges):
+    """Trace directed cell edges with the filled area on the right."""
+    steps = ((1, 0), (0, 1), (-1, 0), (0, -1))
+    visited = set()
+    for start in edges:
+        if start in visited:
+            continue
+        x, y, direction = start
+        vertices = []
+        while True:
+            visited.add((x, y, direction))
+            dx, dy = steps[direction]
+            x, y = x + dx, y + dy
+            # At a corner contact, turn around the current pixel first.
+            for turn in (1, 0, -1):
+                next_direction = (direction + turn) % 4
+                if (x, y, next_direction) in edges:
+                    break
+            if direction != next_direction:
+                vertices.append(f"{x},{y}")
+            direction = next_direction
+            if (x, y, direction) == start:
+                break
+        yield "M " + " L ".join(vertices) + " Z"
+
+
 def mask_to_svg(source, destination, width_px, height_px, width_mm, height_mm):
     try:
         import cv2
+        import numpy as np
     except ImportError as exc:
         raise RuntimeError("pip install opencv-python-headless required") from exc
     bitmap = cv2.imread(str(source), cv2.IMREAD_UNCHANGED)
@@ -36,28 +63,24 @@ def mask_to_svg(source, destination, width_px, height_px, width_mm, height_mm):
         binary = bitmap[:, :, 3] > 127
     else:
         binary = cv2.cvtColor(bitmap, cv2.COLOR_BGR2GRAY) > 127
-    contours, hierarchy = cv2.findContours(binary.astype("uint8") * 255,
-                                           cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    if hierarchy is None:
+    count, labels = cv2.connectedComponents(binary.astype("uint8"), connectivity=4)
+    if count == 1:
         raise ValueError(f"Empty mask: {source}")
-    paths = []
-    for i, c in enumerate(contours):
-        if hierarchy[0][i][3] != -1:
-            continue
-        segments = []
-        def trace(j):
-            points = cv2.approxPolyDP(contours[j], 0.65, True).reshape(-1, 2)
-            if len(points) >= 3:
-                segments.append("M " + " L ".join(f"{int(x)},{int(y)}" for x, y in points) + " Z")
-        trace(i)
-        child = hierarchy[0][i][2]
-        while child != -1:
-            trace(child)
-            child = hierarchy[0][child][0]
-        if segments:
-            paths.append('<path fill-rule="evenodd" d="' + " ".join(segments) + '"/>')
-    if not paths:
-        raise ValueError(f"No polygon: {source}")
+
+    # Emit only exposed cell edges. Keep each component in its own SVG path
+    # so the importer groups its holes without mixing corner-touching components.
+    padded = np.pad(binary, 1)
+    neighbours = (padded[:-2, 1:-1], padded[1:-1, 2:],
+                  padded[2:, 1:-1], padded[1:-1, :-2])
+    edges = [dict() for _ in range(count)]
+    for direction, (neighbour, (dx, dy)) in enumerate(
+            zip(neighbours, ((0, 0), (1, 0), (1, 1), (0, 1)))):
+        ys, xs = np.nonzero(binary & ~neighbour)
+        for y, x, label in zip(ys.tolist(), xs.tolist(), labels[ys, xs].tolist()):
+            edges[label][x + dx, y + dy, direction] = None
+
+    paths = ['<path fill-rule="evenodd" d="' + " ".join(_boundary_segments(component)) + '"/>'
+             for component in edges[1:]]
     destination.write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_mm}mm" '
         f'height="{height_mm}mm" viewBox="0 0 {width_px} {height_px}">' +
