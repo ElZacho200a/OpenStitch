@@ -14,6 +14,7 @@
 #include "axis_sampler.hpp"
 #include "chord.hpp"
 #include "openstitch/auto_satin/shapes.hpp"
+#include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "orientation.hpp"
 
@@ -724,4 +725,30 @@ TEST_CASE("memoire des squelettes : plus de 128 regions distinctes, 2e passe san
     CHECK(afterSecond.misses == afterFirst.misses); // aucun recalcul
     CHECK(afterSecond.entries >= static_cast<std::size_t>(kRegions));
     CHECK(afterSecond.bytes > 0);
+}
+
+TEST_CASE("micro satin: compact square keeps a usable column without relaxing width",
+          "[skeleton_satin]") {
+    namespace as = openstitch::auto_satin;
+    openstitch::geometry::PathSet region;
+    region.outer.closed = true;
+    for (const auto p : {openstitch::Vec2um{{0}, {0}}, openstitch::Vec2um{{350}, {0}},
+                         openstitch::Vec2um{{350}, {350}}, openstitch::Vec2um{{0}, {350}}}) {
+        region.outer.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+    }
+    as::SkeletonSatinParameters params;
+    const auto usable = [](const auto& result) {
+        return std::any_of(result.columns.begin(), result.columns.end(),
+                           [](const auto& c) { return c.crossings.size() >= 2; });
+    };
+    const auto r = as::generate_skeleton_satin(region, params);
+    REQUIRE(r.has_value());
+    CHECK(usable(*r));
+    const auto m = as::generate_medial_axis_satin(region, params);
+    REQUIRE(m.has_value());
+    CHECK(usable(*m));
+    params.min_thread_length = openstitch::Micrometers{600};
+    const auto rejected = as::generate_skeleton_satin(region, params);
+    REQUIRE(rejected.has_value());
+    CHECK_FALSE(usable(*rejected));
 }

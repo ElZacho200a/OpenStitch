@@ -221,12 +221,16 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
     }
 
     // Positions `s` des droites et écart d'angle de chacune. Sans guide : espacement constant
-    // ajusté à l'étendue (chemin historique, sortie inchangée).
+    // ajusté à l'étendue. Au moins deux stations pour une région plus courte que le pas :
+    // une seule station serait ensuite supprimée, même si sa largeur est brodable.
+    // Sous 0,2 mm, ne pas forcer deux stations sous-résolution DST.
     std::vector<double> lineS;
     std::vector<double> lineDev;
     if (stops.empty()) {
-        const int lines = std::max(1, static_cast<int>(std::ceil(range / spacing)));
+        const int lines = std::max(range >= 200.0 ? 2 : 1,
+                                   static_cast<int>(std::ceil(range / spacing)));
         const double step = range / lines; // espacement réel, un peu inférieur à `spacing`
+        lineS.reserve(static_cast<std::size_t>(lines));
         for (int k = 0; k < lines; ++k) {
             lineS.push_back(smin + (k + 0.5) * step);
         }
@@ -245,7 +249,10 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
                 cumulative[static_cast<std::size_t>(j)] + h * std::cos(dev) / spacing;
         }
         const double total = cumulative.back();
-        const int lines = std::max(1, static_cast<int>(std::ceil(total)));
+        const int lines = std::max(range >= 200.0 ? 2 : 1,
+                                   static_cast<int>(std::ceil(total)));
+        lineS.reserve(static_cast<std::size_t>(lines));
+        lineDev.reserve(static_cast<std::size_t>(lines));
         std::size_t j = 0;
         for (int k = 0; k < lines; ++k) {
             const double target = (k + 0.5) * total / lines;

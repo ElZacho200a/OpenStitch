@@ -308,3 +308,23 @@ TEST_CASE("sweep: le guide en courbe est deterministe", "[parallel_sweep]") {
     p.guides.push_back(guide);
     CHECK(thread_angles(sweep("capsule", p)) == thread_angles(sweep("capsule", p)));
 }
+
+TEST_CASE("sweep: a sub-pitch region with brodable width keeps two stations",
+          "[parallel_sweep]") {
+    openstitch::geometry::PathSet region;
+    region.outer.closed = true;
+    for (const auto p : {openstitch::Vec2um{{0}, {0}}, openstitch::Vec2um{{1000}, {0}},
+                         openstitch::Vec2um{{1000}, {250}}, openstitch::Vec2um{{0}, {250}}}) {
+        region.outer.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+    }
+    auto p = sweep_params();
+    p.sweep_auto_angle = false;
+    p.sweep_angle_rad = 0.0;
+    const auto r = as::generate_parallel_sweep(region, p);
+    REQUIRE(r.has_value());
+    REQUIRE(r->columns.size() == 1);
+    REQUIRE(r->columns.front().crossings.size() == 2);
+    CHECK(r->columns.front().crossings.front().a.y.value !=
+          r->columns.front().crossings.back().a.y.value);
+    CHECK(as::measure_result(*r).min_crossing_mm >= 0.99);
+}

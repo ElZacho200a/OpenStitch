@@ -26,6 +26,7 @@
 #include "medial_axis.hpp"
 #include "openstitch/auto_satin/graph_cleanup.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
+#include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "orientation.hpp"
@@ -1110,6 +1111,49 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
 
 namespace {
 
+// A tiny convex polygon may have a useful satin width but no usable axis.
+// Preserve user guides and the minimum thread length. No raster measurement
+// on the generation hot path, and no new persisted strategy.
+void recover_micro_column(const geometry::PathSet& region, const std::vector<Poly>& polys,
+                          const SkeletonSatinParameters& params, SkeletonSatinResult& result) {
+    if (!params.guides.empty() || polys.size() != 1 || polys.front().size() < 3 ||
+        polys.front().size() > 4 ||
+        std::any_of(result.columns.begin(), result.columns.end(),
+                    [](const auto& c) { return c.crossings.size() >= 2; })) {
+        return;
+    }
+    const auto& p = polys.front();
+    P2 lo = p.front(), hi = p.front();
+    double winding = 0.0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        const P2 a = p[i], d = p[(i + 1) % p.size()] - a;
+        const P2 e = p[(i + 2) % p.size()] - p[(i + 1) % p.size()];
+        const double turn = d.x * e.y - d.y * e.x;
+        if (std::abs(turn) <= 1e-6 || winding * turn < 0.0) {
+            return;
+        }
+        winding = turn;
+        lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
+        hi = {std::max(hi.x, a.x), std::max(hi.y, a.y)};
+    }
+    if (detail::norm(hi - lo) > 2000.0) {
+        return;
+    }
+    auto options = params;
+    options.measure_coverage = false;
+    options.sweep_auto_angle = true;
+    auto candidate = generate_parallel_sweep(region, options);
+    if (!candidate || candidate->columns.size() != 1 ||
+        candidate->columns.front().crossings.size() < 2) {
+        return;
+    }
+    result.columns = std::move(candidate->columns);
+    result.axes = std::move(candidate->axes);
+    result.diagnostics.pieces = 1;
+    result.diagnostics.messages.push_back(
+        "auto-satin : micro-region sans colonne exploitable, repli par balayage parallele");
+}
+
 // Fin commune des méthodes à axe : à partir des chaînes d'axe (squelette raster ou axe médian
 // vectoriel), coupe aux coudes, guides, échantillonnage des traversées, cellules, éventails,
 // croisements et couverture. Les chaînes décrivent seulement l'axe et son rayon ; tout le reste
@@ -1304,6 +1348,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             result.columns.push_back(std::move(column));
         }
     }
+    recover_micro_column(region, polys, params, result);
     if (params.measure_coverage) {
         detail::measure_coverage(region, result);
     }

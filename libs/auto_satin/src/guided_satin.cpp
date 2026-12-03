@@ -131,6 +131,114 @@ std::vector<Station> stations(const Path& path, double spacing) {
     return out;
 }
 
+// Straight guides in a convex four-sided ribbon admit an exact terminal
+// construction. Infer opposite rails, not a diameter of the polygon. This
+// is deliberately conservative: curved guides, holes and ambiguous contours
+// keep the general station sampler.
+bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& path,
+                          double spacing, double minWidth, SkeletonSatinResult& result) {
+    if (polys.size() != 1 || path.size() < 2) {
+        return false;
+    }
+    const auto& ring = polys.front();
+    if (ring.size() != 4 &&
+        !(ring.size() == 5 && detail::norm(ring.front() - ring.back()) <= 1.0)) {
+        return false;
+    }
+    const P2 delta = path.back() - path.front();
+    const double length = detail::norm(delta);
+    if (length <= 1.0) {
+        return false;
+    }
+    const P2 u = delta * (1.0 / length);
+    for (const P2 p : path) {
+        if (std::abs(cross(u, p - path.front())) > 1.0 ||
+            (!detail::in_region(polys, p) && detail::distance_to_polys(polys, p) > 1.0)) {
+            return false;
+        }
+    }
+    if (!detail::in_region(polys, (path.front() + path.back()) * 0.5)) {
+        return false;
+    }
+    const double winding = cross(ring[1] - ring[0], ring[2] - ring[1]);
+    if (std::abs(winding) < 1.0) {
+        return false;
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+        const double turn = cross(ring[(i + 1) % 4] - ring[i],
+                                  ring[(i + 2) % 4] - ring[(i + 1) % 4]);
+        if (turn * winding <= 0.0) {
+            return false;
+        }
+    }
+    // Try both pairs of opposite sides and both directions. The rails must
+    // advance along the guide and be approximately parallel to it.
+    double best = -1.0;
+    P2 a0{}, a1{}, b0{}, b1{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const P2 aa0 = ring[i], aa1 = ring[(i + 1) % 4];
+        const P2 bb0 = ring[(i + 3) % 4], bb1 = ring[(i + 2) % 4];
+        const double la = detail::norm(aa1 - aa0), lb = detail::norm(bb1 - bb0);
+        if (la <= 1.0 || lb <= 1.0) {
+            continue;
+        }
+        const double ca = detail::dot(aa1 - aa0, u) / la;
+        const double cb = detail::dot(bb1 - bb0, u) / lb;
+        if (std::min(ca, cb) < 0.94) {
+            continue;
+        }
+        const double score = ca + cb;
+        if (score > best) {
+            best = score;
+            a0 = aa0; a1 = aa1; b0 = bb0; b1 = bb1;
+        }
+    }
+    if (best < 0.0) {
+        return false;
+    }
+    const P2 normal{-u.y, u.x};
+    if (detail::dot(b0 - a0, normal) < 0.0) {
+        std::swap(a0, b0);
+        std::swap(a1, b1);
+    }
+    const double la = detail::norm(a1 - a0), lb = detail::norm(b1 - b0);
+    // Exact caps plus monotone arclength advance on both straight rails.
+    // Avoid squeezing several penetrations into the same short edge.
+    const double wanted = std::ceil(std::max(la, lb) / spacing);
+    const double allowed = std::floor(std::min(la, lb) / std::min(100.0, spacing));
+    if (wanted > 100000.0 || allowed < 1.0) {
+        return false;
+    }
+    const auto count = static_cast<std::size_t>(std::max(1.0, std::min(wanted, allowed)));
+    SkeletonSatinColumn column;
+    std::vector<Vec2um> axis;
+    column.crossings.reserve(count + 1);
+    axis.reserve(count + 1);
+    for (std::size_t i = 0; i <= count; ++i) {
+        const double t = static_cast<double>(i) / count;
+        const P2 a = a0 + (a1 - a0) * t;
+        const P2 b = b0 + (b1 - b0) * t;
+        if (detail::norm(b - a) < minWidth) {
+            return false;
+        }
+        const auto qa = to_um(a), qb = to_um(b);
+        if (!column.crossings.empty() &&
+            (qa == column.crossings.back().a || qb == column.crossings.back().b)) {
+            return false;
+        }
+        column.crossings.push_back({qa, qb});
+        axis.push_back(to_um((a + b) * 0.5));
+    }
+    result.columns.push_back(std::move(column));
+    result.axes.push_back(std::move(axis));
+    result.diagnostics.pieces = 1;
+    if (wanted > allowed) {
+        result.diagnostics.messages.push_back(
+            "satin guide : espacement terminal augmente pour limiter les penetrations rapprochees");
+    }
+    return true;
+}
+
 } // namespace
 
 Result<SkeletonSatinResult> generate_guided_satin(const geometry::PathSet& curved,
@@ -180,6 +288,13 @@ Result<SkeletonSatinResult> generate_guided_satin(const geometry::PathSet& curve
 
     const double spacing = std::max(50.0, static_cast<double>(params.spacing.value));
     const double minWidth = std::max(0.0, static_cast<double>(params.min_thread_length.value));
+    if (guidePaths.size() == 1 &&
+        straight_ribbon_caps(polygons, guidePaths.front(), spacing, minWidth, result)) {
+        if (params.measure_coverage) {
+            detail::measure_coverage(region, result);
+        }
+        return result;
+    }
     int singles = 0;
     int intersections = 0;
 
