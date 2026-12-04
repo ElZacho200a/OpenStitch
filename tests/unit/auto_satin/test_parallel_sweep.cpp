@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "chord.hpp"
 #include "geometry_detail.hpp"
 #include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/auto_satin/satin_strategy.hpp"
@@ -307,4 +308,97 @@ TEST_CASE("sweep: le guide en courbe est deterministe", "[parallel_sweep]") {
     guide.path = {at_mm(35.0, 6.0), at_mm(20.0, -3.0), at_mm(5.0, 6.0)};
     p.guides.push_back(guide);
     CHECK(thread_angles(sweep("capsule", p)) == thread_angles(sweep("capsule", p)));
+}
+
+TEST_CASE("sweep: a sub-pitch region with brodable width keeps two stations", "[parallel_sweep]") {
+    openstitch::geometry::PathSet region;
+    region.outer.closed = true;
+    for (const auto p : {openstitch::Vec2um{{0}, {0}}, openstitch::Vec2um{{1000}, {0}},
+                         openstitch::Vec2um{{1000}, {250}}, openstitch::Vec2um{{0}, {250}}}) {
+        region.outer.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+    }
+    auto p = sweep_params();
+    p.sweep_auto_angle = false;
+    p.sweep_angle_rad = 0.0;
+    const auto r = as::generate_parallel_sweep(region, p);
+    REQUIRE(r.has_value());
+    REQUIRE(r->columns.size() == 1);
+    REQUIRE(r->columns.front().crossings.size() == 2);
+    CHECK(r->columns.front().crossings.front().a.y.value !=
+          r->columns.front().crossings.back().a.y.value);
+    CHECK(as::measure_result(*r).min_crossing_mm >= 0.99);
+}
+
+TEST_CASE("sweep: one-row split at a hole keeps both isolated traversals", "[parallel_sweep]") {
+    openstitch::geometry::PathSet region;
+    const auto rect = [](int x0, int y0, int x1, int y1) {
+        openstitch::geometry::Path path;
+        for (const auto p : {openstitch::Vec2um{{x0}, {y0}}, openstitch::Vec2um{{x1}, {y0}},
+                             openstitch::Vec2um{{x1}, {y1}}, openstitch::Vec2um{{x0}, {y1}}}) {
+            path.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+        }
+        return path;
+    };
+    region.outer = rect(0, 0, 4000, 2000);
+    region.holes.push_back(rect(1000, 800, 3000, 1200));
+    auto p = sweep_params();
+    p.sweep_auto_angle = false;
+    p.sweep_angle_rad = 0.0;
+    const auto r = as::generate_parallel_sweep(region, p);
+    REQUIRE(r.has_value());
+    CHECK(crossings_of(*r) == 6);
+    int isolated = 0;
+    for (const auto& col : r->columns) {
+        if (col.crossings.size() == 1) {
+            ++isolated;
+            const auto& c = col.crossings.front();
+            CHECK(c.a.y.value == 1000);
+            CHECK(c.b.y.value == 1000);
+            CHECK(c.b.x.value - c.a.x.value == 1000);
+        }
+    }
+    CHECK(isolated == 2);
+}
+
+TEST_CASE("sweep: active edge rows agree with the general polygon intersections",
+          "[parallel_sweep]") {
+    for (const char* name : {"rectangle", "comb", "ring", "two_holes", "star5"}) {
+        const auto region = as::make_shape(name);
+        REQUIRE(region.has_value());
+        const auto polys = dt::region_polys(*region);
+        for (const double angle : {0.0, 0.37, 1.1}) {
+            INFO(name << " angle " << angle);
+            auto p = sweep_params();
+            p.sweep_auto_angle = false;
+            p.sweep_angle_rad = angle;
+            p.measure_coverage = false;
+            const dt::P2 u{std::cos(angle), std::sin(angle)};
+            const dt::P2 n{-u.y, u.x};
+            double lo = dt::dot(polys.front().front(), n);
+            double hi = lo;
+            for (const auto& v : polys.front()) {
+                lo = std::min(lo, dt::dot(v, n));
+                hi = std::max(hi, dt::dot(v, n));
+            }
+            const int count = std::max(2, static_cast<int>(std::ceil((hi - lo) / 400.0)));
+            const double step = (hi - lo) / count;
+            int expected = 0;
+            for (int k = 0; k < count; ++k) {
+                const double s = lo + (k + 0.5) * step;
+                for (const auto& chord : dt::line_intervals(polys, n * s, u)) {
+                    expected += chord.length() >= p.min_thread_length.value ? 1 : 0;
+                }
+            }
+            const auto result = as::generate_parallel_sweep(*region, p);
+            REQUIRE(result.has_value());
+            CHECK(crossings_of(*result) == expected);
+            for (const auto& col : result->columns) {
+                for (const auto& c : col.crossings) {
+                    const dt::P2 a{double(c.a.x.value), double(c.a.y.value)};
+                    const dt::P2 b{double(c.b.x.value), double(c.b.y.value)};
+                    CHECK(dt::in_region(polys, (a + b) * 0.5));
+                }
+            }
+        }
+    }
 }

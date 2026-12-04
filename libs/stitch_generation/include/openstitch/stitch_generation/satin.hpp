@@ -71,6 +71,9 @@ struct SatinConfig {
     // Vrai : le pas entre traversées dépend de la largeur locale (colonnes étroites plus lâches,
     // larges plus serrées), `density` valant pour une largeur de 4 mm. Faux = inchangé.
     bool auto_spacing{false};
+    // The sweep already samples physical rows. Do not remove/reinterpolate
+    // them based on the centreline's apparent curvature or width changes.
+    bool preserve_sweep_rows{false};
 
     // --- Coins vifs (HP-ENG-005) ---
     SatinCornerMode corner_mode{SatinCornerMode::None};

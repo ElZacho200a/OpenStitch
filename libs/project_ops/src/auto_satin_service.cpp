@@ -174,6 +174,9 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     std::string status = "Indéterminé";
     std::optional<auto_satin::SatinabilityReport> largest_report;
     const auto analysis_params = auto_satin::stable_skeleton_analysis();
+    // Planning and the diagnostic report use the same raster/graph. Reuse
+    // them within this operation rather than running Zhang-Suen twice.
+    const auto_satin::SkeletonCacheScope analysisCache;
 
     for (const auto& set : *source_paths) {
         const auto res = auto_satin::generate_satin(set, engine);

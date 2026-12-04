@@ -480,39 +480,15 @@ TEST_CASE("semantic_replace: refus nommes, projet inchange", "[project_ops][sema
     CHECK(serialized(project) == before);
 }
 
-namespace {
-
-// Disque blanc sur noir : forme compacte que l'auto-satin refuse (« disque, forme peu allongée »).
-void write_disc_mask(const fs::path& file, int cx, int cy, int radius) {
-    image::Image img;
-    img.width = kW;
-    img.height = kH;
-    img.rgba.assign(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH) * 4U, 0);
-    for (int y = 0; y < kH; ++y) {
-        for (int x = 0; x < kW; ++x) {
-            auto* px = img.rgba.data() + 4U * (static_cast<std::size_t>(y) * kW + x);
-            px[3] = 255;
-            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius) {
-                px[0] = px[1] = px[2] = 255;
-            }
-        }
-    }
-    const auto bytes = image::encode_png(img);
-    REQUIRE(bytes.has_value());
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes->data()),
-              static_cast<std::streamsize>(bytes->size()));
-}
-
-} // namespace
-
 TEST_CASE("semantic_import: satin_fallback consigne les refus d'auto_satin au lieu de tout annuler",
           "[project_ops][semantic]") {
     Workdir w("fallback");
     fs::create_directories(w.dir / "masks");
-    write_disc_mask(w.dir / "masks" / "lune.png", 100, 50, 30);
-    auto doc =
-        manifest_doc(json::array({region("lune", "masks/lune.png", "auto_satin", "#E8DBB0")}));
+    // Un trait de 0,1 mm de large est sous la longueur minimale de traversée
+    // du moteur ; contrairement à un disque pixellisé, le refus n'est pas ambigu.
+    write_mask(w.dir / "masks" / "lune.png", {{50, 50, 150, 50}});
+    auto doc = manifest_doc(
+        json::array({region("lune", "masks/lune.png", "auto_satin", "#E8DBB0")}), kW, kH, 20, 10);
     write_text(w.dir / "carte.json", doc);
 
     auto project = empty_project();

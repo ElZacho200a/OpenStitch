@@ -25,7 +25,9 @@
 #include "geometry_detail.hpp"
 #include "medial_axis.hpp"
 #include "openstitch/auto_satin/graph_cleanup.hpp"
+#include "openstitch/auto_satin/guided_satin.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
+#include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "orientation.hpp"
@@ -963,11 +965,18 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonSatinParameters
                 a.cleanup.max_protrusion.value, bits(a.cleanup.max_protrusion_to_radius),
                 a.thresholds.min_satin_width.value, a.thresholds.max_satin_width.value,
                 bits(a.thresholds.min_elongation), p.compact_axis ? 1 : 0, p.spacing.value,
-                p.min_thread_length.value, p.cell_overlap.value, bits(p.bend_threshold_deg),
-                static_cast<std::int64_t>(p.guides.size())});
+                p.min_thread_length.value, p.cell_overlap.value, bits(p.bend_threshold_deg)});
+    key.push_back(static_cast<std::int64_t>(p.strategy));
+    key.push_back(p.sweep_auto_angle ? 1 : 0);
+    key.push_back(bits(p.sweep_angle_rad));
+    key.push_back(static_cast<std::int64_t>(p.guides.size()));
     for (const auto& g : p.guides) {
         key.insert(key.end(),
                    {g.anchor.x.value, g.anchor.y.value, bits(g.angle_rad), g.absolute ? 1 : 0});
+        key.push_back(static_cast<std::int64_t>(g.path.size()));
+        for (const auto& pt : g.path) {
+            key.insert(key.end(), {pt.x.value, pt.y.value});
+        }
     }
     return key;
 }
@@ -1052,8 +1061,8 @@ SkeletonResultCacheStats skeleton_result_cache_stats() {
     return {cache.entries.size(), cache.total_bytes, cache.hits, cache.misses};
 }
 
-Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& region,
-                                                    const SkeletonSatinParameters& params) {
+Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& region,
+                                                  const SkeletonSatinParameters& params) {
     CacheKey key = make_key(region, params);
     auto& cache = result_cache();
     {
@@ -1072,7 +1081,12 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
             // couverture est complétée (puis conservée), une entrée avec couverture est
             // rendue sans elle à qui n'en veut pas (même résultat qu'un calcul à neuf).
             if (params.measure_coverage && !entry.diagnostics.coverage_measured) {
-                detail::measure_coverage(region, entry);
+                if (params.strategy == SatinStrategy::Skeleton) {
+                    detail::measure_coverage(region, entry);
+                } else {
+                    const auto flat = geometry::flatten_to_polygon(region, Micrometers{50});
+                    detail::measure_coverage(flat, entry);
+                }
             }
             SkeletonSatinResult out = entry;
             if (!params.measure_coverage) {
@@ -1091,7 +1105,19 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
         const std::lock_guard<std::mutex> lock(cache.mutex);
         ++cache.misses;
     }
-    auto computed = generate_skeleton_satin_uncached(region, params);
+    auto computed = [&]() -> Result<SkeletonSatinResult> {
+        switch (params.strategy) {
+        case SatinStrategy::ParallelSweep:
+            return generate_parallel_sweep(region, params);
+        case SatinStrategy::MedialAxis:
+            return generate_medial_axis_satin(region, params);
+        case SatinStrategy::Guided:
+            return generate_guided_satin(region, params);
+        case SatinStrategy::Skeleton:
+            return generate_skeleton_satin_uncached(region, params);
+        }
+        return generate_skeleton_satin_uncached(region, params);
+    }();
     if (computed) {
         const std::size_t bytes = result_bytes(*computed) + key.capacity() * sizeof(std::int64_t);
         if (bytes <= ResultCache::kMaxEntryBytes) {
@@ -1108,7 +1134,60 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
     return computed;
 }
 
+Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& region,
+                                                    const SkeletonSatinParameters& params) {
+    if (params.strategy == SatinStrategy::Skeleton) {
+        return generate_cached_satin(region, params);
+    }
+    auto skeletonParams = params;
+    skeletonParams.strategy = SatinStrategy::Skeleton;
+    return generate_cached_satin(region, skeletonParams);
+}
+
 namespace {
+
+// A tiny convex polygon may have a useful satin width but no usable axis.
+// Preserve user guides and the minimum thread length. No raster measurement
+// on the generation hot path, and no new persisted strategy.
+void recover_micro_column(const geometry::PathSet& region, const std::vector<Poly>& polys,
+                          const SkeletonSatinParameters& params, SkeletonSatinResult& result) {
+    if (!params.guides.empty() || polys.size() != 1 || polys.front().size() < 3 ||
+        polys.front().size() > 4 ||
+        std::any_of(result.columns.begin(), result.columns.end(),
+                    [](const auto& c) { return c.crossings.size() >= 2; })) {
+        return;
+    }
+    const auto& p = polys.front();
+    P2 lo = p.front(), hi = p.front();
+    double winding = 0.0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        const P2 a = p[i], d = p[(i + 1) % p.size()] - a;
+        const P2 e = p[(i + 2) % p.size()] - p[(i + 1) % p.size()];
+        const double turn = d.x * e.y - d.y * e.x;
+        if (std::abs(turn) <= 1e-6 || winding * turn < 0.0) {
+            return;
+        }
+        winding = turn;
+        lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
+        hi = {std::max(hi.x, a.x), std::max(hi.y, a.y)};
+    }
+    if (detail::norm(hi - lo) > 2000.0) {
+        return;
+    }
+    auto options = params;
+    options.measure_coverage = false;
+    options.sweep_auto_angle = true;
+    auto candidate = generate_parallel_sweep(region, options);
+    if (!candidate || candidate->columns.size() != 1 ||
+        candidate->columns.front().crossings.size() < 2) {
+        return;
+    }
+    result.columns = std::move(candidate->columns);
+    result.axes = std::move(candidate->axes);
+    result.diagnostics.pieces = 1;
+    result.diagnostics.messages.push_back(
+        "auto-satin : micro-region sans colonne exploitable, repli par balayage parallele");
+}
 
 // Fin commune des méthodes à axe : à partir des chaînes d'axe (squelette raster ou axe médian
 // vectoriel), coupe aux coudes, guides, échantillonnage des traversées, cellules, éventails,
@@ -1304,6 +1383,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             result.columns.push_back(std::move(column));
         }
     }
+    recover_micro_column(region, polys, params, result);
     if (params.measure_coverage) {
         detail::measure_coverage(region, result);
     }
@@ -1332,6 +1412,15 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
     const auto principal = geometry::principal_axis({region});
     if (!params.compact_axis && region.holes.empty() && analysis->report.has_ambiguous_direction &&
         principal && principal->anisotropy < 1.3) {
+        // A physically usable micro-region may be compact without having a
+        // meaningful skeleton. Try the bounded convex fallback before refusing.
+        recover_micro_column(region, detail::region_polys(region), params, result);
+        if (!result.columns.empty()) {
+            if (params.measure_coverage) {
+                detail::measure_coverage(region, result);
+            }
+            return result;
+        }
         diag.messages.push_back("region compacte : direction du satin ambigue ; choisissez "
                                 "un axe compact, un balayage ou un remplissage tatami");
         return result;

@@ -10,6 +10,9 @@
 
 namespace openstitch::auto_satin {
 
+Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& region,
+                                                  const SkeletonSatinParameters& params);
+
 namespace {
 
 double length_mm(Vec2um a, Vec2um b) {
@@ -71,17 +74,7 @@ std::vector<SatinStrategy> available_strategies() {
 
 Result<SkeletonSatinResult> generate_satin(const geometry::PathSet& region,
                                            const SkeletonSatinParameters& params) {
-    switch (params.strategy) {
-    case SatinStrategy::Skeleton:
-        return generate_skeleton_satin(region, params);
-    case SatinStrategy::ParallelSweep:
-        return generate_parallel_sweep(region, params);
-    case SatinStrategy::MedialAxis:
-        return generate_medial_axis_satin(region, params);
-    case SatinStrategy::Guided:
-        return generate_guided_satin(region, params);
-    }
-    return generate_skeleton_satin(region, params);
+    return generate_cached_satin(region, params);
 }
 
 Result<SkeletonSatinResult> generate_satin(SatinStrategy strategy, const geometry::PathSet& region,

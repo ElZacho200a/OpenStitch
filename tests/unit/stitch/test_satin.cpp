@@ -1090,3 +1090,62 @@ TEST_CASE("satin bord irregulier : defaut inchange, effet, determinisme et borne
         CHECK(std::sqrt(dx * dx + dy * dy) >= 399.0);
     }
 }
+
+TEST_CASE("satin bevel: both rails progress to exact terminal rung without a fan", "[satin]") {
+    const auto a = open_path({{0, 0}, {8000, 0}});
+    const auto b = open_path({{0, 2000}, {12000, 2000}});
+    const std::vector<SatinRungSeg> rungs{rung(0, 0, 0, 2000), rung(8000, 0, 12000, 2000)};
+    const auto stations = satin_stations(a, b, rungs, Micrometers{400});
+    REQUIRE(stations.size() == 31);
+    CHECK(stations.front().a == v(0, 0));
+    CHECK(stations.back().a == v(8000, 0));
+    CHECK(stations.back().b == v(12000, 2000));
+    CHECK(stations.back().anchor);
+    for (std::size_t i = 1; i < stations.size(); ++i) {
+        CHECK(stations[i].a.x.value - stations[i - 1].a.x.value >= 100);
+        CHECK(stations[i].b.x.value - stations[i - 1].b.x.value == 400);
+    }
+    SatinConfig cfg;
+    cfg.density = Micrometers{400};
+    const auto legacy = fill_satin(a, b, cfg);
+    REQUIRE(legacy.satin.size() == 62);
+    const auto generated = default_rungs(a, b, Micrometers{400});
+    REQUIRE(generated.size() == stations.size());
+    CHECK(generated.back().first == v(8000, 0));
+    CHECK(generated.back().second == v(12000, 2000));
+    const auto repeat = satin_stations(a, b, rungs, Micrometers{400});
+    REQUIRE(repeat.size() == stations.size());
+    for (std::size_t i = 0; i < repeat.size(); ++i) {
+        CHECK(repeat[i].a == stations[i].a);
+        CHECK(repeat[i].b == stations[i].b);
+    }
+}
+
+TEST_CASE("satin: an isolated sweep crossing remains a sewn pass", "[satin]") {
+    const std::vector<SatinStation> stations{{v(0, 0), v(1000, 0), false, false}};
+    SatinConfig cfg;
+    cfg.underlay_zigzag = true;
+    const auto result = finish_satin_stations(stations, cfg);
+    REQUIRE(result.satin.size() == 2);
+    CHECK(result.satin.front() == v(0, 0));
+    CHECK(result.satin.back() == v(1000, 0));
+    CHECK(result.underlays.empty());
+}
+
+TEST_CASE("satin: sweep finishing never erases a sampled row", "[satin]") {
+    std::vector<SatinStation> stations;
+    for (int i = 0; i < 10; ++i) {
+        stations.push_back({v(i * 50, 0), v(i * 400, 2000), false, false});
+    }
+    SatinConfig cfg;
+    cfg.preserve_sweep_rows = true;
+    cfg.auto_spacing = true;
+    cfg.corner_mode = SatinCornerMode::Overlap;
+    cfg.short_stitch = ShortStitchMode::RemoveAndRedistribute;
+    cfg.track_stations = true;
+    const auto result = finish_satin_stations(stations, cfg);
+    REQUIRE(result.station_ends.size() == stations.size());
+    for (std::size_t i = 0; i < stations.size(); ++i) {
+        CHECK(result.satin[result.station_ends[i] - 1] == stations[i].b);
+    }
+}
