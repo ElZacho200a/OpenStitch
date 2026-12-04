@@ -559,11 +559,11 @@ struct PreparedSatinCache {
     static constexpr std::size_t budget = 64U * 1024U * 1024U;
 
     void evict() {
+        const auto older = [](const auto& a, const auto& b) {
+            return a.second->lastUse < b.second->lastUse;
+        };
         while (bytes > budget && !entries.empty()) {
-            const auto victim = std::min_element(
-                entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                    return a.second->lastUse < b.second->lastUse;
-                });
+            const auto victim = std::min_element(entries.begin(), entries.end(), older);
             bytes -= victim->second->bytes;
             entries.erase(victim);
         }
@@ -575,9 +575,12 @@ PreparedSatinCache& prepared_satin_cache() {
     return cache;
 }
 
-std::shared_ptr<PreparedSatin> prepare_auto_satin(const document::VectorObject& source,
-                                                 const document::EmbroideryObject& object,
-                                                 const document::AutoSatinParams& params) {
+using PreparedPtr = std::shared_ptr<PreparedSatin>;
+using FinishedPtr = std::shared_ptr<const SatinResult>;
+
+PreparedPtr prepare_auto_satin(const document::VectorObject& source,
+                               const document::EmbroideryObject& object,
+                               const document::AutoSatinParams& params) {
     auto key = params;
     key.entry_point.reset();
     key.exit_point.reset();
@@ -707,9 +710,8 @@ std::shared_ptr<PreparedSatin> prepare_auto_satin(const document::VectorObject& 
     return prepared;
 }
 
-std::shared_ptr<const SatinResult> finish_prepared_satin(const std::shared_ptr<PreparedSatin>& p,
-                                                        ObjectId id, std::size_t column,
-                                                        bool reversed) {
+FinishedPtr finish_prepared_satin(const PreparedPtr& p, ObjectId id, std::size_t column,
+                                  bool reversed) {
     auto& cache = prepared_satin_cache();
     const std::size_t dir = reversed ? 1U : 0U;
     const bool enabled = chunk_cache_enabled();

@@ -1412,6 +1412,15 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
     const auto principal = geometry::principal_axis({region});
     if (!params.compact_axis && region.holes.empty() && analysis->report.has_ambiguous_direction &&
         principal && principal->anisotropy < 1.3) {
+        // A physically usable micro-region may be compact without having a
+        // meaningful skeleton. Try the bounded convex fallback before refusing.
+        recover_micro_column(region, detail::region_polys(region), params, result);
+        if (!result.columns.empty()) {
+            if (params.measure_coverage) {
+                detail::measure_coverage(region, result);
+            }
+            return result;
+        }
         diag.messages.push_back("region compacte : direction du satin ambigue ; choisissez "
                                 "un axe compact, un balayage ou un remplissage tatami");
         return result;
