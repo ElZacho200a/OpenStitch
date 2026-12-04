@@ -196,6 +196,12 @@ private slots:
         QVERIFY(!visible(59));
         rig.studio.selectObject(QString::number(objects.back().id.value));
         QTRY_VERIFY(visible(59));
+        // Le même objet reste entièrement visible après réduction de la fenêtre,
+        // sans nouveau clic ni nouveau changement de sélection.
+        const auto listHeight = list->height();
+        rig.window->resize(rig.window->width(), rig.window->height() - 150);
+        QTRY_VERIFY(list->height() < listHeight);
+        QTRY_VERIFY(visible(59));
         rig.studio.selectObject(QString::number(objects.front().id.value));
         QTRY_VERIFY(visible(0));
         const double top = list->property("contentY").toDouble();

@@ -735,11 +735,23 @@ Result<AutoResult> auto_digitize_with_lines(const segmentation::Segmentation& se
         ContourOptions co = contour_options;
         co.mm_per_px = options.mm_per_px;
         co.skip_largest_region = false;
-        auto lineResult = auto_digitize_contours(lineSeg, ids, co, &cm);
-        if (!lineResult) {
-            return lineResult;
+        const auto network = analyze_contours(lineSeg, co);
+        if (!network) {
+            return std::unexpected(network.error());
         }
-        append(*lineResult);
+        if (network->components.empty() && network->failed_components == 0) {
+            // La détection d'anneaux laisse parfois quelques pixels isolés.
+            // Leur absence de ligne médiane ne doit pas annuler les remplissages
+            // et anneaux valides qui composent le reste du motif.
+            cm.removed_small_elements = network->removed_isolated;
+            out.warnings.push_back("Traits residuels sous les seuils de detail : ignores");
+        } else {
+            auto lineResult = build_contour_objects(*network, ids, co, &cm);
+            if (!lineResult) {
+                return lineResult;
+            }
+            append(*lineResult);
+        }
     }
     // Anneaux en auto-satin : contour exact (ellipse extérieure moins ellipse intérieure), cousus
     // après les traits dans la couleur des traits (aucun changement de fil).
