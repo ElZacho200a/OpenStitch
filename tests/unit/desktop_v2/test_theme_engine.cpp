@@ -113,6 +113,8 @@ TEST_CASE("every builtin theme resolves cleanly and is readable", "[theme]") {
     REQUIRE(library.find("neo-studio"));
     REQUIRE(library.find("bubblegum"));
     REQUIRE(library.find("neo-cobalt"));
+    REQUIRE(library.find("abysse"));
+    REQUIRE(library.find("marin"));
     for (const auto& entry : library.entries()) {
         INFO(entry.dir.string());
         REQUIRE(entry.loadable());
