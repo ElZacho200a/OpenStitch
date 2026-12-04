@@ -96,6 +96,23 @@ angle = direction du trait).
   uniquement s'ils sont fermés ou si leurs **deux** bouts touchent le graphe ; une
   épine à bout libre est une branche élaguée à juste titre et ne revient pas.
 
+### Contours exacts de cellules raster (CI-MAIN-20261204)
+
+Les escaliers des cellules peuvent laisser quelques rameaux sur un disque. Sans
+`compact_axis`, le moteur refuse une région sans trou quand le rapport conclut à
+une direction ambiguë **et** que les moments principaux sont quasi isotropes
+(rapport < 1,3). Une bande diagonale épaisse conserve son axe malgré un squelette
+court. Le test d'import sémantique vérifie toujours le refus et le repli demandé.
+
+Le mode Contours conserve la surface exacte mais simplifie une copie pour son
+analyse, à 200 µm maximum et au quart de la largeur moyenne pour préserver les
+traits fins. La récupération des cycles ouvre un voisinage 3×3 : retirer un seul
+pixel ne rompt pas toujours une boucle en connexité 8. Des pixels résiduels sans
+ligne médiane après extraction des anneaux n'annulent plus le reste du motif.
+Les régions de 1–2 cellules empruntent la voie pixel avant la fusion par proximité :
+les diagonales en connexité 8 sont conservées, les grains de bruit isolés ne
+créent plus de ramifications artificielles au contact d'un trait.
+
 ## Densité adaptative
 
 Pour une traversée de demi-longueurs `a` (côté −u) et `b` (côté +u), avec
