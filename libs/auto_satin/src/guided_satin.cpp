@@ -135,8 +135,8 @@ std::vector<Station> stations(const Path& path, double spacing) {
 // construction. Infer opposite rails, not a diameter of the polygon. This
 // is deliberately conservative: curved guides, holes and ambiguous contours
 // keep the general station sampler.
-bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& path,
-                         double spacing, double minWidth, SkeletonSatinResult& result) {
+bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& path, double spacing,
+                          double minWidth, SkeletonSatinResult& result) {
     if (polys.size() != 1 || path.size() < 2) {
         return false;
     }

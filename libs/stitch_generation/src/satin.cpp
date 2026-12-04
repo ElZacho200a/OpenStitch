@@ -305,10 +305,11 @@ resample_by_medial_spacing(const std::vector<CorrespondencePoint>& ladder,
 // Interpolate both arclengths together, keeping the cap as an exact anchor.
 // Restrict this to straight, similarly directed intervals; curved rails
 // continue to use the local ladder.
-std::vector<CorrespondencePoint> bevel_stations(
-    const std::vector<PointD>& a, const std::vector<double>& cumA, double sa0, PointD pa0,
-    double sa1, PointD pa1, const std::vector<PointD>& b, const std::vector<double>& cumB,
-    double sb0, PointD pb0, double sb1, PointD pb1, double spacing) {
+std::vector<CorrespondencePoint>
+bevel_stations(const std::vector<PointD>& a, const std::vector<double>& cumA, double sa0,
+               PointD pa0, double sa1, PointD pa1, const std::vector<PointD>& b,
+               const std::vector<double>& cumB, double sb0, PointD pb0, double sb1, PointD pb1,
+               double spacing) {
     const double la = sa1 - sa0, lb = sb1 - sb0;
     const double da = dist(pa0, pa1), db = dist(pb0, pb1);
     if (la <= 1.0 || lb <= 1.0 || da <= 1.0 || db <= 1.0) {
@@ -748,8 +749,8 @@ std::vector<SatinStation> satin_stations(const geometry::Path& rail_a, const geo
             stations.push_back({toUm(a1.pa), toUm(a1.pb), true, true});
             continue;
         }
-        auto resampled = bevel_stations(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa, b, cumB, a0.sb,
-                                        a0.pb, a1.sb, a1.pb, dens);
+        auto resampled = bevel_stations(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa, b, cumB, a0.sb, a0.pb,
+                                        a1.sb, a1.pb, dens);
         if (resampled.empty()) {
             const auto ladder = ladder_correspondence(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa, b, cumB,
                                                       a0.sb, a0.pb, a1.sb, a1.pb, maxStep);
