@@ -4,6 +4,7 @@
 #include "openstitch/core/pipeline_profile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <deque>
@@ -537,9 +538,62 @@ void generate_applique(stitch::StitchSequence& sequence, const document::VectorO
 // Paramètres du moteur de squelette pour un auto-satin (partagés entre la génération et le
 // préchauffage parallèle du cache : mêmes entrées exactes, donc mêmes entrées de cache).
 
-void generate_auto_satin(stitch::StitchSequence& sequence, const document::VectorObject& source,
-                         const document::EmbroideryObject& object,
-                         const document::AutoSatinParams& params) {
+// Routing depends on the preceding object; sampling and finishing do not.
+// Keep those expensive stages independent of the route, including both
+// possible directions of each column (computed lazily).
+struct PreparedSatin {
+    document::AutoSatinParams key;
+    std::vector<geometry::PathSet> paths;
+    SatinConfig config;
+    std::vector<std::vector<SatinStation>> columns;
+    std::vector<std::array<std::shared_ptr<const SatinResult>, 2>> finished;
+    std::size_t bytes{0};
+    std::uint64_t lastUse{0};
+};
+
+struct PreparedSatinCache {
+    std::mutex mutex;
+    std::unordered_map<std::uint64_t, std::shared_ptr<PreparedSatin>> entries;
+    std::size_t bytes{0};
+    std::uint64_t clock{0};
+    static constexpr std::size_t budget = 64U * 1024U * 1024U;
+
+    void evict() {
+        while (bytes > budget && !entries.empty()) {
+            const auto victim = std::min_element(
+                entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+                    return a.second->lastUse < b.second->lastUse;
+                });
+            bytes -= victim->second->bytes;
+            entries.erase(victim);
+        }
+    }
+};
+
+PreparedSatinCache& prepared_satin_cache() {
+    static PreparedSatinCache cache;
+    return cache;
+}
+
+std::shared_ptr<PreparedSatin> prepare_auto_satin(const document::VectorObject& source,
+                                                 const document::EmbroideryObject& object,
+                                                 const document::AutoSatinParams& params) {
+    auto key = params;
+    key.entry_point.reset();
+    key.exit_point.reset();
+    auto& cache = prepared_satin_cache();
+    const bool enabled = chunk_cache_enabled();
+    if (enabled) {
+        const std::lock_guard lock(cache.mutex);
+        const auto it = cache.entries.find(object.id.value);
+        if (it != cache.entries.end() && it->second->key == key &&
+            it->second->paths == source.paths) {
+            it->second->lastUse = ++cache.clock;
+            return it->second;
+        }
+    }
+    auto prepared = std::make_shared<PreparedSatin>();
+    prepared->key = std::move(key);
     const auto_satin::SkeletonSatinParameters engine = auto_satin_engine(params);
 
     SatinConfig config;
@@ -561,6 +615,7 @@ void generate_auto_satin(stitch::StitchSequence& sequence, const document::Vecto
     config.push_start = params.push_start;
     config.push_end = params.push_end;
     config.auto_spacing = params.auto_spacing;
+    config.preserve_sweep_rows = params.strategy == document::AutoSatinStrategy::ParallelSweep;
     config.corner_mode = static_cast<SatinCornerMode>(static_cast<int>(params.corner_mode));
     config.corner_angle_deg = params.corner_threshold.radians * 180.0 / std::numbers::pi;
     config.jagged = static_cast<SatinJaggedMode>(static_cast<int>(params.jagged));
@@ -609,11 +664,97 @@ void generate_auto_satin(stitch::StitchSequence& sequence, const document::Vecto
             for (const auto& c : column.crossings) {
                 stations.push_back({c.a, c.b, false, false});
             }
-            if (stations.size() >= 2) {
+            if (stations.size() >= 2 ||
+                (params.strategy == document::AutoSatinStrategy::ParallelSweep &&
+                 stations.size() == 1)) {
                 columns.push_back(std::move(stations));
             }
         }
     }
+    prepared->config = config;
+    prepared->columns = std::move(columns);
+    prepared->finished.resize(prepared->columns.size());
+    if (enabled) {
+        prepared->paths = source.paths;
+        std::size_t bytes = sizeof(PreparedSatin);
+        for (const auto& path : prepared->paths) {
+            bytes += sizeof(path) + path.outer.nodes.size() * sizeof(geometry::PathNode);
+            for (const auto& hole : path.holes) {
+                bytes += sizeof(hole) + hole.nodes.size() * sizeof(geometry::PathNode);
+            }
+        }
+        for (const auto& g : prepared->key.guides) {
+            bytes += sizeof(g) + g.path.size() * sizeof(Vec2um);
+        }
+        for (const auto& col : prepared->columns) {
+            bytes += sizeof(col) + col.capacity() * sizeof(SatinStation);
+        }
+        bytes += prepared->finished.capacity() * sizeof(decltype(prepared->finished)::value_type);
+        if (bytes <= PreparedSatinCache::budget) {
+            const std::lock_guard lock(cache.mutex);
+            const auto old = cache.entries.find(object.id.value);
+            if (old != cache.entries.end()) {
+                cache.bytes -= old->second->bytes;
+                cache.entries.erase(old);
+            }
+            prepared->bytes = bytes;
+            prepared->lastUse = ++cache.clock;
+            cache.entries.emplace(object.id.value, prepared);
+            cache.bytes += bytes;
+            cache.evict();
+        }
+    }
+    return prepared;
+}
+
+std::shared_ptr<const SatinResult> finish_prepared_satin(const std::shared_ptr<PreparedSatin>& p,
+                                                        ObjectId id, std::size_t column,
+                                                        bool reversed) {
+    auto& cache = prepared_satin_cache();
+    const std::size_t dir = reversed ? 1U : 0U;
+    const bool enabled = chunk_cache_enabled();
+    if (enabled) {
+        const std::lock_guard lock(cache.mutex);
+        if (const auto& hit = p->finished[column][dir]) {
+            return hit;
+        }
+    }
+    auto result = [&] {
+        if (!reversed) {
+            return std::make_shared<const SatinResult>(
+                finish_satin_stations(p->columns[column], p->config));
+        }
+        auto stations = p->columns[column];
+        std::reverse(stations.begin(), stations.end());
+        return std::make_shared<const SatinResult>(finish_satin_stations(stations, p->config));
+    }();
+    if (enabled) {
+        std::size_t bytes = sizeof(SatinResult) + result->satin.capacity() * sizeof(Vec2um);
+        for (const auto& pass : result->underlays) {
+            bytes += sizeof(pass) + pass.points.capacity() * sizeof(Vec2um);
+        }
+        bytes += result->jump_before.capacity() * sizeof(std::size_t);
+        bytes += result->station_ends.capacity() * sizeof(std::size_t);
+        bytes += result->pull_profile.capacity() * sizeof(SatinPullSample);
+        const std::lock_guard lock(cache.mutex);
+        const auto entry = cache.entries.find(id.value);
+        if (entry != cache.entries.end() && entry->second == p && !p->finished[column][dir] &&
+            bytes <= PreparedSatinCache::budget - p->bytes) {
+            p->finished[column][dir] = result;
+            p->bytes += bytes;
+            cache.bytes += bytes;
+            p->lastUse = ++cache.clock;
+            cache.evict();
+        }
+    }
+    return result;
+}
+
+void generate_auto_satin(stitch::StitchSequence& sequence, const document::VectorObject& source,
+                         const document::EmbroideryObject& object,
+                         const document::AutoSatinParams& params) {
+    const auto prepared = prepare_auto_satin(source, object, params);
+    const auto& columns = prepared->columns;
     if (columns.empty()) {
         return;
     }
@@ -629,6 +770,7 @@ void generate_auto_satin(stitch::StitchSequence& sequence, const document::Vecto
         bool reversed;
     };
     std::vector<Step> order;
+    order.reserve(columns.size());
     std::vector<char> taken(columns.size(), 0);
     Vec2um here = params.entry_point          ? *params.entry_point
                   : sequence.commands.empty() ? midpoint(columns.front().front())
@@ -686,11 +828,9 @@ void generate_auto_satin(stitch::StitchSequence& sequence, const document::Vecto
     }
 
     for (std::size_t i = 0; i < order.size(); ++i) {
-        auto stations = columns[order[i].column];
-        if (order[i].reversed) {
-            std::reverse(stations.begin(), stations.end());
-        }
-        const SatinResult result = finish_satin_stations(stations, config);
+        const auto finished =
+            finish_prepared_satin(prepared, object.id, order[i].column, order[i].reversed);
+        const auto& result = *finished;
         for (const auto& u : result.underlays) {
             emit_polyline(sequence, u.points, object.id, stitch::StitchPass::Underlay);
         }
@@ -1538,13 +1678,8 @@ Result<stitch::StitchSequence> generate_sequence(const document::Project& projec
         const document::EmbroideryObject& object = objects[unit.first];
         if (unit.kind == Kind::AutoSatin) {
             const auto& params = std::get<document::AutoSatinParams>(object.params);
-            if (params.strategy != document::AutoSatinStrategy::Skeleton) {
-                return; // seul le squelette a un cache de résultats à préchauffer
-            }
-            const auto engine = auto_satin_engine(params);
-            for (const geometry::PathSet& rawSet : unit.source->paths) {
-                (void)auto_satin::generate_satin(
-                    geometry::flatten_to_polygon(rawSet, kFillFlattenTolerance), engine);
+            if (chunk_cache_enabled()) {
+                (void)prepare_auto_satin(*unit.source, object, params);
             }
             return;
         }
@@ -1761,6 +1896,14 @@ Result<stitch::StitchSequence> generate_sequence(const document::Project& projec
     sequence.commands.push_back(
         {sequence.commands.back().pos, stitch::CommandType::End, ObjectId{}});
     return sequence;
+}
+
+void clear_prepared_satin_cache() {
+    auto& cache = prepared_satin_cache();
+    const std::lock_guard lock(cache.mutex);
+    cache.entries.clear();
+    cache.bytes = 0;
+    cache.clock = 0;
 }
 
 void clear_knockout_cache() {

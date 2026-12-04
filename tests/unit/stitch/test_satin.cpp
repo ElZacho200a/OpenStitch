@@ -1120,3 +1120,32 @@ TEST_CASE("satin bevel: both rails progress to exact terminal rung without a fan
         CHECK(repeat[i].b == stations[i].b);
     }
 }
+
+TEST_CASE("satin: an isolated sweep crossing remains a sewn pass", "[satin]") {
+    const std::vector<SatinStation> stations{{v(0, 0), v(1000, 0), false, false}};
+    SatinConfig cfg;
+    cfg.underlay_zigzag = true;
+    const auto result = finish_satin_stations(stations, cfg);
+    REQUIRE(result.satin.size() == 2);
+    CHECK(result.satin.front() == v(0, 0));
+    CHECK(result.satin.back() == v(1000, 0));
+    CHECK(result.underlays.empty());
+}
+
+TEST_CASE("satin: sweep finishing never erases a sampled row", "[satin]") {
+    std::vector<SatinStation> stations;
+    for (int i = 0; i < 10; ++i) {
+        stations.push_back({v(i * 50, 0), v(i * 400, 2000), false, false});
+    }
+    SatinConfig cfg;
+    cfg.preserve_sweep_rows = true;
+    cfg.auto_spacing = true;
+    cfg.corner_mode = SatinCornerMode::Overlap;
+    cfg.short_stitch = ShortStitchMode::RemoveAndRedistribute;
+    cfg.track_stations = true;
+    const auto result = finish_satin_stations(stations, cfg);
+    REQUIRE(result.station_ends.size() == stations.size());
+    for (std::size_t i = 0; i < stations.size(); ++i) {
+        CHECK(result.satin[result.station_ends[i] - 1] == stations[i].b);
+    }
+}

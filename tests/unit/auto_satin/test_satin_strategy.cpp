@@ -132,3 +132,35 @@ TEST_CASE("strategy: sans mesure de couverture les champs de couverture restent 
     CHECK(m.overlap_peak == 0);
     CHECK(m.uncovered_area_mm2 == 0.0);
 }
+
+TEST_CASE("strategy: every facade strategy reuses its own geometry cache", "[satin_strategy]") {
+    const auto region = as::make_shape("rectangle");
+    REQUIRE(region.has_value());
+    for (const auto strategy : as::available_strategies()) {
+        as::SkeletonSatinParameters p;
+        p.strategy = strategy;
+        p.spacing = openstitch::Micrometers{437};
+        const auto first = as::generate_satin(*region, p);
+        REQUIRE(first.has_value());
+        const auto before = as::skeleton_result_cache_stats();
+        const auto second = as::generate_satin(*region, p);
+        REQUIRE(second.has_value());
+        CHECK(as::skeleton_result_cache_stats().hits > before.hits);
+        CHECK(same_crossings(*first, *second));
+    }
+}
+
+TEST_CASE("strategy: sweep angle changes the cache key", "[satin_strategy]") {
+    const auto region = as::make_shape("rectangle");
+    REQUIRE(region.has_value());
+    as::SkeletonSatinParameters p;
+    p.strategy = as::SatinStrategy::ParallelSweep;
+    p.sweep_auto_angle = false;
+    p.sweep_angle_rad = 0.0;
+    const auto a = as::generate_satin(*region, p);
+    REQUIRE(a.has_value());
+    p.sweep_angle_rad = 1.0;
+    const auto b = as::generate_satin(*region, p);
+    REQUIRE(b.has_value());
+    CHECK_FALSE(same_crossings(*a, *b));
+}

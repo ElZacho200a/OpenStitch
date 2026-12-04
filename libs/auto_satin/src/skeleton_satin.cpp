@@ -25,6 +25,7 @@
 #include "geometry_detail.hpp"
 #include "medial_axis.hpp"
 #include "openstitch/auto_satin/graph_cleanup.hpp"
+#include "openstitch/auto_satin/guided_satin.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/geometry/moments.hpp"
@@ -964,11 +965,18 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonSatinParameters
                 a.cleanup.max_protrusion.value, bits(a.cleanup.max_protrusion_to_radius),
                 a.thresholds.min_satin_width.value, a.thresholds.max_satin_width.value,
                 bits(a.thresholds.min_elongation), p.compact_axis ? 1 : 0, p.spacing.value,
-                p.min_thread_length.value, p.cell_overlap.value, bits(p.bend_threshold_deg),
-                static_cast<std::int64_t>(p.guides.size())});
+                p.min_thread_length.value, p.cell_overlap.value, bits(p.bend_threshold_deg)});
+    key.push_back(static_cast<std::int64_t>(p.strategy));
+    key.push_back(p.sweep_auto_angle ? 1 : 0);
+    key.push_back(bits(p.sweep_angle_rad));
+    key.push_back(static_cast<std::int64_t>(p.guides.size()));
     for (const auto& g : p.guides) {
         key.insert(key.end(),
                    {g.anchor.x.value, g.anchor.y.value, bits(g.angle_rad), g.absolute ? 1 : 0});
+        key.push_back(static_cast<std::int64_t>(g.path.size()));
+        for (const auto& pt : g.path) {
+            key.insert(key.end(), {pt.x.value, pt.y.value});
+        }
     }
     return key;
 }
@@ -1053,8 +1061,8 @@ SkeletonResultCacheStats skeleton_result_cache_stats() {
     return {cache.entries.size(), cache.total_bytes, cache.hits, cache.misses};
 }
 
-Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& region,
-                                                    const SkeletonSatinParameters& params) {
+Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& region,
+                                                  const SkeletonSatinParameters& params) {
     CacheKey key = make_key(region, params);
     auto& cache = result_cache();
     {
@@ -1073,7 +1081,12 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
             // couverture est complétée (puis conservée), une entrée avec couverture est
             // rendue sans elle à qui n'en veut pas (même résultat qu'un calcul à neuf).
             if (params.measure_coverage && !entry.diagnostics.coverage_measured) {
-                detail::measure_coverage(region, entry);
+                if (params.strategy == SatinStrategy::Skeleton) {
+                    detail::measure_coverage(region, entry);
+                } else {
+                    const auto flat = geometry::flatten_to_polygon(region, Micrometers{50});
+                    detail::measure_coverage(flat, entry);
+                }
             }
             SkeletonSatinResult out = entry;
             if (!params.measure_coverage) {
@@ -1092,7 +1105,19 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
         const std::lock_guard<std::mutex> lock(cache.mutex);
         ++cache.misses;
     }
-    auto computed = generate_skeleton_satin_uncached(region, params);
+    auto computed = [&]() -> Result<SkeletonSatinResult> {
+        switch (params.strategy) {
+        case SatinStrategy::ParallelSweep:
+            return generate_parallel_sweep(region, params);
+        case SatinStrategy::MedialAxis:
+            return generate_medial_axis_satin(region, params);
+        case SatinStrategy::Guided:
+            return generate_guided_satin(region, params);
+        case SatinStrategy::Skeleton:
+            return generate_skeleton_satin_uncached(region, params);
+        }
+        return generate_skeleton_satin_uncached(region, params);
+    }();
     if (computed) {
         const std::size_t bytes = result_bytes(*computed) + key.capacity() * sizeof(std::int64_t);
         if (bytes <= ResultCache::kMaxEntryBytes) {
@@ -1107,6 +1132,16 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
         }
     }
     return computed;
+}
+
+Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& region,
+                                                    const SkeletonSatinParameters& params) {
+    if (params.strategy == SatinStrategy::Skeleton) {
+        return generate_cached_satin(region, params);
+    }
+    auto skeletonParams = params;
+    skeletonParams.strategy = SatinStrategy::Skeleton;
+    return generate_cached_satin(region, skeletonParams);
 }
 
 namespace {
