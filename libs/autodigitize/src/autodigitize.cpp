@@ -561,11 +561,10 @@ std::vector<geometry::PathSet> dilate(const std::vector<geometry::PathSet>& sets
 // soit un débord de `fill_overlap` UNIQUEMENT du côté des régions voisines
 // brodées : les bords extérieurs du motif et le contact avec le fond ignoré
 // (région sans objet vectoriel, donc jamais voisine brodée) gardent le
-// retrait. Les voisins sont élargis eux aussi : la vectorisation trace les
-// contours par les CENTRES des pixels de bord (vectorize.cpp), donc deux
-// régions voisines sont séparées d'un pixel entier. Élargir les deux côtés
-// de `fill_overlap + ½ pixel` place la bande à ±fill_overlap autour de la
-// VRAIE frontière (le bord commun des pixels). La surface est portée par l'objet
+// retrait. La vectorisation exacte trace désormais les frontières des cellules,
+// donc les contours des régions voisines se touchent. Dilater des deux côtés
+// de fill_overlap suffit : ajouter un demi-pixel surestime le débord.
+// La surface est portée par l'objet
 // vectoriel (éditable) et `inset` passe à 0 pour ne pas rentrer deux fois.
 // Toutes les surfaces sont calculées sur la géométrie d'ORIGINE avant d'être
 // appliquées (le résultat ne dépend pas de l'ordre de traitement).
@@ -583,9 +582,7 @@ void overlap_neighbor_fills(AutoResult& result,
             neighbours[b.b.value].push_back(b.a.value);
         }
     }
-    const Micrometers grow{
-        options.fill_overlap.value +
-        static_cast<std::int32_t>(std::lround(to_micrometers(options.mm_per_px).value / 2.0))};
+    const Micrometers grow = options.fill_overlap;
     const auto vectorIndex = [&](ObjectId id) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < result.vectors.size(); ++i) {
             if (result.vectors[i].id == id) {

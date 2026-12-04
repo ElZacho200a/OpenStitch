@@ -785,19 +785,20 @@ TEST_CASE("Lot C : tatami voisins -> debord de 0,3 mm sur le bord partage, retra
     const auto* red = tatami_vector(*r, kRed, &redParams);
     REQUIRE(red != nullptr);
     // Repère vectoriel centré sur l'image (50 px -> x de -25 à 25 mm), contours
-    // passant par les centres des pixels de bord (demi-pixel à l'intérieur).
+    // exacts sur les frontières des cellules.
     const auto b = bounds_mm(*red);
     // Frontière partagée (pixel x = 25 -> 0 mm) : débord de 0,3 mm sur le bleu.
     CHECK(b.x1 >= 0.25);
     CHECK(b.x1 <= 0.35);
-    // Bord extérieur (pixel x = 5 -> -20 mm ; contour à -19,5) : retrait de
+    // Bord extérieur (pixel x = 5 -> -20 mm) : retrait de
     // 0,2 mm conservé, désormais porté par la géométrie -- le paramètre inset
     // passe à 0 pour ne pas le doubler.
-    CHECK(b.x0 >= -19.35);
-    CHECK(b.x0 <= -19.25);
+    CHECK(b.x0 >= -19.85);
+    CHECK(b.x0 <= -19.75);
     CHECK(redParams->inset.value == 0);
     const auto* blue = tatami_vector(*r, kBlue);
     REQUIRE(blue != nullptr);
+    CHECK(bounds_mm(*blue).x0 >= -0.35);
     CHECK(bounds_mm(*blue).x0 <= -0.25); // le bleu déborde aussi sur le rouge
 
     // Réglage désactivable : comportement historique (géométrie brute + inset).
@@ -809,7 +810,7 @@ TEST_CASE("Lot C : tatami voisins -> debord de 0,3 mm sur le bord partage, retra
     const document::TatamiParams* p2 = nullptr;
     const auto* red2 = tatami_vector(*r2, kRed, &p2);
     REQUIRE(red2 != nullptr);
-    CHECK(bounds_mm(*red2).x1 == -0.5); // demi-pixel en retrait de la frontière
+    CHECK(bounds_mm(*red2).x1 == 0.0); // frontière exacte, sans débord
     CHECK(p2->inset.value == 200);
 }
 
@@ -827,7 +828,7 @@ TEST_CASE("Par defaut aucun recouvrement : le contour vectoriel reste celui de l
     const document::TatamiParams* redParams = nullptr;
     const auto* red = tatami_vector(*r, kRed, &redParams);
     REQUIRE(red != nullptr);
-    CHECK(bounds_mm(*red).x1 == -0.5); // demi-pixel en retrait de la frontiere, pas de debord
+    CHECK(bounds_mm(*red).x1 == 0.0); // frontière exacte, sans débord
     CHECK(redParams->inset.value == 200);
 }
 
@@ -845,8 +846,10 @@ TEST_CASE("Bloc uni : debord sous les voisins, reglages plus forts conserves") {
     REQUIRE(r.has_value());
     const auto* red = tatami_vector(*r, kRed);
     REQUIRE(red != nullptr);
-    CHECK(bounds_mm(*red).x1 >= 0.25);   // deborde sous le bleu
-    CHECK(bounds_mm(*red).x0 >= -19.35); // bord exterieur : retrait conserve
+    CHECK(bounds_mm(*red).x1 >= 0.45); // débord de 0,5 mm
+    CHECK(bounds_mm(*red).x1 <= 0.55);
+    CHECK(bounds_mm(*red).x0 >= -19.85); // retrait de 0,2 mm conservé
+    CHECK(bounds_mm(*red).x0 <= -19.75);
 
     AutoOptions stronger = tatami_only_opts();
     stronger.fill_overlap = Micrometers{800};
@@ -874,12 +877,12 @@ TEST_CASE("Lot C : pas de debord vers le fond ignore") {
     REQUIRE(red != nullptr);
     // Aucun voisin brodé : géométrie inchangée, retrait `inset` conservé.
     CHECK(params->inset.value == 200);
-    // Carré pixels [20,40) dans 60 px -> [-10, 10] mm, contour à ±9,5.
+    // Carré pixels [20,40) dans 60 px -> [-10, 10] mm, frontière exacte.
     const auto b = bounds_mm(*red);
-    CHECK(b.x0 >= -9.5);
-    CHECK(b.x1 <= 9.5);
-    CHECK(b.y0 >= -9.5);
-    CHECK(b.y1 <= 9.5);
+    CHECK(b.x0 == -10.0);
+    CHECK(b.x1 == 10.0);
+    CHECK(b.y0 == -10.0);
+    CHECK(b.y1 == 10.0);
 }
 
 TEST_CASE("Lot C : la grande region de fond est cousue avant le detail pose dessus") {
