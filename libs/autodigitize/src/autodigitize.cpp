@@ -558,8 +558,10 @@ std::vector<geometry::PathSet> dilate(const std::vector<geometry::PathSet>& sets
 // soit un débord de `fill_overlap` UNIQUEMENT du côté des régions voisines
 // brodées : les bords extérieurs du motif et le contact avec le fond ignoré
 // (région sans objet vectoriel, donc jamais voisine brodée) gardent le
-// retrait. Les contours exacts partagent déjà la frontière des cellules :
-// élargir chaque côté de `fill_overlap` suffit. La surface est portée par l'objet
+// retrait. La vectorisation exacte trace désormais les frontières des cellules,
+// donc les contours des régions voisines se touchent. Dilater des deux côtés
+// de fill_overlap suffit : ajouter un demi-pixel surestime le débord.
+// La surface est portée par l'objet
 // vectoriel (éditable) et `inset` passe à 0 pour ne pas rentrer deux fois.
 // Toutes les surfaces sont calculées sur la géométrie d'ORIGINE avant d'être
 // appliquées (le résultat ne dépend pas de l'ordre de traitement).
