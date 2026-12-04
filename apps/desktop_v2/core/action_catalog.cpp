@@ -6,12 +6,13 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <numbers>
 
 #include "fade_service.hpp"
 #include "file_io.hpp"
+#include "machine_number.hpp"
 #include "openstitch/document/machine_profile.hpp"
 
 namespace openstitch::desktop_v2 {
@@ -35,9 +36,7 @@ std::string quote(const std::string& s) {
 }
 
 std::string num(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.4f", v);
-    return buf;
+    return std::format("{:.4f}", v);
 }
 
 std::string wrap(const std::string& ops) {
@@ -45,7 +44,7 @@ std::string wrap(const std::string& ops) {
 }
 
 double number(const Values& v, const char* key) {
-    return std::strtod(v.at(key).c_str(), nullptr);
+    return parseMachineNumber(v.at(key)).value();
 }
 
 bool flag(const Values& v, const char* key) {
@@ -739,11 +738,9 @@ bool validateAction(const ActionDef& action, Values& values, const ActionContext
         switch (f.kind) {
         case FieldKind::Number:
         case FieldKind::Integer: {
-            char* end = nullptr;
-            const double x = std::strtod(text.c_str(), &end);
-            if (text.empty() || end == text.c_str() || *end != '\0' || !std::isfinite(x) ||
-                x < f.min - 1e-9 || x > f.max + 1e-9 ||
-                (f.kind == FieldKind::Integer && std::abs(x - std::round(x)) > 1e-9)) {
+            const auto x = parseMachineNumber(text);
+            if (!x || *x < f.min - 1e-9 || *x > f.max + 1e-9 ||
+                (f.kind == FieldKind::Integer && std::abs(*x - std::round(*x)) > 1e-9)) {
                 error = f.label + " : valeur entre " + num(f.min) + " et " + num(f.max) +
                         (f.kind == FieldKind::Integer ? " (entier)" : "") + " attendue.";
                 return false;

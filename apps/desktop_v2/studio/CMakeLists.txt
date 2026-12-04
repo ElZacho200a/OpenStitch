@@ -166,8 +166,7 @@ if(TARGET openstitch-mcp)
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp/$<TARGET_FILE_NAME:openstitch-mcp>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:openstitch-mcp>
+            $<TARGET_RUNTIME_DLLS:openstitch-mcp>
             "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND_EXPAND_LISTS
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")
