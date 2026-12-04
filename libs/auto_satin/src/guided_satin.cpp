@@ -136,7 +136,7 @@ std::vector<Station> stations(const Path& path, double spacing) {
 // is deliberately conservative: curved guides, holes and ambiguous contours
 // keep the general station sampler.
 bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& path,
-                          double spacing, double minWidth, SkeletonSatinResult& result) {
+                         double spacing, double minWidth, SkeletonSatinResult& result) {
     if (polys.size() != 1 || path.size() < 2) {
         return false;
     }
@@ -165,8 +165,9 @@ bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& pa
         return false;
     }
     for (std::size_t i = 0; i < 4; ++i) {
-        const double turn = cross(ring[(i + 1) % 4] - ring[i],
-                                  ring[(i + 2) % 4] - ring[(i + 1) % 4]);
+        const P2 edge = ring[(i + 1) % 4] - ring[i];
+        const P2 next = ring[(i + 2) % 4] - ring[(i + 1) % 4];
+        const double turn = cross(edge, next);
         if (turn * winding <= 0.0) {
             return false;
         }
@@ -190,7 +191,10 @@ bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& pa
         const double score = ca + cb;
         if (score > best) {
             best = score;
-            a0 = aa0; a1 = aa1; b0 = bb0; b1 = bb1;
+            a0 = aa0;
+            a1 = aa1;
+            b0 = bb0;
+            b1 = bb1;
         }
     }
     if (best < 0.0) {

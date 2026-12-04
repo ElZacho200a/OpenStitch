@@ -13,8 +13,8 @@
 #include "axis.hpp"
 #include "axis_sampler.hpp"
 #include "chord.hpp"
-#include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
+#include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "orientation.hpp"
 

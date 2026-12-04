@@ -305,15 +305,16 @@ resample_by_medial_spacing(const std::vector<CorrespondencePoint>& ladder,
 // Interpolate both arclengths together, keeping the cap as an exact anchor.
 // Restrict this to straight, similarly directed intervals; curved rails
 // continue to use the local ladder.
-std::vector<CorrespondencePoint>
-bevel_stations(const std::vector<PointD>& a, const std::vector<double>& cumA,
-               double sa0, PointD pa0, double sa1, PointD pa1,
-               const std::vector<PointD>& b, const std::vector<double>& cumB,
-               double sb0, PointD pb0, double sb1, PointD pb1, double spacing) {
+std::vector<CorrespondencePoint> bevel_stations(
+    const std::vector<PointD>& a, const std::vector<double>& cumA, double sa0, PointD pa0,
+    double sa1, PointD pa1, const std::vector<PointD>& b, const std::vector<double>& cumB,
+    double sb0, PointD pb0, double sb1, PointD pb1, double spacing) {
     const double la = sa1 - sa0, lb = sb1 - sb0;
     const double da = dist(pa0, pa1), db = dist(pb0, pb1);
-    if (la <= 1.0 || lb <= 1.0 || da <= 1.0 || db <= 1.0 ||
-        std::abs(la - da) > 1.0 || std::abs(lb - db) > 1.0) {
+    if (la <= 1.0 || lb <= 1.0 || da <= 1.0 || db <= 1.0) {
+        return {};
+    }
+    if (std::abs(la - da) > 1.0 || std::abs(lb - db) > 1.0) {
         return {};
     }
     // Length equality alone can miss a shallow bow. Keep the general
@@ -331,8 +332,7 @@ bevel_stations(const std::vector<PointD>& a, const std::vector<double>& cumA,
         }
         return true;
     };
-    if (!straight(a, cumA, sa0, sa1, pa0, pa1) ||
-        !straight(b, cumB, sb0, sb1, pb0, pb1)) {
+    if (!straight(a, cumA, sa0, sa1, pa0, pa1) || !straight(b, cumB, sb0, sb1, pb0, pb1)) {
         return {};
     }
     const PointD u{(pa1.x - pa0.x) / da, (pa1.y - pa0.y) / da};
@@ -365,8 +365,9 @@ bevel_stations(const std::vector<PointD>& a, const std::vector<double>& cumA,
     for (int i = 0; i <= count; ++i) {
         const double t = static_cast<double>(i) / count;
         const double sa = sa0 + la * t, sb = sb0 + lb * t;
-        out.push_back({sa, sb, i == count ? pa1 : lerpP(pa0, pa1, t),
-                              i == count ? pb1 : lerpP(pb0, pb1, t)});
+        const PointD pa = i == count ? pa1 : lerpP(pa0, pa1, t);
+        const PointD pb = i == count ? pb1 : lerpP(pb0, pb1, t);
+        out.push_back({sa, sb, pa, pb});
     }
     return out;
 }
@@ -747,11 +748,11 @@ std::vector<SatinStation> satin_stations(const geometry::Path& rail_a, const geo
             stations.push_back({toUm(a1.pa), toUm(a1.pb), true, true});
             continue;
         }
-        auto resampled = bevel_stations(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa,
-                                        b, cumB, a0.sb, a0.pb, a1.sb, a1.pb, dens);
+        auto resampled = bevel_stations(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa, b, cumB, a0.sb,
+                                        a0.pb, a1.sb, a1.pb, dens);
         if (resampled.empty()) {
-            const auto ladder = ladder_correspondence(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa,
-                                                       b, cumB, a0.sb, a0.pb, a1.sb, a1.pb, maxStep);
+            const auto ladder = ladder_correspondence(a, cumA, a0.sa, a0.pa, a1.sa, a1.pa, b, cumB,
+                                                      a0.sb, a0.pb, a1.sb, a1.pb, maxStep);
             resampled = resample_by_medial_spacing(ladder, a, cumA, b, cumB, dens);
         }
         for (std::size_t j = 1; j + 1 < resampled.size(); ++j) {
@@ -1157,20 +1158,20 @@ SatinResult fill_satin(const geometry::Path& rail_a, const geometry::Path& rail_
     // identique sur les deux rails (source d'éventails/croisements dès que les
     // rails divergent en longueur ou en courbure, p. ex. virage/coude).
     const double maxStep = std::clamp(density / 4.0, 100.0, 500.0);
-    auto resampled = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(),
-                                    b, cumB, 0.0, b.front(), lenB, b.back(), density);
+    auto resampled = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB, 0.0,
+                                    b.front(), lenB, b.back(), density);
     std::vector<CorrespondencePoint> ladder;
     if (resampled.empty() || config.center_underlay) {
-        ladder = ladder_correspondence(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB,
-                                       0.0, b.front(), lenB, b.back(), maxStep);
+        ladder = ladder_correspondence(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB, 0.0,
+                                       b.front(), lenB, b.back(), maxStep);
     }
 
     // Sous-couche : point droit sur l'axe central (aller simple, pas grossier).
     if (config.center_underlay) {
         const double uspace =
             static_cast<double>(std::max<std::int32_t>(1, config.underlay_spacing.value));
-        auto underlay = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(),
-                                       b, cumB, 0.0, b.front(), lenB, b.back(), uspace);
+        auto underlay = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB, 0.0,
+                                       b.front(), lenB, b.back(), uspace);
         if (underlay.empty()) {
             underlay = resample_by_medial_spacing(ladder, a, cumA, b, cumB, uspace);
         }
@@ -1245,11 +1246,11 @@ std::vector<SatinRungSeg> default_rungs(const geometry::Path& rail_a, const geom
     const double lenB = cumB.back();
     const double sp = static_cast<double>(std::max<std::int32_t>(1, spacing.value));
     const double maxStep = std::clamp(sp / 4.0, 100.0, 500.0);
-    auto resampled = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(),
-                                    b, cumB, 0.0, b.front(), lenB, b.back(), sp);
+    auto resampled = bevel_stations(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB, 0.0,
+                                    b.front(), lenB, b.back(), sp);
     if (resampled.empty()) {
-        const auto ladder = ladder_correspondence(a, cumA, 0.0, a.front(), lenA, a.back(),
-                                                   b, cumB, 0.0, b.front(), lenB, b.back(), maxStep);
+        const auto ladder = ladder_correspondence(a, cumA, 0.0, a.front(), lenA, a.back(), b, cumB,
+                                                  0.0, b.front(), lenB, b.back(), maxStep);
         resampled = resample_by_medial_spacing(ladder, a, cumA, b, cumB, sp);
     }
     out.reserve(resampled.size());

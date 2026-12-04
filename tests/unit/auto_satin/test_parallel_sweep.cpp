@@ -309,8 +309,7 @@ TEST_CASE("sweep: le guide en courbe est deterministe", "[parallel_sweep]") {
     CHECK(thread_angles(sweep("capsule", p)) == thread_angles(sweep("capsule", p)));
 }
 
-TEST_CASE("sweep: a sub-pitch region with brodable width keeps two stations",
-          "[parallel_sweep]") {
+TEST_CASE("sweep: a sub-pitch region with brodable width keeps two stations", "[parallel_sweep]") {
     openstitch::geometry::PathSet region;
     region.outer.closed = true;
     for (const auto p : {openstitch::Vec2um{{0}, {0}}, openstitch::Vec2um{{1000}, {0}},

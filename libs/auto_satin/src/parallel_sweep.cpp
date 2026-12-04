@@ -227,8 +227,8 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
     std::vector<double> lineS;
     std::vector<double> lineDev;
     if (stops.empty()) {
-        const int lines = std::max(range >= 200.0 ? 2 : 1,
-                                   static_cast<int>(std::ceil(range / spacing)));
+        const int minimumLines = range >= 200.0 ? 2 : 1;
+        const int lines = std::max(minimumLines, static_cast<int>(std::ceil(range / spacing)));
         const double step = range / lines; // espacement réel, un peu inférieur à `spacing`
         lineS.reserve(static_cast<std::size_t>(lines));
         for (int k = 0; k < lines; ++k) {
@@ -249,8 +249,8 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
                 cumulative[static_cast<std::size_t>(j)] + h * std::cos(dev) / spacing;
         }
         const double total = cumulative.back();
-        const int lines = std::max(range >= 200.0 ? 2 : 1,
-                                   static_cast<int>(std::ceil(total)));
+        const int minimumLines = range >= 200.0 ? 2 : 1;
+        const int lines = std::max(minimumLines, static_cast<int>(std::ceil(total)));
         lineS.reserve(static_cast<std::size_t>(lines));
         lineDev.reserve(static_cast<std::size_t>(lines));
         std::size_t j = 0;

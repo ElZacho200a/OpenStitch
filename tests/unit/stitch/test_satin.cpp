@@ -1094,8 +1094,7 @@ TEST_CASE("satin bord irregulier : defaut inchange, effet, determinisme et borne
 TEST_CASE("satin bevel: both rails progress to exact terminal rung without a fan", "[satin]") {
     const auto a = open_path({{0, 0}, {8000, 0}});
     const auto b = open_path({{0, 2000}, {12000, 2000}});
-    const std::vector<SatinRungSeg> rungs{rung(0, 0, 0, 2000),
-                                          rung(8000, 0, 12000, 2000)};
+    const std::vector<SatinRungSeg> rungs{rung(0, 0, 0, 2000), rung(8000, 0, 12000, 2000)};
     const auto stations = satin_stations(a, b, rungs, Micrometers{400});
     REQUIRE(stations.size() == 31);
     CHECK(stations.front().a == v(0, 0));
