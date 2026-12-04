@@ -1371,6 +1371,16 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
     if (!analysis) {
         return std::unexpected(analysis.error());
     }
+    // Une silhouette compacte rasterisée peut garder quelques rameaux issus
+    // des escaliers de pixels. Ils ne constituent pas un axe de satin : utiliser
+    // le verdict géométrique plutôt que la seule présence d'arêtes du graphe.
+    const auto principal = geometry::principal_axis({region});
+    if (!params.compact_axis && region.holes.empty() && analysis->report.has_ambiguous_direction &&
+        principal && principal->anisotropy < 1.3) {
+        diag.messages.push_back("region compacte : direction du satin ambigue ; choisissez "
+                                "un axe compact, un balayage ou un remplissage tatami");
+        return result;
+    }
     const SkeletonGraph& graph = analysis->debug.graph;
     const std::vector<Poly> polys = detail::region_polys(region);
     if (polys.empty()) {

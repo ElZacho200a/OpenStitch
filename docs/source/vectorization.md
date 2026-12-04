@@ -14,6 +14,21 @@ Wu/Barsky (corde/3, ou arc/6 pour une boucle sans corde). Test de propriété : 
 escalier x 3 tolérances, aucune poignée plus longue que le périmètre (avant : 6 506 violations, jusqu'à
 6,6 fois le périmètre). Navire : largeur 2 130 mm -> 290,6 mm.
 
+## Contrat actuel : surfaces exactes de pixels (#496)
+
+La vectorisation renvoie l'union des cellules entières, aux arrondis en µm près.
+Un pixel de bord n'entraîne aucun retrait d'un demi-pixel ; deux régions voisines
+partagent la même frontière. Les segments horizontaux sont regroupés en rectangles,
+unis avec Clipper2, puis seuls les nœuds strictement colinéaires sont retirés.
+Les tolérances polygonales/Bézier restent acceptées par l'API et Studio, mais ne
+modifient actuellement pas les contours. Les descriptions d'approximation ci-dessous
+concernent l'algorithme antérieur au hotfix et les utilitaires géométriques disponibles.
+
+Les consommateurs doivent utiliser ce contrat : le recouvrement tatami élargit chaque
+région de la valeur demandée, sans compensation de demi-pixel ; les seuils de fusion
+comparent l'aire des cellules sans perte de frontière. Les tests de Studio vérifient
+la conservation des mêmes surfaces quand les réglages de précision changent.
+
 ## But
 
 Transformer une région (masque de pixels) en **contours vectoriels propres** :

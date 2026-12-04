@@ -12,6 +12,7 @@
 #include "openstitch/auto_satin/skeleton.hpp"
 #include "openstitch/autodigitize/contour_network.hpp"
 #include "openstitch/geometry/boolean.hpp"
+#include "openstitch/geometry/measure.hpp"
 #include "openstitch/geometry/offset.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/geometry/simplify.hpp"
@@ -265,7 +266,16 @@ std::vector<Chain> residual_chains(const auto_satin::RasterMask& sk,
             for (const std::size_t c : comp) {
                 cutMark[c] = 1;
             }
-            res.pixels[idx(x, y)] = 0; // premier pixel en ordre de balayage : ouvre l'anneau
+            // Ouvrir aussi les voisins du premier pixel : sur un escalier,
+            // retirer un seul pixel laisse un raccourci diagonal 8-connexe.
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+                        res.pixels[idx(nx, ny)] = 0;
+                    }
+                }
+            }
             cut = true;
         }
     }
@@ -801,7 +811,23 @@ std::optional<ContourComponent> analyze_piece(const geometry::PathSet& piece,
     ap.raster.max_dimension = kContourRasterMaxDimension;
     ap.thresholds.min_satin_width = lim.min_satin_width;
     ap.thresholds.max_satin_width = lim.max_satin_width;
-    const auto analysis = auto_satin::analyze_region(filtered, ap);
+    // La surface du document reste exacte. Seule la copie servant au squelette
+    // est simplifiée à la tolérance d'analyse historique (200 µm) : les marches
+    // d'un pixel créent sinon des branches parasites et de fausses jonctions.
+    geometry::PathSet analysisRegion = filtered;
+    double perimeterUm = geometry::path_length_um(filtered.outer, Micrometers{20});
+    for (const auto& hole : filtered.holes) {
+        perimeterUm += geometry::path_length_um(hole, Micrometers{20});
+    }
+    const double meanWidthUm =
+        perimeterUm > 0.0 ? 2.0 * geometry::path_set_area_um2(filtered) / perimeterUm : 0.0;
+    const Micrometers analysisTolerance{
+        static_cast<std::int32_t>(std::min(200.0, meanWidthUm / 4.0))};
+    analysisRegion.outer = geometry::simplify(filtered.outer, analysisTolerance);
+    for (auto& hole : analysisRegion.holes) {
+        hole = geometry::simplify(hole, analysisTolerance);
+    }
+    const auto analysis = auto_satin::analyze_region(analysisRegion, ap);
     if (!analysis) {
         ++net.failed_components;
         net.diagnostics.push_back(label + " : analyse du squelette impossible (" +
@@ -1143,6 +1169,14 @@ Result<ContourNetwork> analyze_contours(const segmentation::Segmentation& seg,
     std::vector<RegionId> todoIds;
     for (const auto& slot : seg.region_slots) {
         if (!slot || (background && slot->rgb == *background)) {
+            continue;
+        }
+        if (slot->pixel_count < 3) {
+            // Les cellules isolées ont maintenant une aire vectorielle. Les
+            // réunir par dilatation au trait voisin créerait des branches de
+            // bruit : conserver la voie pixel, qui réunit les diagonales en
+            // connexité 8 mais écarte les composantes isolées de 1-2 pixels.
+            thinLabels[slot->rgb].insert(static_cast<std::uint32_t>(slot->id.value));
             continue;
         }
         todo.push_back(&*slot);

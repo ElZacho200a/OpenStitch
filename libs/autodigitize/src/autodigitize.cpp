@@ -60,12 +60,9 @@ double net_area_um2(const geometry::PathSet& set) {
     return std::max(0.0, area);
 }
 
-// La vectorisation trace les contours par les centres des pixels de bord : le
-// polygone perd un demi-pixel par arête de frontière. Le seuil de fragment
-// (Lot D) porte sur cette aire vectorisée, celle qui décide du type de point
-// (audit marine : des régions de 3 mm² en pixels donnaient des contours de
-// 2,5 mm²). Propriété de la vectorisation, pas un réglage.
-constexpr double kVectorizedBoundaryLoss = 0.5;
+// Les contours suivent les surfaces entières des pixels : aucun retrait de
+// frontière n'est à déduire de l'aire utilisée pour fusionner les fragments.
+constexpr double kVectorizedBoundaryLoss = 0.0;
 
 // Source d'un morceau à classifier : soit une région de segmentation
 // (`auto_digitize`), soit un objet vectoriel déjà existant, ex. import SVG
@@ -991,11 +988,8 @@ std::vector<FillOverlapChange> plan_fill_overlap(const document::Project& projec
             neighbours[b.b.value].push_back(b.a.value);
         }
     }
-    // Même bande que `overlap_neighbor_fills` : ±overlap autour de la vraie frontière (les
-    // contours passent par les centres des pixels de bord, d'où le demi-pixel).
-    const Micrometers grow{overlap.value +
-                           static_cast<std::int32_t>(std::lround(
-                               to_micrometers(project.imageSource().mm_per_px).value / 2.0))};
+    // Même bande que `overlap_neighbor_fills` autour de la frontière exacte.
+    const Micrometers grow = overlap;
     for (const auto& emb : project.embroidery_objects) {
         if (!emb.is_tatami() || emb.locked) {
             continue;
