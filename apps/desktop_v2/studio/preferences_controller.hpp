@@ -24,6 +24,7 @@ namespace openstitch::desktop_v2::studio {
 // feuille d'aide les liste telle qu'elle est définie.
 class PreferencesController : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString experienceMode READ experienceMode WRITE setExperienceMode NOTIFY experienceModeChanged)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
     Q_PROPERTY(QString effectiveTheme READ effectiveTheme NOTIFY changed)
     // Thème actif du moteur de thèmes (ThemeController) ; `theme` reste l'apparence demandée.
@@ -37,6 +38,8 @@ class PreferencesController : public QObject {
 public:
     explicit PreferencesController(std::filesystem::path configDir, QObject* parent = nullptr);
 
+    // Préférence d'interface indépendante du thème et du document.
+    [[nodiscard]] QString experienceMode() const;
     [[nodiscard]] QString theme() const;
     // « light » ou « dark » : « system » suit le schéma de couleurs de la plateforme.
     [[nodiscard]] QString effectiveTheme() const;
@@ -52,6 +55,7 @@ public:
     // qui survit à un changement de fichier ou d'espace.
     [[nodiscard]] QVariantMap panelLayout() const;
 
+    void setExperienceMode(const QString& id);
     void setTheme(const QString& id);
     void setThemeId(const QString& id);
     void setDensity(const QString& id);
@@ -69,6 +73,7 @@ public:
     [[nodiscard]] const std::filesystem::path& sessionFile() const { return extraFile_; }
 
 signals:
+    void experienceModeChanged();
     void changed();
     void sessionChanged();
     void panelLayoutChanged();
@@ -81,6 +86,7 @@ private:
     std::filesystem::path extraFile_;
     Preferences prefs_;
     bool reducedMotion_{false};
+    QString experienceMode_{QStringLiteral("expert")};
     std::map<std::string, std::string> session_;
     // panelId -> (champ -> valeur texte) ; voir panelLayout()/setPanelState().
     std::map<std::string, std::map<std::string, std::string>> panelLayout_;

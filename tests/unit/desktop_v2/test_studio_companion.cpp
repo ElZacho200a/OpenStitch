@@ -16,6 +16,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cmath>
 #include <deque>
 #include <filesystem>
 
@@ -24,6 +25,7 @@
 #include "edit_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "help_controller.hpp"
+#include "inspector_controller.hpp"
 #include "node_edit.hpp"
 #include "preferences_controller.hpp"
 #include "studio_controller.hpp"
@@ -147,6 +149,7 @@ struct Rig {
     StudioController controller{session};
     ActionController actions{controller};
     EditController editor{controller};
+    InspectorController inspector{controller};
     ToolController tools{controller};
     VectorController vectors{controller};
     PreferencesController prefs{std::filesystem::path(dir.path().toStdWString())};
@@ -231,6 +234,9 @@ private slots:
     void forgetSessionClearsAndPersists();
     void paletteCommandsRunThroughTheWindowDispatcher();
     void preferencesPersistAndRestore();
+    void experienceModePersistsIndependently();
+    void experienceModeSwitchPreservesDocument();
+    void simpleEditsAreUndoable();
     void helpIsGeneratedFromDefinitions();
     void companionApproveIsOneUndoStep();
     void companionRejectChangesNothing();
@@ -252,6 +258,7 @@ void StudioCompanionTest::open(Rig& rig, bool withWindow) {
     ctx->setContextProperty(QStringLiteral("studio"), &rig.controller);
     ctx->setContextProperty(QStringLiteral("actions"), &rig.actions);
     ctx->setContextProperty(QStringLiteral("editor"), &rig.editor);
+    ctx->setContextProperty(QStringLiteral("inspector"), &rig.inspector);
     ctx->setContextProperty(QStringLiteral("tools"), &rig.tools);
     ctx->setContextProperty(QStringLiteral("vectors"), &rig.vectors);
     ctx->setContextProperty(QStringLiteral("prefs"), &rig.prefs);
@@ -499,6 +506,7 @@ void StudioCompanionTest::preferencesPersistAndRestore() {
         prefs.setTheme(QStringLiteral("bogus")); // ignoré
         prefs.rememberSession({{QStringLiteral("file"), QStringLiteral("C:/x/a.osp")},
                                {QStringLiteral("workspace"), 2},
+                               {QStringLiteral("space"), QStringLiteral("vector")},
                                {QStringLiteral("editOpen"), true},
                                {QStringLiteral("zoom"), 3.5}});
     }
@@ -511,11 +519,162 @@ void StudioCompanionTest::preferencesPersistAndRestore() {
     const auto session = again.session();
     QCOMPARE(session.value(QStringLiteral("file")).toString(), QStringLiteral("C:/x/a.osp"));
     QCOMPARE(session.value(QStringLiteral("workspace")).toString(), QStringLiteral("2"));
+    QCOMPARE(session.value(QStringLiteral("space")).toString(), QStringLiteral("vector"));
     QCOMPARE(session.value(QStringLiteral("editOpen")).toString(), QStringLiteral("1"));
     QCOMPARE(again.languages(), QStringList{QStringLiteral("fr")});
     again.resetDefaults();
     QCOMPARE(again.theme(), QStringLiteral("system"));
     QVERIFY(!again.reducedMotion());
+}
+
+void StudioCompanionTest::experienceModePersistsIndependently() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = std::filesystem::path(dir.path().toStdWString());
+    {
+        QFile legacy(dir.filePath(QStringLiteral("studio-session.txt")));
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        QVERIFY(legacy.write("workspace=2\nreducedMotion=1\n") > 0);
+    }
+    {
+        PreferencesController prefs(path);
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("expert"));
+        const auto session = prefs.session();
+        QSignalSpy modeChanged(&prefs, &PreferencesController::experienceModeChanged);
+        QSignalSpy themeChanged(&prefs, &PreferencesController::changed);
+        prefs.setExperienceMode(QStringLiteral("simple"));
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("simple"));
+        prefs.setExperienceMode(QStringLiteral("simple"));
+        prefs.setExperienceMode(QStringLiteral("invalid"));
+        QCOMPARE(modeChanged.count(), 1);
+        QCOMPARE(themeChanged.count(), 0);
+        QCOMPARE(prefs.session(), session);
+        QVERIFY(prefs.reducedMotion());
+        prefs.setTheme(QStringLiteral("light"));
+        QCOMPARE(prefs.experienceMode(), QStringLiteral("simple"));
+    }
+    PreferencesController restored(path);
+    QCOMPARE(restored.experienceMode(), QStringLiteral("simple"));
+    QCOMPARE(restored.theme(), QStringLiteral("light"));
+    restored.forgetSession();
+    QCOMPARE(restored.experienceMode(), QStringLiteral("simple"));
+    PreferencesController afterForget(path);
+    QCOMPARE(afterForget.experienceMode(), QStringLiteral("simple"));
+    QSignalSpy resetChanged(&afterForget, &PreferencesController::experienceModeChanged);
+    afterForget.resetDefaults();
+    QCOMPARE(afterForget.experienceMode(), QStringLiteral("expert"));
+    QCOMPARE(resetChanged.count(), 1);
+    PreferencesController afterReset(path);
+    QCOMPARE(afterReset.experienceMode(), QStringLiteral("expert"));
+    // Une valeur inconnue sur disque doit également revenir au mode sûr.
+    {
+        QFile invalid(dir.filePath(QStringLiteral("studio-session.txt")));
+        QVERIFY(invalid.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(invalid.write("experienceMode=unknown\n") > 0);
+    }
+    PreferencesController invalidMode(path);
+    QCOMPARE(invalidMode.experienceMode(), QStringLiteral("expert"));
+}
+
+void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
+    Rig rig;
+    open(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    const auto revision = rig.session.revision();
+    const auto undo = rig.session.undoNames();
+    const auto selection = rig.session.selection().targets();
+    auto* workspace = rig.window->property("workspaceController").value<QObject*>();
+    QVERIFY(workspace);
+    const auto expertSpace = workspace->property("current");
+    for (int i = 0; i < 20; ++i) {
+        auto* simple = deepItem(rig.window->contentItem(), QStringLiteral("modeSimpleButton"));
+        QVERIFY(simple);
+        QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                          simple->mapToScene(simple->boundingRect().center()).toPoint());
+        QTRY_VERIFY(rig.window->property("simpleMode").toBool());
+        QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
+        QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("simple"));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("spaceTabs")));
+        QCOMPARE(rig.window->findChildren<GpuCanvas*>().size(), 1);
+        // Les raccourcis des quatre étapes et les actions destructives techniques
+        // ne doivent pas traverser l'hôte Simple.
+        QTest::keyClick(rig.window, Qt::Key_1, Qt::ControlModifier);
+        QTest::keyClick(rig.window, Qt::Key_Delete);
+        QCOMPARE(workspace->property("current"), expertSpace);
+        QCOMPARE(rig.session.revision(), revision);
+        QVERIFY(rig.session.undoNames() == undo);
+        QVERIFY(rig.session.selection().targets() == selection);
+        auto* expert = deepItem(rig.window->contentItem(), QStringLiteral("modeExpertButton"));
+        QVERIFY(expert);
+        QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                          expert->mapToScene(expert->boundingRect().center()).toPoint());
+        QTRY_VERIFY(!rig.window->property("simpleMode").toBool());
+        QTRY_VERIFY(deepItem(rig.window->contentItem(), QStringLiteral("studioCanvas")));
+        QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("simpleCanvas")));
+        QTRY_COMPARE(rig.window->findChildren<GpuCanvas*>().size(), 1);
+        QCOMPARE(workspace->property("current"), expertSpace);
+        QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("expert"));
+        QCOMPARE(rig.session.revision(), revision);
+        QVERIFY(rig.session.undoNames() == undo);
+        QVERIFY(rig.session.selection().targets() == selection);
+    }
+}
+
+void StudioCompanionTest::simpleEditsAreUndoable() {
+    Rig rig;
+    open(rig);
+    auto* mode = deepItem(rig.window->contentItem(), QStringLiteral("modeSimpleButton"));
+    QVERIFY(mode);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      mode->mapToScene(mode->boundingRect().center()).toPoint());
+    QTRY_VERIFY(rig.window->property("simpleMode").toBool());
+    rig.controller.selectObject(QStringLiteral("101"));
+    auto* root = deepItem(rig.window->contentItem(), QStringLiteral("simpleSpace"));
+    QVERIFY(root);
+    QTRY_VERIFY(root->property("canEdit").toBool());
+    const auto count = rig.session.project().embroidery_objects.size();
+    const auto original = rig.session.project().embroidery_objects.front().rgb;
+    const auto other = rig.session.project().embroidery_objects.back().rgb;
+    const auto undoCount = rig.session.undoNames().size();
+    auto* width = deepItem(rig.window->contentItem(), QStringLiteral("simpleWidthField"));
+    auto* apply = deepItem(rig.window->contentItem(), QStringLiteral("simpleApplyWidthButton"));
+    QVERIFY(width && apply);
+    const auto initialWidth = rig.editor.selectionBox().value(QStringLiteral("width")).toDouble();
+    QVERIFY(initialWidth > 0);
+    QVERIFY(width->setProperty("text", QStringLiteral("-1")));
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      apply->mapToScene(apply->boundingRect().center()).toPoint());
+    QCOMPARE(rig.session.undoNames().size(), undoCount);
+    QVERIFY(width->setProperty("text", QString::number(initialWidth / 2.0)));
+    QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                      apply->mapToScene(apply->boundingRect().center()).toPoint());
+    QTRY_COMPARE(rig.session.undoNames().size(), undoCount + 1);
+    settle(rig);
+    QVERIFY(std::abs(rig.editor.selectionBox().value(QStringLiteral("width")).toDouble() -
+                     initialWidth / 2.0) < 0.2);
+    rig.controller.undo();
+    settle(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    QTRY_VERIFY(root->property("canColour").toBool());
+    QVariant result;
+    QVERIFY(QMetaObject::invokeMethod(root, "applyColour", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("#ff0000")))));
+    QVERIFY(result.toBool());
+    QCOMPARE(rig.session.project().embroidery_objects.front().rgb,
+             (std::array<std::uint8_t, 3>{255, 0, 0}));
+    QCOMPARE(rig.session.project().embroidery_objects.back().rgb, other);
+    rig.controller.undo();
+    QCOMPARE(rig.session.project().embroidery_objects.front().rgb, original);
+    settle(rig);
+    rig.controller.selectObject(QStringLiteral("101"));
+    QTRY_VERIFY(root->property("canEdit").toBool());
+    QVariant ignored;
+    QVERIFY(QMetaObject::invokeMethod(root, "runEdit", Q_RETURN_ARG(QVariant, ignored),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("duplicate")))));
+    QCOMPARE(rig.session.project().embroidery_objects.size(), count + 1);
+    rig.controller.undo();
+    QCOMPARE(rig.session.project().embroidery_objects.size(), count);
 }
 
 void StudioCompanionTest::helpIsGeneratedFromDefinitions() {
