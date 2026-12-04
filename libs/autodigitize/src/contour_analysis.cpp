@@ -1132,11 +1132,10 @@ Result<ContourNetwork> analyze_contours(const segmentation::Segmentation& seg,
         options.skip_largest_region ? std::optional{seg.region_slots[largestSlot]->rgb}
                                     : std::nullopt;
 
-    // Vectorisation a tolerance FIXE (pas DST) : la geometrie ne depend pas de
-    // `detail`, qui ne pilote que les seuils de nettoyage (monotonie des
-    // comptes de segments) et la simplification des lignes mediennes.
+    // Géométrie d'analyse à tolérance FIXE, distincte des vecteurs source exacts.
+    // Les marches d'escalier du bord des cellules créent des branches parasites
+    // dans les lignes médianes. La voie pixel native conserve les traits fins.
     const Micrometers vecTol{200};
-    const vectorization::VectorizeOptions vecOpts{options.mm_per_px, vecTol};
 
     std::map<std::array<std::uint8_t, 3>, std::vector<geometry::PathSet>> byColour;
     std::map<std::array<std::uint8_t, 3>, std::set<std::uint32_t>> thinLabels;
@@ -1150,7 +1149,8 @@ Result<ContourNetwork> analyze_contours(const segmentation::Segmentation& seg,
         todoIds.push_back(slot->id);
     }
     // Parallele (HP-PERF-024) ; assemblage sequentiel dans l'ordre des slots.
-    auto vectorized = vectorization::vectorize_regions(seg, todoIds, vecOpts);
+    auto vectorized =
+        vectorization::centerline_analysis_regions(seg, todoIds, options.mm_per_px, vecTol);
     for (std::size_t i = 0; i < todo.size(); ++i) {
         const auto* slot = todo[i];
         auto& sets = vectorized[i];

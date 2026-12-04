@@ -74,6 +74,16 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
 vectorize_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
                   const VectorizeOptions& options, const TaskContext& task);
 
+// Géométrie temporaire pour le calcul de lignes médianes uniquement. Le contour
+// passe par les centres des cellules, avec une simplification bornée, afin de
+// ne pas injecter les marches d'escalier dans le squelette. Les traits sans aire
+// sont traités directement sur le masque par le moteur de contours.
+// Ne jamais utiliser cette fonction pour créer les vecteurs source éditables.
+[[nodiscard]] std::vector<Result<std::vector<geometry::PathSet>>>
+centerline_analysis_regions(const segmentation::Segmentation& seg,
+                            const std::vector<RegionId>& ids, Millimeters mm_per_px,
+                            Micrometers tolerance);
+
 // Le contour `current` d'un objet n'est-il que le contour brut `raw` de sa région, épaissi par le
 // recouvrement des tatamis voisins ? Vrai seulement si `current` est plus grand que `raw` (de
 // plus de 3 %) ET si l'écart entre les deux tient dans une bande fine (`max_band` de large sur le
