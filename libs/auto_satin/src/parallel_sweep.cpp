@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +41,80 @@ double sweep_angle(const geometry::PathSet& region, const SkeletonSatinParameter
     }
     return 0.0;
 }
+
+// Fixed-angle scan conversion. Each edge enters/leaves the active set once.
+// Half-open intervals match line_intervals: a vertex is counted only on its
+// lower sweep side. Coordinates are projected once, not for every row.
+class ActiveEdges {
+public:
+    ActiveEdges(const std::vector<detail::Poly>& polys, P2 u, P2 n) : u_(u), n_(n) {
+        for (const auto& poly : polys) {
+            for (std::size_t i = 0; i < poly.size(); ++i) {
+                const P2 a = poly[i];
+                const P2 b = poly[(i + 1) % poly.size()];
+                const double sa = detail::dot(a, n);
+                const double sb = detail::dot(b, n);
+                edges_.push_back({std::min(sa, sb), std::max(sa, sb), a, b});
+            }
+        }
+        // total-order-ok: equal starts are indiscernable after sorting intersections.
+        std::stable_sort(edges_.begin(), edges_.end(),
+                         [](const Edge& a, const Edge& b) { return a.lo < b.lo; });
+        active_.reserve(edges_.size());
+    }
+
+    const std::vector<ChordInterval>& row(double s) {
+        // Conservative broad phase: exact half-open predicate below.
+        constexpr double eps = 1e-5; // micrometres, below model resolution
+        std::erase_if(active_, [&](std::size_t i) { return edges_[i].hi < s - eps; });
+        while (next_ < edges_.size() && edges_[next_].lo <= s + eps) {
+            if (edges_[next_].hi >= s - eps) {
+                active_.push_back(next_);
+            }
+            ++next_;
+        }
+        hits_.clear();
+        const P2 base = n_ * s;
+        const auto side = [&](P2 p) {
+            const P2 d = p - base;
+            return u_.x * d.y - u_.y * d.x;
+        };
+        for (const auto i : active_) {
+            const auto& e = edges_[i];
+            const double sa = side(e.a);
+            const double sb = side(e.b);
+            if ((sa > 0.0) == (sb > 0.0)) {
+                continue;
+            }
+            const P2 q = e.a + (e.b - e.a) * (sa / (sa - sb));
+            hits_.push_back(detail::dot(u_, q - base));
+        }
+        // total-order-ok: scalar intersections
+        std::sort(hits_.begin(), hits_.end());
+        intervals_.clear();
+        for (std::size_t i = 0; i + 1 < hits_.size(); i += 2) {
+            if (hits_[i + 1] - hits_[i] > 1e-9) {
+                intervals_.push_back({hits_[i], hits_[i + 1]});
+            }
+        }
+        return intervals_;
+    }
+
+private:
+    struct Edge {
+        double lo;
+        double hi;
+        P2 a;
+        P2 b;
+    };
+    P2 u_;
+    P2 n_;
+    std::vector<Edge> edges_;
+    std::vector<std::size_t> active_;
+    std::vector<double> hits_;
+    std::vector<ChordInterval> intervals_;
+    std::size_t next_{0};
+};
 
 struct Band {
     std::vector<SkeletonSatinCrossing> crossings;
@@ -282,6 +357,11 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
         }
     }
 
+    // Rotating guides retain the general intersection path.
+    std::optional<ActiveEdges> activeEdges;
+    if (stops.empty()) {
+        activeEdges.emplace(polys, u, n);
+    }
     std::vector<Band> bands;
     std::vector<SweepInterval> prev;
     std::vector<int> prevBand;
@@ -293,7 +373,13 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
         const double theta = angle + lineDev[k];
         const P2 dir = stops.empty() ? u : P2{std::cos(theta), std::sin(theta)};
         std::vector<SweepInterval> cur;
-        for (const auto& iv : detail::line_intervals(polys, base, dir)) {
+        std::vector<ChordInterval> general;
+        if (!activeEdges) {
+            general = detail::line_intervals(polys, base, dir);
+        }
+        const auto& intervals = activeEdges ? activeEdges->row(s) : general;
+        cur.reserve(intervals.size());
+        for (const auto& iv : intervals) {
             if (iv.length() < minThread) {
                 ++diag.too_short;
                 continue;
@@ -318,13 +404,23 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
         std::vector<int> prevLinks(prev.size(), 0);
         std::vector<int> curLinks(cur.size(), 0);
         std::vector<int> curMatch(cur.size(), -1);
-        for (std::size_t j = 0; j < cur.size(); ++j) {
-            for (std::size_t i = 0; i < prev.size(); ++i) {
-                if (overlap(prev[i], cur[j]) > kMinOverlapUm) {
-                    ++prevLinks[i];
-                    ++curLinks[j];
-                    curMatch[j] = static_cast<int>(i);
-                }
+        // Both interval lists are ordered and disjoint along u. Walk them
+        // together instead of testing every pair (important for combs/holes).
+        std::size_t ip = 0;
+        std::size_t ic = 0;
+        while (ip < prev.size() && ic < cur.size()) {
+            if (overlap(prev[ip], cur[ic]) > kMinOverlapUm) {
+                ++prevLinks[ip];
+                ++curLinks[ic];
+                curMatch[ic] = static_cast<int>(ip);
+            }
+            if (prev[ip].hi < cur[ic].hi) {
+                ++ip;
+            } else if (cur[ic].hi < prev[ip].hi) {
+                ++ic;
+            } else {
+                ++ip;
+                ++ic;
             }
         }
         std::vector<int> curBand(cur.size(), -1);
@@ -348,9 +444,13 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
 
     int singles = 0;
     for (auto& band : bands) {
-        if (band.crossings.size() < 2) {
-            ++singles; // un seul fil : pas de zigzag possible
-            continue;
+        if (band.crossings.size() == 1) {
+            // A split/merge may isolate a perfectly valid traversal. Keep it
+            // as its own sewing pass instead of linking across a hole.
+            ++singles;
+            if (lineS.size() < 2) {
+                continue; // global extent below the existing minimum
+            }
         }
         SkeletonSatinColumn column;
         column.crossings = std::move(band.crossings);
@@ -360,7 +460,8 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
     diag.pieces = static_cast<int>(result.columns.size());
     if (singles > 0) {
         diag.messages.push_back("balayage parallèle : " + std::to_string(singles) +
-                                " bande(s) d'un seul fil ignorée(s)");
+                                (lineS.size() < 2 ? " bande(s) d'un seul fil ignorée(s)"
+                                                  : " traversée(s) isolée(s) conservée(s)"));
     }
     if (result.columns.empty()) {
         diag.messages.push_back("balayage parallèle : aucune bande continue");

@@ -805,7 +805,7 @@ void apply_jagged(std::vector<Thread>& threads, const SatinConfig& config) {
 SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
                                   const SatinConfig& config) {
     SatinResult result;
-    if (stations.size() < 2) {
+    if (stations.empty()) {
         return result;
     }
     const double comp = static_cast<double>(config.pull_compensation.value);
@@ -816,9 +816,14 @@ SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
         threads.push_back({toD(st.a), toD(st.b), st.anchor, false, st.jump_before});
     }
     // Coins vifs puis espacement automatique (HP-ENG-005, HP-ENG-003) : inchangés si désactivés.
-    apply_corners(threads, config);
-    if (config.auto_spacing) {
-        apply_auto_spacing(threads, density);
+    if (!config.preserve_sweep_rows) {
+        apply_corners(threads, config);
+        if (config.auto_spacing) {
+            apply_auto_spacing(threads, density);
+        }
+    } else if (config.corner_mode == SatinCornerMode::Cut) {
+        // Explicit cuts are safe: they do not erase or move any row.
+        apply_corners(threads, config);
     }
     apply_jagged(threads, config);
     const int nThreads = static_cast<int>(threads.size());
@@ -858,6 +863,17 @@ SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
             }
             const bool innerIsA = advA < advB;
             if (config.short_stitch == ShortStitchMode::RemoveAndRedistribute) {
+                if (config.preserve_sweep_rows) {
+                    // A missing full-width row leaves a visible gap at the
+                    // outer rail. Shorten only the crowded inner penetration.
+                    const PointD m = midP(t.a, t.b);
+                    if (innerIsA) {
+                        t.a = lerpP(t.a, m, config.short_stitch_inset);
+                    } else {
+                        t.b = lerpP(t.b, m, config.short_stitch_inset);
+                    }
+                    continue;
+                }
                 // Retire un fil serré sur deux (jamais deux d'affilée, jamais un
                 // barreau) : le voisin couvre.
                 if (!prevDropped) {
@@ -979,7 +995,7 @@ SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
         if (eb.points.size() >= 2)
             result.underlays.push_back(std::move(eb));
     }
-    if (config.underlay_zigzag) {
+    if (config.underlay_zigzag && nThreads >= 2) {
         const double zs =
             static_cast<double>(std::max<std::int32_t>(1, config.underlay_zigzag_spacing.value));
         const int stride = std::max(1, static_cast<int>(std::lround(zs / density)));

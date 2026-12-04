@@ -8,6 +8,7 @@
 #include <numbers>
 
 #include "openstitch/auto_satin/shapes.hpp"
+#include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/stitch_generation/generate.hpp"
 
@@ -328,5 +329,32 @@ TEST_CASE("generation: coins onglet et chevauchement restent dans la forme",
             // 2026-12-01 : « s » 350 -> 286, « y » 320 -> 252 en onglet).
             CHECK(after * 5 >= before * 4);
         }
+    }
+}
+
+TEST_CASE("generation: rerouting satin reuses preparation and matches a cold result",
+          "[skeleton_satin]") {
+    document::AutoSatinParams params;
+    params.strategy = document::AutoSatinStrategy::ParallelSweep;
+    auto project = project_with("rectangle", params);
+    sg::clear_chunk_cache();
+    const auto first = sg::generate_sequence(project);
+    REQUIRE(first.has_value());
+    auto& changed = std::get<document::AutoSatinParams>(project.embroidery_objects.front().params);
+    changed.entry_point = Vec2um{{40000}, {0}};
+    const auto before = as::skeleton_result_cache_stats();
+    const auto rerouted = sg::generate_sequence(project);
+    REQUIRE(rerouted.has_value());
+    const auto after = as::skeleton_result_cache_stats();
+    CHECK(after.hits == before.hits);
+    CHECK(after.misses == before.misses);
+    sg::clear_chunk_cache();
+    const auto cold = sg::generate_sequence(project);
+    REQUIRE(cold.has_value());
+    REQUIRE(cold->commands.size() == rerouted->commands.size());
+    for (std::size_t i = 0; i < cold->commands.size(); ++i) {
+        CHECK(cold->commands[i].pos == rerouted->commands[i].pos);
+        CHECK(cold->commands[i].type == rerouted->commands[i].type);
+        CHECK(cold->commands[i].pass == rerouted->commands[i].pass);
     }
 }
