@@ -785,16 +785,16 @@ TEST_CASE("Lot C : tatami voisins -> debord de 0,3 mm sur le bord partage, retra
     const auto* red = tatami_vector(*r, kRed, &redParams);
     REQUIRE(red != nullptr);
     // Repère vectoriel centré sur l'image (50 px -> x de -25 à 25 mm), contours
-    // passant par les centres des pixels de bord (demi-pixel à l'intérieur).
+    // suivant les frontières exactes des cellules.
     const auto b = bounds_mm(*red);
     // Frontière partagée (pixel x = 25 -> 0 mm) : débord de 0,3 mm sur le bleu.
     CHECK(b.x1 >= 0.25);
     CHECK(b.x1 <= 0.35);
-    // Bord extérieur (pixel x = 5 -> -20 mm ; contour à -19,5) : retrait de
+    // Bord extérieur (pixel x = 5 -> -20 mm) : retrait de
     // 0,2 mm conservé, désormais porté par la géométrie -- le paramètre inset
     // passe à 0 pour ne pas le doubler.
-    CHECK(b.x0 >= -19.35);
-    CHECK(b.x0 <= -19.25);
+    CHECK(b.x0 >= -19.85);
+    CHECK(b.x0 <= -19.75);
     CHECK(redParams->inset.value == 0);
     const auto* blue = tatami_vector(*r, kBlue);
     REQUIRE(blue != nullptr);
@@ -809,7 +809,7 @@ TEST_CASE("Lot C : tatami voisins -> debord de 0,3 mm sur le bord partage, retra
     const document::TatamiParams* p2 = nullptr;
     const auto* red2 = tatami_vector(*r2, kRed, &p2);
     REQUIRE(red2 != nullptr);
-    CHECK(bounds_mm(*red2).x1 == -0.5); // demi-pixel en retrait de la frontière
+    CHECK(bounds_mm(*red2).x1 == 0.0); // frontière exacte, sans débord
     CHECK(p2->inset.value == 200);
 }
 
@@ -827,7 +827,7 @@ TEST_CASE("Par defaut aucun recouvrement : le contour vectoriel reste celui de l
     const document::TatamiParams* redParams = nullptr;
     const auto* red = tatami_vector(*r, kRed, &redParams);
     REQUIRE(red != nullptr);
-    CHECK(bounds_mm(*red).x1 == -0.5); // demi-pixel en retrait de la frontiere, pas de debord
+    CHECK(bounds_mm(*red).x1 == 0.0); // frontiere exacte, pas de debord
     CHECK(redParams->inset.value == 200);
 }
 
@@ -846,7 +846,7 @@ TEST_CASE("Bloc uni : debord sous les voisins, reglages plus forts conserves") {
     const auto* red = tatami_vector(*r, kRed);
     REQUIRE(red != nullptr);
     CHECK(bounds_mm(*red).x1 >= 0.25);   // deborde sous le bleu
-    CHECK(bounds_mm(*red).x0 >= -19.35); // bord exterieur : retrait conserve
+    CHECK(bounds_mm(*red).x0 >= -19.85); // bord exterieur : retrait conserve
 
     AutoOptions stronger = tatami_only_opts();
     stronger.fill_overlap = Micrometers{800};
@@ -874,12 +874,12 @@ TEST_CASE("Lot C : pas de debord vers le fond ignore") {
     REQUIRE(red != nullptr);
     // Aucun voisin brodé : géométrie inchangée, retrait `inset` conservé.
     CHECK(params->inset.value == 200);
-    // Carré pixels [20,40) dans 60 px -> [-10, 10] mm, contour à ±9,5.
+    // Carré pixels [20,40) dans 60 px -> frontières exactes à ±10 mm.
     const auto b = bounds_mm(*red);
-    CHECK(b.x0 >= -9.5);
-    CHECK(b.x1 <= 9.5);
-    CHECK(b.y0 >= -9.5);
-    CHECK(b.y1 <= 9.5);
+    CHECK(b.x0 == -10.0);
+    CHECK(b.x1 == 10.0);
+    CHECK(b.y0 == -10.0);
+    CHECK(b.y1 == 10.0);
 }
 
 TEST_CASE("Lot C : la grande region de fond est cousue avant le detail pose dessus") {
@@ -1058,25 +1058,28 @@ TEST_CASE("Lot F : les tatami de l'auto-numerisation ont le trajet cache active"
     CHECK_FALSE(document::TatamiParams{}.hidden_underpath);
 }
 
-TEST_CASE("Lot D : seuil de fragment sur l'aire vectorisee, pas en pixels") {
-    // Fragment vert 3x2 px à 0,8 mm/px : 3,84 mm² en pixels (au-dessus de
-    // 3 mm²) mais 1,28 mm² une fois vectorisé (contour par les centres des
-    // pixels de bord) -- il devenait un contour point triple de 1,3 mm²
-    // (audit marine : 4 objets brodés sous 3 mm²).
+TEST_CASE("Lot D : seuil de fragment sur l'aire exacte des pixels") {
+    // À 0,8 mm/px, 3x1 cellules = 1,92 mm² (fusion), 3x2 = 3,84 mm²
+    // (conservation). Le contour exact ne perd plus un demi-pixel par bord.
     const std::array<std::uint8_t, 3> kGreen{30, 200, 30};
-    const auto seg = segmentation::segment(
-        paint(40, 20, {{0, 0, 20, 20, kRed}, {20, 0, 40, 20, kBlue}, {10, 8, 13, 10, kGreen}}),
-        {.max_colors = 3, .min_region_px = 1});
-    REQUIRE(seg.has_value());
-    AutoOptions o = tatami_only_opts();
-    o.mm_per_px = Millimeters{0.8};
-    o.min_feature_width_mm = 0.0; // isole le critère d'aire
-    IdGenerator<ObjectId> ids;
-    const auto r = auto_digitize(*seg, ids, o);
-    REQUIRE(r.has_value());
-    CHECK(r->vectors.size() == 2);
-    for (const auto& e : r->embroideries) {
-        CHECK_FALSE(std::holds_alternative<document::RunningStitchParams>(e.params));
+    for (const int height : {1, 2}) {
+        CAPTURE(height);
+        const auto seg = segmentation::segment(
+            paint(40, 20,
+                  {{0, 0, 20, 20, kRed}, {20, 0, 40, 20, kBlue}, {10, 8, 13, 8 + height, kGreen}}),
+            {.max_colors = 3, .min_region_px = 1});
+        REQUIRE(seg.has_value());
+        AutoOptions o = tatami_only_opts();
+        o.mm_per_px = Millimeters{0.8};
+        o.min_fill_area_mm2 = 3.0;
+        o.min_feature_width_mm = 0.0; // isole le critère d'aire
+        IdGenerator<ObjectId> ids;
+        const auto r = auto_digitize(*seg, ids, o);
+        REQUIRE(r.has_value());
+        CHECK(r->vectors.size() == (height == 1 ? 2 : 3));
+        for (const auto& e : r->embroideries) {
+            CHECK_FALSE(std::holds_alternative<document::RunningStitchParams>(e.params));
+        }
     }
 }
 
