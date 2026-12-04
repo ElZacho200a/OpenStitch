@@ -241,11 +241,28 @@ TEST_CASE("satin guide large : la mesure est deterministe") {
     CHECK(a->better == b->better);
 }
 
-TEST_CASE("satin guide large : auto_digitize choisit le guide pour un anneau large") {
+TEST_CASE("satin guide large : contour exact crenele refuse, anneau lisse guide") {
     // Anneau de 40 px d'epaisseur a 0,2 mm/px = 8 mm, rayon exterieur 16 mm.
     const auto seg =
         segmentation::segment(ring_image(80, 40), {.max_colors = 2, .min_region_px = 4});
     REQUIRE(seg.has_value());
+    IdGenerator<ObjectId> rasterIds;
+    AutoOptions rasterOptions;
+    rasterOptions.mm_per_px = Millimeters{0.2};
+    rasterOptions.skip_largest_region = true;
+    const auto raster = auto_digitize(*seg, rasterIds, rasterOptions);
+    REQUIRE(raster.has_value());
+    REQUIRE(raster->embroideries.size() == 1);
+    CHECK(raster->embroideries[0].is_tatami());
+    const auto rasterPlan = plan_wide_guided_satin(raster->vectors[0].paths[0], rasterOptions);
+    REQUIRE(rasterPlan.has_value());
+    CHECK_FALSE(rasterPlan->better); // les garde-fous physiques restent stricts
+
+    // La sélection du guide reste testée par le vrai pipeline sur un anneau lisse.
+    document::VectorObject source;
+    source.id = ObjectId{100};
+    source.paths = {ring_set(16000, 8000)};
+    source.rgb = {200, 30, 30};
     const auto run = [&](bool satinBands, bool wide) {
         IdGenerator<ObjectId> ids;
         AutoOptions opt;
@@ -253,8 +270,10 @@ TEST_CASE("satin guide large : auto_digitize choisit le guide pour un anneau lar
         opt.skip_largest_region = true;
         opt.satin_bands = satinBands;
         opt.satin_wide_guided = wide;
-        auto res = auto_digitize(*seg, ids, opt);
+        auto res = auto_digitize_vectors({source}, ids, opt);
         REQUIRE(res.has_value());
+        // La voie vectorielle réutilise la source fournie par l'appelant.
+        res->vectors.push_back(source);
         return std::move(*res);
     };
     const auto guided = run(true, true);

@@ -229,43 +229,33 @@ private slots:
         QVERIFY(!rig.fix.reductionReady());
         QCOMPARE(rig.session.undoNames().size(), depth);
     }
-    // Précision de la vectorisation sur une vraie image : une tolérance large donne moins de
-    // nœuds qu'une tolérance fine, et les courbes de Bézier produisent des tangentes.
-    void vectorizationPrecisionAndCurvesChangeTheContours() {
+    // Le hotfix #496 conserve les surfaces exactes pour toutes les tolérances.
+    // Les réglages restent acceptés par Studio sans déformer le contour source.
+    void vectorizationKeepsExactContoursForAllPrecisionSettings() {
         Rig rig;
         rig.load();
         VectorSpaceController vec(rig.studio);
-        const auto nodes = [&] {
-            std::size_t count = 0;
+        const auto paths = [&] {
+            std::vector<std::vector<geometry::PathSet>> result;
             for (const auto& shape : rig.session.project().vector_objects) {
-                for (const auto& set : shape.paths) {
-                    count += set.outer.nodes.size();
-                    for (const auto& hole : set.holes) {
-                        count += hole.nodes.size();
-                    }
-                }
+                result.push_back(shape.paths);
             }
-            return count;
+            return result;
         };
         vec.setPrecisionMm(0.05);
         (void)vec.updateFromSegmentation();
-        const auto fine = nodes();
+        const auto fine = paths();
+        const auto steps = rig.session.historySize();
+        QVERIFY(!fine.empty());
         vec.setPrecisionMm(1.0);
-        QVERIFY(vec.updateFromSegmentation());
-        const auto coarse = nodes();
-        QVERIFY2(coarse < fine, qPrintable(QStringLiteral("%1 >= %2").arg(coarse).arg(fine)));
+        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(paths() == fine);
+        QCOMPARE(rig.session.historySize(), steps);
         vec.setCurves(true);
         vec.setCurveTolerancePx(1.5);
-        QVERIFY(vec.updateFromSegmentation());
-        bool curved = false;
-        for (const auto& shape : rig.session.project().vector_objects) {
-            for (const auto& set : shape.paths) {
-                for (const auto& node : set.outer.nodes) {
-                    curved = curved || node.tan_in.has_value() || node.tan_out.has_value();
-                }
-            }
-        }
-        QVERIFY(curved);
+        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(paths() == fine);
+        QCOMPARE(rig.session.historySize(), steps);
     }
     // Taille minimale des zones (V1) sur de vraies régions : les petites zones sont masquées en
     // une étape d'annulation, les plus grandes restent ; un seuil sans effet est refusé.

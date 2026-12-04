@@ -162,6 +162,9 @@ ColumnLayout {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: panel.shownObjects
+        // L'inspecteur peut réduire la liste après la sélection : refaire le
+        // cadrage une fois la nouvelle hauteur appliquée (aussi au redimensionnement).
+        onHeightChanged: Qt.callLater(panel.revealSelection)
         spacing: 1
         topMargin: 4
         bottomMargin: 4

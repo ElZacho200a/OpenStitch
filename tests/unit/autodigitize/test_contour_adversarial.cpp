@@ -786,7 +786,15 @@ TEST_CASE("adv salt noise isolated pixels") {
     const auto clean = exercise(clean_img, opts(), 4, false);
     CHECK(r.metrics.segments <= clean.metrics.segments * 3 + 6);
     const auto lo = exercise(img, opts(0.0), 4, false);
+    const auto cleanLo = exercise(clean_img, opts(0.0), 4, false);
     CHECK(lo.metrics.segments <= clean.metrics.segments + 3);
+    // Les frontières exactes peuvent découper un même trait en davantage de
+    // régimes de largeur. Le bruit ne doit créer ni composante, ni jonction,
+    // ni trajet cousu supplémentaire significatif.
+    CHECK(lo.metrics.components == cleanLo.metrics.components);
+    CHECK(lo.metrics.junctions <= cleanLo.metrics.junctions);
+    CHECK(std::abs(lo.sew_mm - cleanLo.sew_mm) <= 2.0);
+    CHECK(lo.result.embroideries.size() == cleanLo.result.embroideries.size());
 }
 
 TEST_CASE("adv pepper holes keep T structure at default detail") {
