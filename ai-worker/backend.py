@@ -73,3 +73,17 @@ class Backend(abc.ABC):
 
     def unload(self) -> None:
         return None
+
+
+def point_prompt(prompt: dict, width: int, height: int) -> tuple[list[list[int]], list[int]]:
+    """Invite `point` validee (SEG-ENTITY-01 L7) : clics en pixels de l'image source dans l'image,
+    etiquettes 1 (inclure) / 0 (exclure), au moins un clic a inclure. Sinon INVALID_REQUEST."""
+    points, labels = prompt.get("points"), prompt.get("labels")
+    ok = (isinstance(points, list) and isinstance(labels, list) and points and len(points) == len(labels)
+          and all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, int) for v in p) for p in points)
+          and all(lab in (0, 1) for lab in labels) and any(lab == 1 for lab in labels)
+          and all(0 <= x < width and 0 <= y < height for x, y in points))
+    if not ok:
+        raise BackendError("INVALID_REQUEST",
+                           "invite `point` invalide : clics hors image, etiquettes 0/1 ou aucun clic a inclure")
+    return points, labels

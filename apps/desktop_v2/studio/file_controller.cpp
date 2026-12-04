@@ -712,7 +712,12 @@ void FileController::importImageLayers(const QVariantList& urls) {
                                                                                  background));
             current.selectImageSource(first);
             emit imageImported();
-            setMessage(tr("%n image(s) importée(s) en calques.", nullptr, count));
+            // Un objet par calque (SEG-ENTITY-01 L7) : dire où se trouve le geste qui les brode.
+            setMessage(count > 1 ? tr("%n images importées en calques. Pour broder chaque calque "
+                                      "avec ses propres couleurs : espace Segmentation, "
+                                      "« Numériser chaque calque séparément ».",
+                                      nullptr, count)
+                                 : tr("%n image(s) importée(s) en calques.", nullptr, count));
         },
         tr("Chargement des images impossible : "));
 }

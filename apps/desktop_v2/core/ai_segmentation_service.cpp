@@ -5,10 +5,13 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <mutex>
+#include <optional>
 #include <stop_token>
 #include <system_error>
 
 #include "openstitch/ai_segmentation/backend_run.hpp"
+#include "openstitch/ai_segmentation/backend_session.hpp"
 #include "openstitch/ai_segmentation/color_refine.hpp"
 #include "openstitch/ai_segmentation/label_map.hpp"
 #include "openstitch/ai_segmentation/topology_cleanup.hpp"
@@ -239,6 +242,222 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
         segmentation::assign_region_mean_colors(result.segmentation, *working);
     }
     return result;
+}
+
+struct ObjectPickSession::State {
+    std::mutex mutex;
+    std::optional<ai_segmentation::BackendSession> session;
+    std::string key;
+    std::string model_id;
+};
+
+ObjectPickSession::ObjectPickSession(ai_segmentation::TransportFactory factory)
+    : factory_(std::move(factory)), state_(std::make_unique<State>()) {}
+
+ObjectPickSession::~ObjectPickSession() {
+    close();
+}
+
+void ObjectPickSession::close() {
+    std::lock_guard lock(state_->mutex);
+    state_->session.reset(); // `shutdown` puis arrêt du worker
+    state_->key.clear();
+    open_ = false;
+}
+
+Result<ObjectPickOutcome> ObjectPickSession::pick(const document::ImageSource& source,
+                                                  const ObjectPickRequest& request,
+                                                  const TaskContext& task) {
+    using namespace ai_segmentation;
+    if (task.cancelled()) {
+        return cancelled_error();
+    }
+    const auto included = std::count(request.labels.begin(), request.labels.end(), 1);
+    if (request.points.empty() || request.points.size() != request.labels.size() || included == 0) {
+        return fail(ErrorCategory::UserInput, "Cliquez d'abord sur l'objet à séparer.");
+    }
+    constexpr const char* kHint =
+        "Déclarez SAM 2 dans les réglages IA (Préférences > IA) : il accepte les clics.";
+    const std::filesystem::path settingsPath =
+        request.settings_file.empty() ? std::filesystem::path(backend_settings_env_path())
+                                      : request.settings_file;
+    if (settingsPath.empty()) {
+        return fail(ErrorCategory::OperationImpossible, "Aucun modèle IA n'est déclaré.", kHint);
+    }
+    auto settings = load_backend_settings(settingsPath);
+    if (!settings) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Réglages IA illisibles : " + settings.error().message, kHint);
+    }
+    const std::string wanted = request.engine.empty() ? settings->preferred_id : request.engine;
+    const auto found = std::find_if(settings->backends.begin(), settings->backends.end(),
+                                    [&](const BackendConfig& b) { return b.id == wanted; });
+    if (wanted.empty() || found == settings->backends.end() || !found->enabled) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Aucun modèle IA actif pour séparer les objets.", kHint);
+    }
+    const std::string name = found->display_name.empty() ? found->id : found->display_name;
+
+    auto working = image::apply_pipeline(source.original, source.ops);
+    if (!working) {
+        return std::unexpected(working.error());
+    }
+    for (const auto& point : request.points) {
+        if (point[0] < 0 || point[1] < 0 || point[0] >= working->width ||
+            point[1] >= working->height) {
+            return fail(ErrorCategory::UserInput, "Le clic est en dehors de l'image.");
+        }
+    }
+    auto png = image::encode_png(*working);
+    if (!png) {
+        return std::unexpected(png.error());
+    }
+    const std::filesystem::path root =
+        request.job_root.empty() ? std::filesystem::temp_directory_path() / "OpenStitch" / "ai-jobs"
+                                 : request.job_root;
+    const JobDir job(root / uniqueName());
+    std::error_code ec;
+    std::filesystem::create_directories(job.path(), ec);
+    {
+        std::ofstream out(job.path() / "input.png", std::ios::binary);
+        if (ec || !out ||
+            !out.write(reinterpret_cast<const char*>(png->data()),
+                       static_cast<std::streamsize>(png->size()))) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Impossible de préparer l'image pour le modèle IA : le dossier "
+                        "temporaire n'est pas accessible en écriture.");
+        }
+    }
+
+    std::lock_guard lock(state_->mutex);
+    const auto dropSession = [&] {
+        state_->session.reset();
+        state_->key.clear();
+        open_ = false;
+    };
+    const std::string key = settingsPath.generic_string() + "|" + found->id;
+    if (state_->session && state_->key != key) {
+        dropSession(); // autre modèle demandé
+    }
+    if (!state_->session) {
+        auto transport = factory_(*found);
+        if (!transport) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Modèle IA « " + name + " » : " + transport.error().message, kHint);
+        }
+        SessionOptions options;
+        options.start_timeout = std::chrono::seconds{180}; // PyTorch et poids avant le `hello`
+        auto opened = BackendSession::open(std::move(*transport), options);
+        if (!opened) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Modèle IA « " + name + " » : " + opened.error().message, kHint);
+        }
+        auto caps = opened->capabilities();
+        if (!caps) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Modèle IA « " + name + " » : " + caps.error().message, kHint);
+        }
+        if (!caps->supports(PromptKind::Point)) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Le modèle IA « " + name + " » ne sait pas traiter les clics.", kHint);
+        }
+        auto health = opened->health();
+        if (!health || health->state != "ready") {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Modèle IA « " + name + " » indisponible" +
+                            (health && !health->detail.empty() ? " (" + health->detail + ")"
+                                                               : std::string()),
+                        kHint);
+        }
+        state_->session.emplace(std::move(*opened));
+        state_->key = key;
+        state_->model_id = caps->model_id;
+        open_ = true;
+        ++starts_;
+    }
+
+    PredictRequest predict;
+    predict.id = "desktop-object-pick";
+    predict.job_dir = job.path().generic_string();
+    predict.image_file = "input.png";
+    Prompt prompt;
+    prompt.kind = PromptKind::Point;
+    prompt.points = request.points;
+    prompt.labels = request.labels;
+    predict.prompts = {prompt};
+    std::atomic<bool> cancel{false};
+    const std::stop_callback onStop(task.stop, [&cancel] { cancel = true; });
+    auto result = state_->session->predict(predict, {}, &cancel);
+    if (!result) {
+        if (result.error().code == AiErrorCode::Cancelled) {
+            return cancelled_error(); // le worker a confirmé : il reste ouvert
+        }
+        // Plantage, délai, réponse illisible : worker oublié, relancé au prochain clic.
+        dropSession();
+        return fail(ErrorCategory::OperationImpossible, "Modèle IA « " + name +
+                                                            " » : " + result.error().message +
+                                                            " Recliquez : le modèle sera relancé.");
+    }
+    if (task.cancelled()) {
+        return cancelled_error();
+    }
+    if (result->transform.source_width != working->width ||
+        result->transform.source_height != working->height) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Modèle IA « " + name + " » : masques d'une autre taille que l'image.");
+    }
+    auto masks = masks_from_predict(*result, state_->model_id);
+    if (!masks) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Modèle IA « " + name + " » : " + masks.error().message);
+    }
+
+    ObjectPickOutcome out;
+    out.width = working->width;
+    out.height = working->height;
+    out.engine_label = name;
+    for (const auto& entry : masks->masks) {
+        auto bitmap = image::load_image(job.path() / entry.file);
+        if (!bitmap || bitmap->width != working->width || bitmap->height != working->height) {
+            return fail(ErrorCategory::OperationImpossible,
+                        "Modèle IA « " + name + " » : masque illisible ou de mauvaise taille.");
+        }
+        ObjectCandidate candidate;
+        candidate.mask.resize(static_cast<std::size_t>(bitmap->width) * bitmap->height);
+        for (std::size_t i = 0; i < candidate.mask.size(); ++i) {
+            candidate.mask[i] = bitmap->rgba[i * 4] > 127 ? 1 : 0;
+            candidate.area += candidate.mask[i];
+        }
+        if (entry.iou_reported) {
+            candidate.confidence = entry.predicted_iou;
+        }
+        if (candidate.area > 0) {
+            out.candidates.push_back(std::move(candidate));
+        }
+    }
+    if (out.candidates.empty()) {
+        return fail(ErrorCategory::OperationImpossible,
+                    "Le modèle IA n'a rien trouvé sous ce clic : cliquez au milieu de l'objet.");
+    }
+    std::stable_sort(out.candidates.begin(), out.candidates.end(),
+                     [](const auto& a, const auto& b) { return a.area < b.area; });
+    double best = -1.0;
+    for (std::size_t i = 0; i < out.candidates.size(); ++i) {
+        const double score = out.candidates[i].confidence.value_or(-1.0);
+        if (score > best) {
+            best = score;
+            out.suggested = i;
+        }
+    }
+    return out;
+}
+
+Result<ObjectPickOutcome> pickObjectWithAi(const document::ImageSource& source,
+                                           const ObjectPickRequest& request,
+                                           const TaskContext& task,
+                                           const ai_segmentation::TransportFactory& factory) {
+    ObjectPickSession session(factory);
+    return session.pick(source, request, task);
 }
 
 } // namespace openstitch::desktop_v2

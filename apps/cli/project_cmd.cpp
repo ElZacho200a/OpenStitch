@@ -22,7 +22,9 @@
 #include "openstitch/formats/format_registry.hpp"
 #include "openstitch/formats/machine_design.hpp"
 #include "openstitch/formats/svg.hpp"
+#include "openstitch/image/image.hpp"
 #include "openstitch/project_io/machine_file.hpp"
+#include "openstitch/project_io/openraster.hpp"
 #ifdef OPENSTITCH_HAS_SCRIPTING
 #include <chrono>
 
@@ -254,6 +256,116 @@ int digitize_one(const DigitizeArgs& a, const DigitizeOptionValues& v, bool json
         *reportOut = *doc;
     } else if (json) {
         fmt::print("{}\n", *doc);
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// digitize-layers (SEG-ENTITY-01 L7) : un .ora (ou plusieurs PNG, du fond vers le dessus) ->
+// un projet, un calque du document par calque raster, chacun numérisé seul.
+struct DigitizeLayersArgs {
+    std::vector<std::string> inputs;
+    std::string out;
+    std::string dst;
+    std::string report;
+    bool noClobber{false};
+};
+
+int digitize_layers_cmd(const DigitizeLayersArgs& a, const DigitizeOptionValues& v, bool json) {
+    constexpr const char* kCmd = "digitize-layers";
+    std::FILE* const st = json ? stderr : stdout;
+    for (const auto* path : {&a.out, &a.dst, &a.report}) {
+        if (const auto refused = check_output(kCmd, json, *path, a.noClobber)) {
+            return *refused;
+        }
+    }
+    std::vector<po::LayerImage> layers;
+    for (const auto& input : a.inputs) {
+        std::string ext = fs::path(input).extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (ext == ".ora") {
+            auto loaded = openstitch::project_io::load_openraster(fs::path(input));
+            if (!loaded) {
+                return fail_err(kCmd, json, po::code::kIo, loaded.error());
+            }
+            for (auto& layer : *loaded) {
+                layers.push_back({std::move(layer.name), std::move(layer.image), layer.visible});
+            }
+            continue;
+        }
+        auto image = openstitch::image::load_image(fs::path(input));
+        if (!image) {
+            return fail_err(kCmd, json, po::code::kIo, image.error());
+        }
+        layers.push_back({fs::path(input).stem().string(), std::move(*image), true});
+    }
+    auto created = po::create_empty_project({});
+    if (!created) {
+        return fail_err(kCmd, json, po::code::kInternal, created.error());
+    }
+    openstitch::document::Project project = std::move(*created);
+    const po::StatusLog log = [st](std::string_view line) { fmt::print(st, "{}\n", line); };
+    auto report = po::digitize_layers_into(project, std::move(layers), v.settings, log);
+    if (!report) {
+        return fail_err(kCmd, json, po::code::kRefused, report.error());
+    }
+    for (const auto& w : report->warnings) {
+        fmt::print(stderr, "  ! {}\n", w);
+    }
+    if (report->embroidery_objects == 0) {
+        return fail_with(kCmd, json, po::code::kNothingToDo,
+                         "aucun objet de broderie généré, aucun .osp écrit",
+                         "calques vides ou entièrement transparents ?");
+    }
+    const auto seq = openstitch::stitch_generation::effective_sequence(project);
+    if (!seq) {
+        return fail_err(kCmd, json, po::code::kRefused, seq.error());
+    }
+    if (auto written = po::write_project(fs::path(a.out), project, nullptr, {}, a.noClobber);
+        !written) {
+        return fail_err(kCmd, json, po::code::kIo, written.error());
+    }
+    fmt::print(st, "Projet écrit : {} ({} calque(s), {} objet(s) brodé(s))\n", a.out,
+               report->layers.size(), report->embroidery_objects);
+    if (!a.dst.empty()) {
+        if (auto w = openstitch::project_io::export_machine_file(project, "dst", fs::path(a.dst));
+            !w) {
+            return fail_err(kCmd, json, po::code::kIo, w.error());
+        }
+        fmt::print(st, "DST écrit : {}\n", a.dst);
+    }
+    const auto stats = openstitch::stitch::compute_stats(*seq);
+    std::string items;
+    for (const auto& l : report->layers) {
+        items += fmt::format("{}{{\"name\":{},\"calque\":{},\"mode\":{},\"regions\":{},"
+                             "\"embroidery_objects\":{},\"background_skipped\":{},"
+                             "\"background_cleared_px\":{},\"skipped\":{}}}",
+                             items.empty() ? "" : ",", po::json_quote(l.name), l.calque.value,
+                             po::json_quote(l.mode), l.regions, l.embroidery_objects,
+                             l.background_skipped ? "true" : "false", l.background_cleared_px,
+                             l.skipped.empty() ? "null" : po::json_quote(l.skipped));
+    }
+    std::string warnings;
+    for (const auto& w : report->warnings) {
+        warnings += (warnings.empty() ? "" : ",") + po::json_quote(w);
+    }
+    const auto doc = fmt::format(
+        "{{\"schema\":\"openstitch.digitize-layers-report/1\",\"ok\":true,\"project\":{},"
+        "\"image\":{{\"width_px\":{},\"height_px\":{}}},\"dpi\":{},\"layers\":[{}],"
+        "\"vector_objects\":{},\"embroidery_objects\":{},\"stitches\":{},\"color_changes\":{},"
+        "\"trims\":{},\"warnings\":[{}]}}",
+        po::json_quote(a.out), report->image_width_px, report->image_height_px, v.settings.dpi,
+        items, report->vector_objects, report->embroidery_objects, stats.stitches,
+        stats.color_changes, stats.trims, warnings);
+    if (!a.report.empty()) {
+        std::string err;
+        if (!write_text(fs::path(a.report), doc, err)) {
+            return fail_with(kCmd, json, po::code::kIo, err);
+        }
+    }
+    if (json) {
+        fmt::print("{}\n", doc);
     }
     return 0;
 }
@@ -668,6 +780,28 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
     c->callback([dzArgs, dzValues, &jsonOut] {
         finalize_digitize_options(*dzValues);
         g_exit = digitize_one(*dzArgs, *dzValues, jsonOut);
+    });
+
+    // digitize-layers ------------------------------------------------------------------
+    auto dlArgs = std::make_shared<DigitizeLayersArgs>();
+    auto dlValues = std::make_shared<DigitizeOptionValues>();
+    c = project->add_subcommand(
+        "digitize-layers",
+        "Numérise une image découpée en calques (.ora, ou PNG du fond vers le dessus) : chaque "
+        "calque est segmenté et numérisé SEUL (sa palette, ses satins), l'ordre des calques est "
+        "l'ordre de couture ; « [contours] » en fin de nom de calque le coud en traits");
+    c->add_option("inputs", dlArgs->inputs,
+                  "Fichier OpenRaster (.ora) ou images PNG de même taille, du fond vers le dessus")
+        ->required();
+    c->add_option("--output,-o", dlArgs->out, "Projet .osp à produire")->required();
+    add_digitize_options(c, *dlValues);
+    c->add_option("--dst", dlArgs->dst, "Exporte aussi un DST");
+    c->add_option("--report", dlArgs->report, "Écrit le rapport JSON dans ce fichier");
+    c->add_flag("--no-clobber", dlArgs->noClobber, "Refuse d'écraser les fichiers de sortie");
+    c->add_flag("--json", jsonOut, "Rapport JSON unique sur stdout ; états sur stderr");
+    c->callback([dlArgs, dlValues, &jsonOut] {
+        finalize_digitize_options(*dlValues);
+        g_exit = digitize_layers_cmd(*dlArgs, *dlValues, jsonOut);
     });
 
     // digitize-batch (initiative) -------------------------------------------------------

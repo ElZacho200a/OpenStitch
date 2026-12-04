@@ -1,5 +1,6 @@
 add_executable(test_project_ops
     test_factory_inspect.cpp
+    test_digitize_layers.cpp
     test_operations.cpp
     test_boundary_blend_ops.cpp
     test_boundary_blend_proposals.cpp

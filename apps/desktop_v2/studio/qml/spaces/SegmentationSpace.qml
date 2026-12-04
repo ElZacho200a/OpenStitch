@@ -23,6 +23,8 @@ Item {
     readonly property bool hasTools: typeof imageTools !== "undefined" && typeof regionTools !== "undefined"
     // Zones de détail : outil modal (peindre / gommer) à côté du pinceau de frontière.
     readonly property bool hasDetail: root.hasTools && typeof detailZones !== "undefined"
+    // SEG-ENTITY-01 L7 : outil « Cliquer sur un objet » (ObjectPickController) en cours.
+    readonly property bool picking: root.hasTools && typeof objectPicker !== "undefined" && objectPicker.active
     // Zones de traits fins : même pinceau, second masque (détection des traits renforcée).
     readonly property bool hasLinework: root.hasDetail && typeof lineworkZones !== "undefined"
     readonly property bool lineworkPainting: root.hasLinework && lineworkZones.tool !== ""
@@ -43,6 +45,9 @@ Item {
     // Un seul outil modal à la fois : id de la barre -> état des deux contrôleurs.
     function activateTool(id) {
         if (!root.hasTools) return
+        // Choisir un outil de la barre (régions, zones de détail ou de traits) quitte la séparation
+        // d'objet : sinon les clics iraient encore au modèle IA (revue UX L7).
+        if (root.picking && id !== "") objectPicker.active = false
         const zoneTool = id === "detail" || id === "detailErase" || id === "linework" || id === "lineworkErase"
         regionTools.tool = (id === "" || zoneTool) ? "select" : id
         if (root.hasDetail)
@@ -101,11 +106,21 @@ Item {
     }
     // Appelé par le Shortcut « Escape » de Main.qml : pinceau ou gomme -> sélection.
     function cancelTool() {
+        // Séparation d'objet : Échap oublie l'objet en cours, puis quitte l'outil.
+        if (root.active && root.picking) {
+            if (objectPicker.pointCount > 0) objectPicker.reset()
+            else objectPicker.active = false
+            return true
+        }
         if (!root.active || !root.hasTools || root.activeToolId === "") return false
         root.activateTool("")
         return true
     }
-    onActiveChanged: { if (active) activate(); else deactivate() }
+    onActiveChanged: {
+        if (active) activate(); else deactivate()
+        // Quitter l'espace quitte la séparation d'objet (revue UX : un mode invisible captait les clics).
+        if (!active && root.picking) objectPicker.active = false
+    }
     Component.onCompleted: { if (active) activate() }
     Component.onDestruction: deactivate()
     Connections {
@@ -132,13 +147,34 @@ Item {
     // la logique, actif seulement quand l'espace l'est (comme les autres raccourcis de l'appli).
     Shortcut {
         sequence: "Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.active && root.hasTools && !root.picking
         onActivated: regionTools.selectNextRegion()
     }
+    // Outil objet : Tab fait défiler les propositions, Entrée crée le calque.
+    Shortcut {
+        sequence: "Tab"
+        enabled: root.active && root.picking
+        onActivated: objectPicker.nextCandidate()
+    }
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        // Pas quand un champ a le clavier (Entrée y valide la saisie).
+        enabled: root.active && root.picking && objectPicker.candidateCount > 0 && !objectPicker.busy
+                 && !(typeof window !== "undefined" && window.keyboardOwnedByControl)
+        onActivated: objectPicker.createLayer()
+    }
+    // Échap : relayé par le Shortcut de Main.qml à `cancelTool()` (un second Shortcut le rendrait
+    // ambigu).
     Shortcut {
         sequence: "Shift+Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.active && root.hasTools && !root.picking
         onActivated: regionTools.selectPreviousRegion()
+    }
+    // Quitter l'espace ou prendre un outil de régions quitte la séparation d'objet (revue UX : un
+    // mode invisible captait les clics).
+    Connections {
+        target: root.hasTools ? regionTools : null
+        function onToolChanged() { if (root.picking && regionTools.tool !== "select") objectPicker.active = false }
     }
 
     // Barre latérale commune : outils modaux du canevas (pinceau et gomme de frontière). Les actions
@@ -239,6 +275,50 @@ Item {
             height: hMm * livePreview.cam.zoom
             x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
             y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
+        }
+
+        // Objet cliqué (SEG-ENTITY-01 L7) : la proposition affichée, teintée, et les clics.
+        Image {
+            objectName: "objectPickOverlay"
+            readonly property double wMm: root.hasTools ? imageTools.imageWidth * imageTools.mmPerPx : 0
+            readonly property double hMm: root.hasTools ? imageTools.imageHeight * imageTools.mmPerPx : 0
+            visible: root.picking && objectPicker.pointCount > 0 && wMm > 0
+            enabled: false
+            cache: false
+            smooth: false
+            fillMode: Image.Stretch
+            source: visible ? "image://prepare/object?rev=" + objectPicker.overlayRevision : ""
+            width: wMm * livePreview.cam.zoom
+            height: hMm * livePreview.cam.zoom
+            x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
+            y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
+        }
+
+        // Mode « séparer un objet » rendu visible sur le canevas, avec l'attente du modèle.
+        Rectangle {
+            objectName: "objectPickBadge"
+            visible: root.picking
+            z: 20
+            // En haut, sous la barre de vue : jamais sur les cartes du bas du canevas.
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 76
+            width: Math.min(parent.width - 32, badgeText.implicitWidth + 24)
+            height: badgeText.implicitHeight + 12
+            radius: height / 2
+            color: Theme.panel
+            border.color: Theme.accent
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.parent.width - 56)
+                elide: Text.ElideRight
+                text: !root.picking ? ""
+                      : objectPicker.busy ? qsTr("Recherche de l'objet…")
+                      : objectPicker.pointCount > 0 ? qsTr("Séparation d'objet — Échap : recommencer")
+                      : qsTr("Séparation d'objet — Échap : quitter")
+                color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+            }
         }
 
         // Zones de traits fins peintes : incrustation cyan, même pose que les zones de détail.
@@ -637,6 +717,18 @@ Item {
                 root.seg.selectInZone(scene, additive, touching)
             }
             onPressed: function(mouse) {
+                // Outil objet : chaque clic (Alt ou clic droit = exclure) relance le modèle IA. Le
+                // pixel se calcule depuis l'image de travail : pas besoin de segmentation.
+                if (root.picking) {
+                    const sp = pick.scenePoint(mouse.x, mouse.y)
+                    const mm = imageTools.mmPerPx
+                    const fx = sp.x / mm + imageTools.imageWidth / 2
+                    const fy = sp.y / mm + imageTools.imageHeight / 2
+                    if (mm > 0 && fx >= 0 && fy >= 0 && fx < imageTools.imageWidth && fy < imageTools.imageHeight)
+                        objectPicker.addPoint(Math.floor(fx), Math.floor(fy),
+                                              mouse.button === Qt.RightButton || (mouse.modifiers & Qt.AltModifier) !== 0)
+                    return
+                }
                 // Clic droit : sélectionne la région sous le curseur (sauf pinceau/gomme actifs,
                 // où il resterait sans effet visible) puis ouvre le menu contextuel pour elle.
                 if (mouse.button === Qt.RightButton) {

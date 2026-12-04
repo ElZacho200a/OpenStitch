@@ -12,6 +12,9 @@ La licence d'un **checkpoint** est distincte de celle du **code** : toujours les
 | Grounding DINO (IDEA-Research) | Apache-2.0 | non confirmé | poids à vérifier | La page ne donne pas de licence des poids. |
 | HQ-SAM / HQ-SAM 2 (SysCV) | Apache-2.0 | README `sam-hq2` : « HQ-SAM 2, the SAM 2 checkpoints … are under Apache 2.0 » (page lue le 2026-10-26) | à confirmer par le fichier `LICENSE` | Checkpoints en « beta » ; poids téléchargés mais non exécutés (voir `resultats-2026-10-26.md`). |
 | MobileSAM (ChaoningZhang) | Apache-2.0 | non confirmé | poids à vérifier | Idem. |
+| CropFormer (qqlu/Entity, Entityv2) | **CC BY-NC 4.0** (fichier `LICENSE` lu le 2026-11-30) | CC BY-NC 4.0 (README Entityv2) | **exclu** | Non commercial. SEG-ENTITY-01 : comparateur de recherche hors dépôt seulement, sur décision du mainteneur. |
+| Semantic-SAM (UX-Decoder) | **aucune licence publiée** (pas de `LICENSE`, README muet, 2026-11-30) | non indiquée (GitHub Releases) | **bloqué** | Ne pas intégrer tant qu'une licence n'est pas publiée. |
+| UnSAM (frank-xwang) | README : majorité sous CC-BY-NC ; fichier `LICENSE` introuvable (2026-11-30) | non indiquée | **exclu** | Non commercial. |
 
 ## Candidats cités par la veille, non revérifiés dans cette PR
 

@@ -3,7 +3,9 @@
 
 - `cielab`  : baseline OpenStitch actuelle (`openstitch-cli project digitize`), skip si CLI absent.
 - `sam2`    : worker SAM 2.1 existant (JSON Lines v1), skip si poids/environnement absents.
-- `oracle`, `lighthouse_only` : temoins de controle de la metrique (jamais compares a un vrai modele).
+- `sam2_entities` : memes masques SAM 2.1, plus des regions « entite » regroupees apres coup
+  (`entity_group.py`, geometrique, sans nouveau modele) ; une seule inference partagee avec `sam2`.
+- `oracle`, `entity_oracle`, `lighthouse_only` : temoins de controle de la metrique (jamais compares a un vrai modele).
 
 Un backend retourne `BackendResult` ; ni score ni masque n'est jamais invente : un backend
 indisponible rend status="skipped" avec la raison.
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import entity_group  # noqa: E402
 import pngio  # noqa: E402
 from metrics import Grid, Region  # noqa: E402
 
@@ -37,6 +40,9 @@ class BackendResult:
     regions: list[Region] = field(default_factory=list)
     meta: dict = field(default_factory=dict)
     label_map: list[int] | None = None  # etiquettes par pixel, pour les images de comparaison
+    # niveau « entite » d'une sortie hierarchique : note seulement par les metriques d'entites,
+    # jamais par celles des parties (une region-entite n'est pas une partie)
+    entity_regions: list[Region] = field(default_factory=list)
     project_check: dict | None = None
     project_check_reason: str = ""
 
@@ -98,6 +104,23 @@ class Oracle:
             for i, v in enumerate(flat):
                 if v:
                     labels[i] = obj["label"]
+        return BackendResult(self.name, "ok", regions=regions, label_map=labels, meta={"control": True})
+
+
+class EntityOracle:
+    """Temoin positif au niveau entite : une region par famille (masque or de la famille). Montre qu'un
+    oracle de PARTIES (`oracle`) n'est pas un oracle d'ENTITES : la montagne multicolore y est en trois."""
+
+    name = "entity_oracle"
+
+    def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        regions, labels = [], [0] * (grid.width * grid.height)
+        for index, fam in enumerate(case.get("families", []), start=1):
+            flat = _gold_flat(case_root, fam)
+            regions.append(Region(f"family:{fam['family']}", grid.pack(flat)))
+            for i, v in enumerate(flat):
+                if v:
+                    labels[i] = index
         return BackendResult(self.name, "ok", regions=regions, label_map=labels, meta={"control": True})
 
 
@@ -184,6 +207,8 @@ class Sam2:
         self.python = python or sys.executable
         self.worker = worker or Path(__file__).resolve().parents[2] / "sam-worker" / "openstitch_sam_worker.py"
         self.timeout = timeout
+        self._last: tuple[str, BackendResult] | None = None  # partage avec sam2_entities (meme cas)
+        self._protocol_version: int | None = None
 
     CHECKPOINTS = {"tiny": "sam2.1_hiera_tiny.pt", "small": "sam2.1_hiera_small.pt",
                    "base_plus": "sam2.1_hiera_base_plus.pt", "large": "sam2.1_hiera_large.pt"}
@@ -207,16 +232,71 @@ class Sam2:
                 return msg
 
     def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        key = f"{case['case_id']}|{case['source'].get('sha256', '')}|{workdir}"
+        if self._last is not None and self._last[0] == key:
+            return self._last[1]
+        result = self._run(case, case_root, grid, workdir)
+        self._last = (key, result)
+        return result
+
+    def _unavailable(self) -> str | None:
         if not self.models_dir:
-            return BackendResult(self.name, "skipped", "poids absents : definir --sam-models ou OPENSTITCH_SAM_MODELS")
+            return "poids absents : definir --sam-models ou OPENSTITCH_SAM_MODELS"
         ckpt = Path(self.models_dir) / self.CHECKPOINTS.get(self.model, "")
         if not ckpt.is_file():
-            return BackendResult(self.name, "skipped", f"checkpoint absent : {ckpt.name}")
+            return f"checkpoint absent : {ckpt.name}"
         if not self.worker.is_file():
-            return BackendResult(self.name, "skipped", "sam-worker/openstitch_sam_worker.py introuvable")
+            return "sam-worker/openstitch_sam_worker.py introuvable"
+        return None
+
+    def prompt(self, image: Path, grid: Grid, workdir: Path, prompts: list[dict]) -> BackendResult:
+        """Masques invites par des clics (requete `segment_points`) : pour chaque invite
+        `{"id", "points", "labels"}`, ses masques candidats, en regions `"{id}:c{k}"` (score = IoU predite)."""
+        why = self._unavailable()
+        if why:
+            return BackendResult("sam2_points", "skipped", why)
+        job = workdir / "sam2_points"
+        job.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(image, job / "input.png")
+
+        def work(send, wait):
+            send({"id": "pts", "type": "segment_points", "job_dir": str(job), "image_file": "input.png",
+                  "prompts": prompts})
+            done = wait({"points_result", "cancelled"}, "pts")
+            if done.get("type") != "points_result":
+                return BackendResult("sam2_points", "error", f"{done.get('code', done.get('type'))} : {done.get('message', '')}")
+            doc = json.loads((job / done["masks_file"]).read_text(encoding="utf-8"))
+            entries = {e["id"]: e for e in doc["masks"]}
+            regions = []
+            for p in done["prompts"]:
+                for k, mid in enumerate(p["mask_ids"]):
+                    e = entries[mid]
+                    w, h, ch, px = pngio.decode((job / e["file"]).read_bytes())
+                    if (w, h) != (grid.width, grid.height):
+                        return BackendResult("sam2_points", "error", "masque de dimensions differentes de la source")
+                    mask = grid.pack(bytes(1 if v else 0 for v in pngio.to_gray(w, h, ch, px)))
+                    regions.append(Region(f"{p['id']}:c{k}", mask, e.get("predicted_iou")))
+            return BackendResult("sam2_points", "ok", regions=regions,
+                                 meta={"model": self.model, "prompts": len(prompts)})
+
+        return self._session(work, "sam2_points")
+
+    def _run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        why = self._unavailable()
+        if why:
+            return BackendResult(self.name, "skipped", why)
+        ckpt = Path(self.models_dir) / self.CHECKPOINTS[self.model]
         job = workdir / "sam2"
         job.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(case_root / case["source"]["path"], job / "input.png")
+
+        def work(send, wait):
+            return self._segment(send, wait, job, grid, ckpt)
+
+        return self._session(work, self.name)
+
+    def _session(self, work, name: str) -> BackendResult:
+        """Demarre le worker, charge le modele, execute `work(send, wait)`, arrete le worker."""
         proc = subprocess.Popen(
             [self.python, str(self.worker), "--models-dir", str(self.models_dir), "--device", "auto"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1,
@@ -242,39 +322,15 @@ class Sam2:
         try:
             ready = self._wait(q, {"worker_ready"}, None)
             if ready.get("type") == "error":
-                return BackendResult(self.name, "skipped", f"worker non demarre : {ready.get('code')}")
-            version = ready.get("protocol_version")
+                return BackendResult(name, "skipped", f"worker non demarre : {ready.get('code')}")
+            self._protocol_version = ready.get("protocol_version")
             send({"id": "load", "type": "load_model", "model": self.model})
             loaded = self._wait(q, {"model_ready"}, "load")
             if loaded.get("type") == "error":
-                return BackendResult(self.name, "skipped", f"{loaded.get('code')} : {loaded.get('message')}")
-            send({"id": "seg", "type": "segment_image", "job_dir": str(job), "image_file": "input.png",
-                  "profile": self.profile})
-            done = self._wait(q, {"segment_result", "cancelled"}, "seg")
-            if done.get("type") != "segment_result":
-                return BackendResult(self.name, "error", f"{done.get('code', done.get('type'))} : {done.get('message', '')}")
-            doc = json.loads((job / done.get("masks_file", "masks.json")).read_text(encoding="utf-8"))
-            regions, labels = [], [0] * (grid.width * grid.height)
-            for entry in sorted(doc["masks"], key=lambda e: e["id"]):
-                w, h, ch, px = pngio.decode((job / entry["file"]).read_bytes())
-                if (w, h) != (grid.width, grid.height):
-                    return BackendResult(self.name, "error", "masque de dimensions differentes de la source")
-                flat = bytes(1 if v else 0 for v in pngio.to_gray(w, h, ch, px))
-                regions.append(Region(f"m{entry['id']}", grid.pack(flat), entry.get("predicted_iou")))
-            # carte d'etiquettes : plus petit masque en dernier (il recouvre les grands)
-            for r in sorted(regions, key=lambda r: -r.mask.bit_count()):
-                flat = grid.unpack(r.mask)
-                idx = int(r.region_id[1:]) + 1
-                for i, v in enumerate(flat):
-                    if v:
-                        labels[i] = idx
-            return BackendResult(
-                self.name, "ok", regions=regions, label_map=labels,
-                meta={"model": self.model, "profile": self.profile, "model_sha256": sha256_file(ckpt),
-                      "worker_protocol_version": version, "mask_count": len(regions)},
-            )
+                return BackendResult(name, "skipped", f"{loaded.get('code')} : {loaded.get('message')}")
+            return work(send, lambda wanted, rid: self._wait(q, wanted, rid))
         except (TimeoutError, EOFError, OSError, ValueError, KeyError) as exc:
-            return BackendResult(self.name, "error", f"{type(exc).__name__} : {exc}")
+            return BackendResult(name, "error", f"{type(exc).__name__} : {exc}")
         finally:
             try:
                 send({"id": "bye", "type": "shutdown"})
@@ -291,16 +347,80 @@ class Sam2:
                 except OSError:
                     pass
 
+    def _segment(self, send, wait, job: Path, grid: Grid, ckpt: Path) -> BackendResult:
+        # « balanced+detail » : plusieurs granularites, un seul chargement du modele ; union des
+        # masques, doublons exacts retires (le premier profil cite l'emporte)
+        profiles = self.profile.split("+")
+        regions, labels, seen = [], [0] * (grid.width * grid.height), set()
+        for prof in profiles:
+            pjob = job if len(profiles) == 1 else job / prof
+            if pjob != job:
+                pjob.mkdir(exist_ok=True)
+                shutil.copyfile(job / "input.png", pjob / "input.png")
+            send({"id": f"seg-{prof}", "type": "segment_image", "job_dir": str(pjob), "image_file": "input.png",
+                  "profile": prof})
+            done = wait({"segment_result", "cancelled"}, f"seg-{prof}")
+            if done.get("type") != "segment_result":
+                return BackendResult(self.name, "error", f"{done.get('code', done.get('type'))} : {done.get('message', '')}")
+            doc = json.loads((pjob / done.get("masks_file", "masks.json")).read_text(encoding="utf-8"))
+            prefix = "m" if len(profiles) == 1 else f"{prof}:m"
+            for entry in sorted(doc["masks"], key=lambda e: e["id"]):
+                w, h, ch, px = pngio.decode((pjob / entry["file"]).read_bytes())
+                if (w, h) != (grid.width, grid.height):
+                    return BackendResult(self.name, "error", "masque de dimensions differentes de la source")
+                mask = grid.pack(bytes(1 if v else 0 for v in pngio.to_gray(w, h, ch, px)))
+                if mask not in seen:
+                    seen.add(mask)
+                    regions.append(Region(f"{prefix}{entry['id']}", mask, entry.get("predicted_iou")))
+        # carte d'etiquettes : plus petit masque en dernier (il recouvre les grands)
+        for idx, r in sorted(enumerate(regions, start=1), key=lambda t: (-t[1].mask.bit_count(), t[0])):
+            flat = grid.unpack(r.mask)
+            for i, v in enumerate(flat):
+                if v:
+                    labels[i] = idx
+        return BackendResult(
+            self.name, "ok", regions=regions, label_map=labels,
+            meta={"model": self.model, "profile": self.profile, "model_sha256": sha256_file(ckpt),
+                  "worker_protocol_version": self._protocol_version, "mask_count": len(regions)},
+        )
+
+
+class Sam2Entities:
+    """SAM 2.1 automatique + regroupement post hoc en entites. Rend les masques d'origine (parties)
+    ET les regions de groupe : hierarchie entite -> parties, comme le demande SEG-ENTITY-01."""
+
+    name = "sam2_entities"
+
+    def __init__(self, sam: Sam2) -> None:
+        self.sam = sam
+
+    def run(self, case: dict, case_root: Path, grid: Grid, workdir: Path) -> BackendResult:
+        base = self.sam.run(case, case_root, grid, workdir)
+        if base.status != "ok":
+            return BackendResult(self.name, base.status, base.reason, meta=dict(base.meta))
+        groups, trace = entity_group.group_regions(grid, base.regions)
+        labels = list(base.label_map or [0] * (grid.width * grid.height))
+        offset = 1 + max(labels, default=0)
+        for k, g in enumerate(groups):
+            for i, v in enumerate(grid.unpack(g.mask)):
+                if v:
+                    labels[i] = offset + k
+        meta = {**base.meta, "grouping": trace}
+        return BackendResult(self.name, "ok", regions=base.regions, entity_regions=groups, label_map=labels, meta=meta)
+
 
 def available(cli: str | None, sam_models: str | None, sam_model: str, sam_python: str | None,
-              pipelines: dict | None = None) -> dict:
+              pipelines: dict | None = None, sam_profile: str = "balanced") -> dict:
     pools = {name: PlanThenSegment(name, p.get("planner"), p.get("segmenter"), name)
              for name, p in (pipelines or {}).items()}
+    sam = Sam2(sam_models, model=sam_model, profile=sam_profile, python=sam_python)
     return {
         **pools,
         "cielab": Cielab(cli),
-        "sam2": Sam2(sam_models, model=sam_model, python=sam_python),
+        "sam2": sam,
+        "sam2_entities": Sam2Entities(sam),
         "oracle": Oracle(),
+        "entity_oracle": EntityOracle(),
         "lighthouse_only": LighthouseOnly(),
     }
 

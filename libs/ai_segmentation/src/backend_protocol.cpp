@@ -284,6 +284,10 @@ std::string serialize_predict_request(const PredictRequest& request) {
         if (!p.text.empty()) {
             item["text"] = p.text;
         }
+        if (p.kind == PromptKind::Point) {
+            item["points"] = p.points;
+            item["labels"] = p.labels;
+        }
         prompts.push_back(std::move(item));
     }
     j["prompts"] = std::move(prompts);
