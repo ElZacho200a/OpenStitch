@@ -21,6 +21,7 @@
 #include "simulation_nav.hpp"
 #include "studio_controller.hpp"
 #include "task_manager.hpp"
+#include "openstitch/stitch/timing.hpp"
 
 namespace openstitch::desktop_v2::studio {
 
@@ -217,6 +218,8 @@ private:
     std::vector<OverlayMarker> markers_;
     // Simulation
     std::shared_ptr<const SimData> sim_;
+    stitch::TimingTimeline timing_;
+    void rebuildTiming();
     std::uint64_t simRevision_{0};
     bool simActive_{false};
     bool playing_{false};

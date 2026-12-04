@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QLabel>
 
+#include <algorithm>
 #include <cmath>
 
 namespace openstitch::desktop {
@@ -50,7 +51,7 @@ SimulationNavBar::SimulationNavBar(QWidget* parent)
     timeLabel_->setObjectName(QStringLiteral("simTimeLabel"));
     timeLabel_->setAccessibleName(tr("Temps de couture écoulé et total"));
     timeLabel_->setToolTip(tr("Temps de couture estimé (700 points/min, 30 s par changement de "
-                              "fil, 2 s par coupe)."));
+                              "fil, 5 s par coupe, déplacements et cadence progressive)."));
     addWidget(timeLabel_);
     setSequence(nullptr);
 }
@@ -59,6 +60,8 @@ void SimulationNavBar::setSequence(const stitch::StitchSequence* sequence) {
     sequence_ = sequence;
     index_ = sequence_ != nullptr ? stitch_render::build_simulation_index(*sequence_)
                                   : stitch_render::SimulationIndex{};
+    timeline_ = sequence_ != nullptr ? stitch::estimate_timing(*sequence_, timing_)
+                                    : stitch::TimingTimeline{};
     const bool enabled = sequence_ != nullptr && !sequence_->commands.empty();
     for (QAction* a : {stepBackAct_, stepForwardAct_, prevObjectAct_, nextObjectAct_}) {
         a->setEnabled(enabled);
@@ -82,9 +85,9 @@ void SimulationNavBar::refreshTime() {
         return;
     }
     const int last = static_cast<int>(sequence_->commands.size()) - 1;
-    const double total = stitch_render::simulation_elapsed_minutes(*sequence_, last, timing_);
-    const double elapsed =
-        stitch_render::simulation_elapsed_minutes(*sequence_, step_ < 0 ? last : step_, timing_);
+    const double total = timeline_.elapsed_seconds(sequence_->commands.size()) / 60.0;
+    const int current = step_ < 0 ? last : std::min(step_, last);
+    const double elapsed = timeline_.elapsed_seconds(static_cast<std::size_t>(current) + 1) / 60.0;
     timeLabel_->setText(tr("%1 / %2").arg(formatMinutes(elapsed), formatMinutes(total)));
 }
 

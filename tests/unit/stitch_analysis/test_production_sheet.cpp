@@ -97,8 +97,17 @@ TEST_CASE("fiche de production : temps estime selon l'hypothese de vitesse") {
     opts.color_change_seconds = 60.0;
     opts.trim_seconds = 6.0;
     const auto sheet = make_production_sheet(project, twoBlockSequence(), opts);
-    // 5 points / 500 = 0,01 min ; 1 changement = 1 min ; 1 coupe = 0,1 min.
-    CHECK(sheet.estimated_minutes == Approx(0.01 + 1.0 + 0.1));
+    auto timing = opts.machine_timing;
+    timing.stitches_per_minute = opts.stitches_per_minute;
+    timing.trim_seconds = opts.trim_seconds;
+    timing.color_change_seconds = opts.color_change_seconds;
+    const auto expected = stitch::estimate_timing(twoBlockSequence(), timing);
+    CHECK(sheet.estimated_minutes == Approx(expected.totals.seconds() / 60.0));
+    CHECK(sheet.estimated_minutes > 0.01 + 1.0 + 0.1);
+    CHECK(sheet.trim_minutes == Approx(0.1));
+    CHECK(sheet.color_change_minutes == Approx(1.0));
+    CHECK(sheet.jump_minutes > 0.0);
+    CHECK(sheet.blocks[0].minutes + sheet.blocks[1].minutes == Approx(sheet.estimated_minutes));
     CHECK(sheet.stitches_per_minute == Approx(500.0));
 
     ProductionOptions defaults;
