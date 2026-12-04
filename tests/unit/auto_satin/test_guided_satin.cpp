@@ -146,3 +146,42 @@ TEST_CASE("guided satin: a sparse curved guide keeps a continuous ribbon", "[gui
     CHECK(result->diagnostics.coverage_ratio > 0.95);
     CHECK(as::measure_result(*result).crossing_pairs == 0);
 }
+
+TEST_CASE("guided satin: straight short guide covers an acute bevel with exact caps",
+          "[guided_satin]") {
+    openstitch::geometry::PathSet region;
+    region.outer.closed = true;
+    for (const auto p : {pt(0, 0), pt(8000, 0), pt(12000, 2000), pt(0, 2000)}) {
+        region.outer.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+    }
+    as::SkeletonSatinParameters params;
+    as::SkeletonSatinGuide guide;
+    guide.path = {pt(2000, 1000), pt(6000, 1000)};
+    params.guides.push_back(guide);
+    params.measure_coverage = true;
+    const auto r = as::generate_satin(as::SatinStrategy::Guided, region, params);
+    REQUIRE(r.has_value());
+    REQUIRE(r->columns.size() == 1);
+    const auto& c = r->columns.front().crossings;
+    REQUIRE(c.size() >= 2);
+    CHECK(c.front().a == pt(0, 0));
+    CHECK(c.front().b == pt(0, 2000));
+    CHECK(c.back().a == pt(8000, 0));
+    CHECK(c.back().b == pt(12000, 2000));
+    for (std::size_t i = 1; i < c.size(); ++i) {
+        CHECK(c[i].a.x.value > c[i - 1].a.x.value);
+        CHECK(c[i].b.x.value > c[i - 1].b.x.value);
+        CHECK(c[i].a.x.value - c[i - 1].a.x.value >= 100);
+        CHECK(c[i].b.x.value - c[i - 1].b.x.value <= 401);
+    }
+    REQUIRE(r->diagnostics.coverage_measured);
+    CHECK(r->diagnostics.coverage_ratio > 0.98);
+    CHECK(as::measure_result(*r).crossing_pairs == 0);
+    std::reverse(guide.path.begin(), guide.path.end());
+    params.guides = {guide};
+    const auto rev = as::generate_satin(as::SatinStrategy::Guided, region, params);
+    REQUIRE(rev.has_value());
+    REQUIRE(rev->columns.size() == 1);
+    CHECK(rev->columns.front().crossings.front().a == pt(12000, 2000));
+    CHECK(rev->columns.front().crossings.back().a == pt(0, 2000));
+}

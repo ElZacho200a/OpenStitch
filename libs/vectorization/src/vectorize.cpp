@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 #include <optional>
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/clean.hpp"
 #include "openstitch/geometry/measure.hpp"
+#include "openstitch/geometry/simplify.hpp"
 
 namespace openstitch::vectorization {
 
@@ -28,6 +30,60 @@ geometry::PathNode to_model(const cv::Point& px, int width, int height, double m
         Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(xMm * 1000.0))},
                Micrometers{static_cast<std::int32_t>(std::lround(yMm * 1000.0))}},
         geometry::NodeType::Corner, std::nullopt, std::nullopt};
+}
+
+// Géométrie d'analyse de lignes médianes, distincte de la surface exacte.
+// Les composantes dégénérées sont déléguées au squelette sur pixels natifs.
+Result<std::vector<geometry::PathSet>> centerline_geometry(const cv::Mat& mask, int x0, int y0,
+                                                           const segmentation::Segmentation& seg,
+                                                           const VectorizeOptions& options,
+                                                           const TaskContext& task) {
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(mask, contours, cv::RETR_CCOMP, cv::CHAIN_APPROX_SIMPLE, cv::Point(x0, y0));
+    if (task.cancelled()) {
+        return cancelled_error();
+    }
+    std::vector<geometry::Path> raw;
+    raw.reserve(contours.size());
+    const double scale = options.mm_per_px.value;
+    for (const auto& contour : contours) {
+        if (task.cancelled()) {
+            return cancelled_error();
+        }
+        if (contour.size() < 3) {
+            continue;
+        }
+        geometry::Path path;
+        path.closed = true;
+        path.nodes.reserve(contour.size());
+        for (const auto& pt : contour) {
+            const double x = (pt.x + 0.5 - seg.width / 2.0) * scale * 1000.0;
+            const double y = (seg.height / 2.0 - pt.y - 0.5) * scale * 1000.0;
+            geometry::PathNode node;
+            node.pos = {{static_cast<std::int32_t>(std::lround(x))},
+                        {static_cast<std::int32_t>(std::lround(y))}};
+            node.type = geometry::NodeType::Corner;
+            path.nodes.push_back(node);
+        }
+        double perimeter = 0.0;
+        for (std::size_t i = 0; i < path.nodes.size(); ++i) {
+            perimeter += length_um(path.nodes[(i + 1) % path.nodes.size()].pos - path.nodes[i].pos);
+        }
+        const auto tol = static_cast<std::int32_t>(
+            std::min(static_cast<double>(options.simplify_tolerance.value), perimeter / 16.0));
+        raw.push_back(geometry::simplify(path, Micrometers{tol}));
+    }
+    auto sets = geometry::clean_to_path_sets(raw);
+    if (task.cancelled()) {
+        return cancelled_error();
+    }
+    if (!sets) {
+        return std::unexpected(sets.error());
+    }
+    if (sets->empty()) {
+        return fail(ErrorCategory::OperationImpossible, "Aucune surface pour la ligne médiane");
+    }
+    return sets;
 }
 
 // L'union peut conserver les extrémités de rectangles le long d'un bord droit.
@@ -88,10 +144,9 @@ Result<std::vector<geometry::PathSet>> vectorize_region(const segmentation::Segm
 
 namespace {
 
-Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmentation& seg,
-                                                      RegionId id, const VectorizeOptions& options,
-                                                      const TaskContext& task,
-                                                      const RegionPixelIndex* index) {
+Result<std::vector<geometry::PathSet>>
+vectorize_impl(const segmentation::Segmentation& seg, RegionId id, const VectorizeOptions& options,
+               const TaskContext& task, const RegionPixelIndex* index, bool centerline = false) {
     const pipeline_profile::Scope profile(pipeline_profile::Stage::Vectorize);
     if (task.cancelled()) {
         return cancelled_error();
@@ -111,6 +166,7 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
     cv::Mat mask;
     int x0 = 0;
     int y0 = 0;
+    const int margin = centerline ? 1 : 0;
     if (index != nullptr && index->matches(seg)) {
         // Voie indexée : coût proportionnel aux pixels de la région (HP-PERF-024).
         const auto px = index->pixels(label);
@@ -125,9 +181,10 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         if (maxX < 0) {
             return fail(ErrorCategory::Internal, "La région n'a produit aucun contour");
         }
-        x0 = minX;
-        y0 = minY;
-        mask = cv::Mat(maxY - minY + 1, maxX - minX + 1, CV_8U, cv::Scalar(0));
+        x0 = minX - margin;
+        y0 = minY - margin;
+        mask = cv::Mat(maxY - minY + 1 + 2 * margin, maxX - minX + 1 + 2 * margin, CV_8U,
+                       cv::Scalar(0));
         for (const std::uint32_t p : px) {
             const int x = static_cast<int>(p % width);
             const int y = static_cast<int>(p / width);
@@ -154,9 +211,10 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
         if (maxX < 0) {
             return fail(ErrorCategory::Internal, "La région n'a produit aucun contour");
         }
-        x0 = minX;
-        y0 = minY;
-        mask = cv::Mat(maxY - minY + 1, maxX - minX + 1, CV_8U, cv::Scalar(0));
+        x0 = minX - margin;
+        y0 = minY - margin;
+        mask = cv::Mat(maxY - minY + 1 + 2 * margin, maxX - minX + 1 + 2 * margin, CV_8U,
+                       cv::Scalar(0));
         for (int y = minY; y <= maxY; ++y) {
             if ((y % 32) == 0 && task.cancelled()) {
                 return cancelled_error();
@@ -169,6 +227,9 @@ Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmen
                 }
             }
         }
+    }
+    if (centerline) {
+        return centerline_geometry(mask, x0, y0, seg, options, task);
     }
     // Chaque segment horizontal couvre des cellules entières. Prolonger les
     // rectangles quand le même segment se répète sur la ligne suivante.
@@ -307,16 +368,18 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
     return vectorize_regions(seg, ids, options, TaskContext{});
 }
 
+namespace {
+
 std::vector<Result<std::vector<geometry::PathSet>>>
-vectorize_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
-                  const VectorizeOptions& options, const TaskContext& task) {
+vectorize_many(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
+               const VectorizeOptions& options, const TaskContext& task, bool centerline) {
     task.report(0, ids.size());
     const RegionPixelIndex index(seg); // une passe, partagée en lecture seule
     std::atomic<std::size_t> completed{0};
     // Result<T> n'est pas constructible par défaut : cases optionnelles remplies en parallèle.
     std::vector<std::optional<Result<std::vector<geometry::PathSet>>>> slots(ids.size());
     parallel_for(ids.size(), [&](std::size_t i) {
-        slots[i] = vectorize_impl(seg, ids[i], options, task, &index);
+        slots[i] = vectorize_impl(seg, ids[i], options, task, &index, centerline);
         task.report(completed.fetch_add(1, std::memory_order_relaxed) + 1, ids.size());
     });
     std::vector<Result<std::vector<geometry::PathSet>>> out;
@@ -325,6 +388,21 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
         out.push_back(std::move(*slot));
     }
     return out;
+}
+
+} // namespace
+
+std::vector<Result<std::vector<geometry::PathSet>>>
+vectorize_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
+                  const VectorizeOptions& options, const TaskContext& task) {
+    return vectorize_many(seg, ids, options, task, false);
+}
+
+std::vector<Result<std::vector<geometry::PathSet>>>
+centerline_analysis_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
+                            Millimeters mm_per_px, Micrometers tolerance) {
+    const VectorizeOptions options{mm_per_px, tolerance};
+    return vectorize_many(seg, ids, options, TaskContext{}, true);
 }
 
 } // namespace openstitch::vectorization

@@ -1090,3 +1090,33 @@ TEST_CASE("satin bord irregulier : defaut inchange, effet, determinisme et borne
         CHECK(std::sqrt(dx * dx + dy * dy) >= 399.0);
     }
 }
+
+TEST_CASE("satin bevel: both rails progress to exact terminal rung without a fan", "[satin]") {
+    const auto a = open_path({{0, 0}, {8000, 0}});
+    const auto b = open_path({{0, 2000}, {12000, 2000}});
+    const std::vector<SatinRungSeg> rungs{rung(0, 0, 0, 2000), rung(8000, 0, 12000, 2000)};
+    const auto stations = satin_stations(a, b, rungs, Micrometers{400});
+    REQUIRE(stations.size() == 31);
+    CHECK(stations.front().a == v(0, 0));
+    CHECK(stations.back().a == v(8000, 0));
+    CHECK(stations.back().b == v(12000, 2000));
+    CHECK(stations.back().anchor);
+    for (std::size_t i = 1; i < stations.size(); ++i) {
+        CHECK(stations[i].a.x.value - stations[i - 1].a.x.value >= 100);
+        CHECK(stations[i].b.x.value - stations[i - 1].b.x.value == 400);
+    }
+    SatinConfig cfg;
+    cfg.density = Micrometers{400};
+    const auto legacy = fill_satin(a, b, cfg);
+    REQUIRE(legacy.satin.size() == 62);
+    const auto generated = default_rungs(a, b, Micrometers{400});
+    REQUIRE(generated.size() == stations.size());
+    CHECK(generated.back().first == v(8000, 0));
+    CHECK(generated.back().second == v(12000, 2000));
+    const auto repeat = satin_stations(a, b, rungs, Micrometers{400});
+    REQUIRE(repeat.size() == stations.size());
+    for (std::size_t i = 0; i < repeat.size(); ++i) {
+        CHECK(repeat[i].a == stations[i].a);
+        CHECK(repeat[i].b == stations[i].b);
+    }
+}

@@ -15,6 +15,7 @@
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/offset.hpp"
 #include "openstitch/geometry/polyline.hpp"
+#include "openstitch/geometry/simplify.hpp"
 
 namespace openstitch::autodigitize {
 
@@ -98,13 +99,24 @@ struct Edge {
 };
 
 // Arêtes du contour aplati (extérieur et trous).
-std::vector<Edge> boundary_edges(const geometry::PathSet& region) {
+std::vector<Edge> boundary_edges(const geometry::PathSet& region, bool measureDirections = false) {
     const geometry::PathSet flat = geometry::flatten_to_polygon(region, Micrometers{50});
     std::vector<Edge> edges;
-    const auto add = [&edges](const geometry::Path& path) {
-        const auto n = path.nodes.size();
+    const auto add = [&](const geometry::Path& path) {
+        // La direction d'une marche de pixel n'est pas la tangente visuelle du
+        // bord. Estimer la direction sur une géométrie locale simplifiée, sans
+        // changer les intersections, l'aire ni la couverture réelle du satin.
+        bool grid = measureDirections && path.nodes.size() >= 16;
+        for (std::size_t i = 0; grid && i < path.nodes.size(); ++i) {
+            const auto a = path.nodes[i].pos;
+            const auto b = path.nodes[(i + 1) % path.nodes.size()].pos;
+            grid = a.x == b.x || a.y == b.y;
+        }
+        const auto smooth = grid ? geometry::simplify(path, Micrometers{300}) : geometry::Path{};
+        const auto& contour = smooth.nodes.size() >= 3 ? smooth : path;
+        const auto n = contour.nodes.size();
         for (std::size_t i = 0; i < n && n >= 3; ++i) {
-            edges.push_back({to_p2(path.nodes[i].pos), to_p2(path.nodes[(i + 1) % n].pos)});
+            edges.push_back({to_p2(contour.nodes[i].pos), to_p2(contour.nodes[(i + 1) % n].pos)});
         }
     };
     add(flat.outer);
@@ -276,7 +288,7 @@ ThreadFieldMetrics measure_thread_field(const geometry::PathSet& region,
     if (threads.empty()) {
         return m;
     }
-    const auto edges = boundary_edges(region);
+    const auto edges = boundary_edges(region, true);
     const auto unit = [](P2 v) {
         const double len = std::hypot(v.x, v.y);
         return len > 0.0 ? P2{v.x / len, v.y / len} : P2{1.0, 0.0};
