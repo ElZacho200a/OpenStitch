@@ -80,9 +80,8 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
 // sont traités directement sur le masque par le moteur de contours.
 // Ne jamais utiliser cette fonction pour créer les vecteurs source éditables.
 [[nodiscard]] std::vector<Result<std::vector<geometry::PathSet>>>
-centerline_analysis_regions(const segmentation::Segmentation& seg,
-                            const std::vector<RegionId>& ids, Millimeters mm_per_px,
-                            Micrometers tolerance);
+centerline_analysis_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
+                            Millimeters mm_per_px, Micrometers tolerance);
 
 // Le contour `current` d'un objet n'est-il que le contour brut `raw` de sa région, épaissi par le
 // recouvrement des tatamis voisins ? Vrai seulement si `current` est plus grand que `raw` (de

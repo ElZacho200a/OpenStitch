@@ -34,10 +34,10 @@ geometry::PathNode to_model(const cv::Point& px, int width, int height, double m
 
 // Géométrie d'analyse de lignes médianes, distincte de la surface exacte.
 // Les composantes dégénérées sont déléguées au squelette sur pixels natifs.
-Result<std::vector<geometry::PathSet>>
-centerline_geometry(const cv::Mat& mask, int x0, int y0,
-                    const segmentation::Segmentation& seg, const VectorizeOptions& options,
-                    const TaskContext& task) {
+Result<std::vector<geometry::PathSet>> centerline_geometry(const cv::Mat& mask, int x0, int y0,
+                                                           const segmentation::Segmentation& seg,
+                                                           const VectorizeOptions& options,
+                                                           const TaskContext& task) {
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(mask, contours, cv::RETR_CCOMP, cv::CHAIN_APPROX_SIMPLE, cv::Point(x0, y0));
     if (task.cancelled()) {
@@ -144,11 +144,9 @@ Result<std::vector<geometry::PathSet>> vectorize_region(const segmentation::Segm
 
 namespace {
 
-Result<std::vector<geometry::PathSet>> vectorize_impl(const segmentation::Segmentation& seg,
-                                                      RegionId id, const VectorizeOptions& options,
-                                                      const TaskContext& task,
-                                                      const RegionPixelIndex* index,
-                                                      bool centerline = false) {
+Result<std::vector<geometry::PathSet>>
+vectorize_impl(const segmentation::Segmentation& seg, RegionId id, const VectorizeOptions& options,
+               const TaskContext& task, const RegionPixelIndex* index, bool centerline = false) {
     const pipeline_profile::Scope profile(pipeline_profile::Stage::Vectorize);
     if (task.cancelled()) {
         return cancelled_error();
@@ -401,9 +399,8 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
 }
 
 std::vector<Result<std::vector<geometry::PathSet>>>
-centerline_analysis_regions(const segmentation::Segmentation& seg,
-                            const std::vector<RegionId>& ids, Millimeters mm_per_px,
-                            Micrometers tolerance) {
+centerline_analysis_regions(const segmentation::Segmentation& seg, const std::vector<RegionId>& ids,
+                            Millimeters mm_per_px, Micrometers tolerance) {
     const VectorizeOptions options{mm_per_px, tolerance};
     return vectorize_many(seg, ids, options, TaskContext{}, true);
 }
