@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "op_registry.hpp"
+#include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/commands/transform_ops.hpp"
@@ -1160,6 +1161,10 @@ OpStatus op_auto_satin(OpContext& ctx) {
                 {"satinability", plan->satinability_status},
                 {"contour_restored", plan->restored_contour.has_value()},
                 {"messages", plan->messages}};
+    if (std::find(plan->messages.begin(), plan->messages.end(), auto_satin::kMicroSatinMessage) !=
+        plan->messages.end()) {
+        result["micro_satin"] = true;
+    }
     if (plan->coverage_measured) {
         result["coverage_ratio"] = plan->coverage_ratio;
     }

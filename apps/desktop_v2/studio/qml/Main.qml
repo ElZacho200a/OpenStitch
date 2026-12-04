@@ -125,9 +125,11 @@ Window {
         if (!message || message.length === 0) return
         // Low-priority rendering notices never suppress a save success or an error.
         if (tone === "info" && feedbackText.length > 0 &&
-            (feedbackTone === "success" || feedbackTone === "error")) return
+            (feedbackTone === "success" || feedbackTone === "error" || feedbackTone === "notice")) return
         feedbackText = message
         feedbackTone = tone || "info"
+        // Une consigne à lire et à suivre reste plus longtemps qu'une simple confirmation.
+        feedbackTimer.interval = tone === "notice" ? 8000 : 2600
         feedbackTimer.restart()
     }
     // Only the controller's actual successful return may trigger "saved".
@@ -142,6 +144,7 @@ Window {
         if (!studio.canUndo) return
         const label = studio.undoLabel
         studio.undo()
+        if (feedbackTone === "notice") feedbackText = "" // la consigne vise l'action annulée
         showFeedback(qsTr("Annulé : %1").arg(label), "info")
     }
     function redoWithFeedback() {
@@ -489,6 +492,11 @@ Window {
     Connections {
         target: actions
         function onCommandRequested(id) { window.dispatch(id) }
+        function onNotice(message) { window.showFeedback(message, "notice") }
+    }
+    Connections {
+        target: typeof inspector !== "undefined" ? inspector : null
+        function onNotice(message) { window.showFeedback(message, "notice") }
     }
 
     // QA-STUDIO-001 KEY-010/CTL-018/019: an editable field, spin box, slider or combo that has

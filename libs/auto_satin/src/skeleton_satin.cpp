@@ -30,6 +30,7 @@
 #include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
+#include "openstitch/geometry/simplify.hpp"
 #include "orientation.hpp"
 
 namespace openstitch::auto_satin {
@@ -1146,32 +1147,80 @@ Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& reg
 
 namespace {
 
-// A tiny convex polygon may have a useful satin width but no usable axis.
+// Micro-satin : une petite forme pleine peut être brodable en satin sans avoir d'axe
+// exploitable. Les régions issues d'une image ont des dizaines de sommets (escalier de pixels,
+// courbes) : la compacité se juge sur la surface, pas sur le nombre de sommets.
+constexpr double kMicroDiagonalUm = 2000.0; // diagonale de boîte maximale
+constexpr double kMicroSolidity = 0.85;     // aire / aire de l'enveloppe convexe
+constexpr int kMicroSimplifyUm = 100;       // résolution DST : lisse l'escalier de pixels
+
+double ring_area(const Poly& p) {
+    double twice = 0.0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        const P2 a = p[i], b = p[(i + 1) % p.size()];
+        twice += a.x * b.y - b.x * a.y;
+    }
+    return std::abs(twice) / 2.0;
+}
+
+// Enveloppe convexe (chaîne monotone d'Andrew).
+Poly convex_hull(Poly points) {
+    std::sort(points.begin(), points.end(),
+              [](P2 a, P2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    Poly hull;
+    const auto add = [&](P2 p, std::size_t floor) {
+        while (hull.size() >= floor + 2) {
+            const P2 d = hull.back() - hull[hull.size() - 2];
+            const P2 e = p - hull[hull.size() - 2];
+            if (d.x * e.y - d.y * e.x > 0.0) {
+                break;
+            }
+            hull.pop_back();
+        }
+        hull.push_back(p);
+    };
+    for (const P2& p : points) {
+        add(p, 0);
+    }
+    const std::size_t lower = hull.size() - 1;
+    for (auto it = points.rbegin() + 1; it != points.rend(); ++it) {
+        add(*it, lower);
+    }
+    hull.pop_back();
+    return hull;
+}
+
+bool is_micro_region(const geometry::PathSet& region) {
+    if (!region.holes.empty()) {
+        return false;
+    }
+    const auto flat = geometry::flatten_to_polygon(region.outer, Micrometers{20});
+    const auto rings =
+        detail::region_polys({geometry::simplify(flat, Micrometers{kMicroSimplifyUm}), {}});
+    if (rings.empty()) {
+        return false;
+    }
+    const Poly& p = rings.front();
+    P2 lo = p.front(), hi = p.front();
+    for (const P2& q : p) {
+        lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)};
+        hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)};
+    }
+    if (detail::norm(hi - lo) > kMicroDiagonalUm) {
+        return false;
+    }
+    const double hullArea = ring_area(convex_hull(p));
+    return hullArea > 0.0 && ring_area(p) >= kMicroSolidity * hullArea;
+}
+
 // Preserve user guides and the minimum thread length. No raster measurement
 // on the generation hot path, and no new persisted strategy.
-void recover_micro_column(const geometry::PathSet& region, const std::vector<Poly>& polys,
-                          const SkeletonSatinParameters& params, SkeletonSatinResult& result) {
-    if (!params.guides.empty() || polys.size() != 1 || polys.front().size() < 3 ||
-        polys.front().size() > 4 ||
+void recover_micro_column(const geometry::PathSet& region, const SkeletonSatinParameters& params,
+                          SkeletonSatinResult& result) {
+    if (!params.guides.empty() ||
         std::any_of(result.columns.begin(), result.columns.end(),
-                    [](const auto& c) { return c.crossings.size() >= 2; })) {
-        return;
-    }
-    const auto& p = polys.front();
-    P2 lo = p.front(), hi = p.front();
-    double winding = 0.0;
-    for (std::size_t i = 0; i < p.size(); ++i) {
-        const P2 a = p[i], d = p[(i + 1) % p.size()] - a;
-        const P2 e = p[(i + 2) % p.size()] - p[(i + 1) % p.size()];
-        const double turn = d.x * e.y - d.y * e.x;
-        if (std::abs(turn) <= 1e-6 || winding * turn < 0.0) {
-            return;
-        }
-        winding = turn;
-        lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
-        hi = {std::max(hi.x, a.x), std::max(hi.y, a.y)};
-    }
-    if (detail::norm(hi - lo) > 2000.0) {
+                    [](const auto& c) { return c.crossings.size() >= 2; }) ||
+        !is_micro_region(region)) {
         return;
     }
     auto options = params;
@@ -1185,8 +1234,8 @@ void recover_micro_column(const geometry::PathSet& region, const std::vector<Pol
     result.columns = std::move(candidate->columns);
     result.axes = std::move(candidate->axes);
     result.diagnostics.pieces = 1;
-    result.diagnostics.messages.push_back(
-        "auto-satin : micro-region sans colonne exploitable, repli par balayage parallele");
+    result.diagnostics.messages.clear(); // le refus « sans axe exploitable » ne s'applique plus
+    result.diagnostics.messages.push_back(kMicroSatinMessage);
 }
 
 // Fin commune des méthodes à axe : à partir des chaînes d'axe (squelette raster ou axe médian
@@ -1383,7 +1432,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             result.columns.push_back(std::move(column));
         }
     }
-    recover_micro_column(region, polys, params, result);
+    recover_micro_column(region, params, result);
     if (params.measure_coverage) {
         detail::measure_coverage(region, result);
     }
@@ -1414,7 +1463,7 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
         principal && principal->anisotropy < 1.3) {
         // A physically usable micro-region may be compact without having a
         // meaningful skeleton. Try the bounded convex fallback before refusing.
-        recover_micro_column(region, detail::region_polys(region), params, result);
+        recover_micro_column(region, params, result);
         if (!result.columns.empty()) {
             if (params.measure_coverage) {
                 detail::measure_coverage(region, result);

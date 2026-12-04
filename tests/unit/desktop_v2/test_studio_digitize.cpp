@@ -14,7 +14,9 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <cmath>
 #include <filesystem>
+#include <numbers>
 
 #include "action_controller.hpp"
 #include "analysis_controller.hpp"
@@ -88,6 +90,22 @@ bool press(QQuickWindow* window, const char* name) {
     return item && item->isEnabled() && QMetaObject::invokeMethod(item, "click");
 }
 
+// Pastille de 1,2 mm : trop compacte pour un squelette, cousue en micro-satin.
+std::string smallDotBatch() {
+    QString points;
+    for (int i = 0; i < 24; ++i) {
+        const double a = 2.0 * std::numbers::pi * i / 24;
+        points += QStringLiteral("%1[%2,%3]")
+                      .arg(i ? QStringLiteral(",") : QString())
+                      .arg(0.6 * std::cos(a), 0, 'f', 3)
+                      .arg(0.6 * std::sin(a), 0, 'f', 3);
+    }
+    return QStringLiteral(R"({"schema":"openstitch.batch/1","operations":[)"
+                          R"({"op":"add_shape","points_mm":[%1]}]})")
+        .arg(points)
+        .toStdString();
+}
+
 QString fontFile() {
     return QString::fromStdString(
         (std::filesystem::path(OPENSTITCH_FONTS_DIR) / "VeraBd.ttf").string());
@@ -107,6 +125,8 @@ private slots:
     void satinColumnJourney();
     void directionGuidesJourney();
     void autoSatinThroughTheActionPalette();
+    void microSatinIsAnnounced();
+    void microSatinNoticeInTheWindow();
     void autoGuidesThroughTheActionPalette();
     void guidedAutoSatinGuideStaysAutoSatin();
     void textLetteringJourney();
@@ -520,6 +540,36 @@ void StudioDigitizeTest::directionGuidesJourney() {
     QVERIFY(sequenceOf(rig.session).commands == base.commands);
 }
 
+void StudioDigitizeTest::microSatinIsAnnounced() {
+    Rig rig;
+    QVERIFY(rig.session.applyBatch(smallDotBatch(), "Pastille").committed);
+    rig.id = rig.session.project().embroidery_objects.front().id.value;
+    rig.select(rig.id);
+
+    QSignalSpy fromActions(&rig.actions, &ActionController::notice);
+    QCOMPARE(rig.actions.run(QStringLiteral("satin.auto"),
+                             {{"spacing_mm", "0.4"}, {"strategy", "skeleton"}}),
+             QString());
+    QCOMPARE(fromActions.count(), 1);
+    QVERIFY(fromActions.takeFirst().at(0).toString().contains(QStringLiteral("micro-satin")));
+    QVERIFY(!sequenceOf(rig.session).commands.empty());
+    QVERIFY(rig.session.undo());
+
+    rig.select(rig.id);
+    InspectorController inspector(rig.studio);
+    QSignalSpy fromInspector(&inspector, &InspectorController::notice);
+    QCOMPARE(inspector.setStitchType(QStringLiteral("auto_satin")), QString());
+    QCOMPARE(fromInspector.count(), 1);
+
+    Rig band; // une bande ordinaire ne déclenche rien
+    const auto r = band.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande");
+    QVERIFY(r.committed);
+    band.select(*createdObjectId(r.report));
+    QSignalSpy quiet(&band.actions, &ActionController::notice);
+    QCOMPARE(band.actions.run(QStringLiteral("satin.auto"), {{"spacing_mm", "0.4"}}), QString());
+    QCOMPARE(quiet.count(), 0);
+}
+
 void StudioDigitizeTest::autoGuidesThroughTheActionPalette() {
     Rig rig;
     const auto r = rig.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande");
@@ -649,6 +699,62 @@ void StudioDigitizeTest::textLetteringJourney() {
     QVERIFY(rig.session.project().text_objects.empty());
     QVERIFY(rig.session.undo());
     QCOMPARE(rig.session.project().text_objects.size(), std::size_t{1});
+}
+
+void StudioDigitizeTest::microSatinNoticeInTheWindow() {
+    DocumentSession session;
+    StudioController studio(session);
+    ActionController actions(studio);
+    EditController editor(studio);
+    QTemporaryDir dir;
+    const auto cfg = std::filesystem::path(dir.path().toStdWString());
+    FileController files(studio, &actions, dir.path());
+    InspectorController inspector(studio);
+    ViewController view(studio, cfg);
+    ThreadController threads(studio, cfg);
+    AnalysisController analysis(studio, view, cfg);
+    SatinController satin(studio);
+    FadeController fade(studio);
+    PointEditController pointEdit(studio);
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    connect(&engine, &QQmlApplicationEngine::warnings, this, [&](const QList<QQmlError>& errors) {
+        for (const auto& e : errors) {
+            warnings.push_back(e.toString());
+        }
+    });
+    auto* ctx = engine.rootContext();
+    ctx->setContextProperty(QStringLiteral("studio"), &studio);
+    ctx->setContextProperty(QStringLiteral("actions"), &actions);
+    ctx->setContextProperty(QStringLiteral("editor"), &editor);
+    ctx->setContextProperty(QStringLiteral("files"), &files);
+    ctx->setContextProperty(QStringLiteral("inspector"), &inspector);
+    ctx->setContextProperty(QStringLiteral("view"), &view);
+    ctx->setContextProperty(QStringLiteral("threads"), &threads);
+    ctx->setContextProperty(QStringLiteral("analysis"), &analysis);
+    ctx->setContextProperty(QStringLiteral("satin"), &satin);
+    ctx->setContextProperty(QStringLiteral("fade"), &fade);
+    ctx->setContextProperty(QStringLiteral("pointEdit"), &pointEdit);
+    engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
+    QVERIFY2(!engine.rootObjects().isEmpty(), qPrintable(warnings.join('\n')));
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().front());
+    QVERIFY(window);
+    auto project = project_ops::create_empty_project({});
+    QVERIFY(project.has_value());
+    session.replaceProject(std::move(*project), true);
+    QVERIFY(session.applyBatch(smallDotBatch(), "Pastille").committed);
+    QTRY_VERIFY_WITH_TIMEOUT(!studio.busy() && studio.scene() != nullptr, 15'000);
+    studio.selectObject(QString::number(session.project().embroidery_objects.front().id.value));
+    QCOMPARE(actions.run(QStringLiteral("satin.auto"),
+                         {{"spacing_mm", "0.4"}, {"strategy", "skeleton"}}),
+             QString());
+    const auto feedback = [&] { return window->property("feedbackText").toString(); };
+    QTRY_VERIFY(feedback().contains(QStringLiteral("micro-satin")));
+    // La confirmation d'aperçu ne l'écrase pas.
+    QTest::qWait(3000);
+    QVERIFY(feedback().contains(QStringLiteral("micro-satin")));
+    QVERIFY(QMetaObject::invokeMethod(window, "undoWithFeedback"));
+    QVERIFY(!feedback().contains(QStringLiteral("micro-satin")));
 }
 
 void StudioDigitizeTest::mainQmlHostsDigitizePanels() {

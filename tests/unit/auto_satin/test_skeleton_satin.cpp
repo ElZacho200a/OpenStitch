@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
+#include "openstitch/geometry/boolean.hpp"
 #include "orientation.hpp"
 
 using namespace openstitch::auto_satin::detail;
@@ -751,4 +753,119 @@ TEST_CASE("micro satin: compact square keeps a usable column without relaxing wi
     const auto rejected = as::generate_skeleton_satin(region, params);
     REQUIRE(rejected.has_value());
     CHECK_FALSE(usable(*rejected));
+}
+
+namespace {
+
+// Contour exact d'une forme échantillonnée en pixels carrés (comme une région d'image).
+openstitch::geometry::PathSet pixelated(const std::function<bool(double, double)>& inside,
+                                        int pixelUm, double widthUm, double heightUm) {
+    namespace g = openstitch::geometry;
+    std::vector<g::PathSet> cells;
+    for (int y = -20; y < 20; ++y) {
+        for (int x = -20; x < 20; ++x) {
+            const double u = (x + 0.5) * pixelUm / (widthUm / 2.0);
+            const double v = (y + 0.5) * pixelUm / (heightUm / 2.0);
+            if (!inside(u, v)) {
+                continue;
+            }
+            g::PathSet cell;
+            cell.outer.closed = true;
+            for (const auto& [i, j] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
+                cell.outer.nodes.push_back(
+                    {openstitch::Vec2um{{(x + i) * pixelUm}, {(y + j) * pixelUm}},
+                     g::NodeType::Corner,
+                     {},
+                     {}});
+            }
+            cells.push_back(cell);
+        }
+    }
+    return g::union_polygons(cells).value().front();
+}
+
+bool isMicro(const openstitch::auto_satin::SkeletonSatinResult& r) {
+    return std::find(r.diagnostics.messages.begin(), r.diagnostics.messages.end(),
+                     openstitch::auto_satin::kMicroSatinMessage) != r.diagnostics.messages.end();
+}
+
+bool hasColumn(const openstitch::auto_satin::SkeletonSatinResult& r) {
+    return std::any_of(r.columns.begin(), r.columns.end(),
+                       [](const auto& c) { return c.crossings.size() >= 2; });
+}
+
+const auto kDisc = [](double u, double v) { return u * u + v * v <= 1.0; };
+const auto kSquare = [](double u, double v) { return std::abs(u) <= 1 && std::abs(v) <= 1; };
+// Croix : compacte mais très concave, ce n'est pas une colonne.
+const auto kPlus = [](double u, double v) {
+    return std::abs(u) <= 1 && std::abs(v) <= 1 && (std::abs(u) <= 0.34 || std::abs(v) <= 0.34);
+};
+
+} // namespace
+
+TEST_CASE("micro satin: small pixelated shapes are sewn instead of refused", "[skeleton_satin]") {
+    namespace as = openstitch::auto_satin;
+    const as::SkeletonSatinParameters params;
+    for (const int pixel : {100, 50}) {
+        for (const auto& region :
+             {pixelated(kDisc, pixel, 1000, 1000), pixelated(kSquare, pixel, 800, 800)}) {
+            CAPTURE(pixel, region.outer.nodes.size());
+            REQUIRE(region.outer.nodes.size() > 4);
+            const auto r = as::generate_skeleton_satin(region, params);
+            REQUIRE(r.has_value());
+            CHECK(isMicro(*r));
+            REQUIRE(r->columns.size() == 1);
+            CHECK(r->columns.front().crossings.size() >= 2);
+        }
+    }
+}
+
+TEST_CASE("micro satin: single stitch medial axis is replaced and deterministic",
+          "[skeleton_satin]") {
+    namespace as = openstitch::auto_satin;
+    const auto region = pixelated(kDisc, 50, 500, 500);
+    const as::SkeletonSatinParameters params;
+    const auto first = as::generate_medial_axis_satin(region, params);
+    const auto second = as::generate_medial_axis_satin(region, params);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(isMicro(*first));
+    REQUIRE(hasColumn(*first));
+    REQUIRE(first->columns.size() == second->columns.size());
+    const auto& a = first->columns.front().crossings;
+    const auto& b = second->columns.front().crossings;
+    REQUIRE(a.size() == b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        CHECK(a[i].a == b[i].a);
+        CHECK(a[i].b == b[i].b);
+    }
+}
+
+TEST_CASE("micro satin: curved four node dot is judged on its surface", "[skeleton_satin]") {
+    namespace as = openstitch::auto_satin;
+    namespace g = openstitch::geometry;
+    const auto v = [](int x, int y) { return openstitch::Vec2um{{x}, {y}}; };
+    g::PathSet region;
+    region.outer.closed = true;
+    constexpr int r = 550;
+    constexpr int k = 304; // cercle en quatre Béziers
+    region.outer.nodes = {{v(r, 0), g::NodeType::Smooth, v(0, -k), v(0, k)},
+                          {v(0, r), g::NodeType::Smooth, v(k, 0), v(-k, 0)},
+                          {v(-r, 0), g::NodeType::Smooth, v(0, k), v(0, -k)},
+                          {v(0, -r), g::NodeType::Smooth, v(-k, 0), v(k, 0)}};
+    const auto result = as::generate_skeleton_satin(region, as::SkeletonSatinParameters{});
+    REQUIRE(result.has_value());
+    CHECK(isMicro(*result));
+    CHECK(hasColumn(*result));
+}
+
+TEST_CASE("micro satin: large or concave compact shapes are not forced", "[skeleton_satin]") {
+    namespace as = openstitch::auto_satin;
+    const as::SkeletonSatinParameters params;
+    for (const auto& region :
+         {pixelated(kDisc, 100, 3000, 3000), pixelated(kPlus, 100, 1200, 1200)}) {
+        const auto r = as::generate_skeleton_satin(region, params);
+        REQUIRE(r.has_value());
+        CHECK_FALSE(isMicro(*r));
+    }
 }

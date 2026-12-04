@@ -99,6 +99,10 @@ struct SkeletonSatinColumn {
     std::vector<SkeletonSatinCrossing> crossings;
 };
 
+// Diagnostic du repli micro-satin : les appelants le reconnaissent pour prévenir l'utilisateur.
+inline constexpr const char* kMicroSatinMessage =
+    "micro-satin : petite région sans axe exploitable, cousue en satin court";
+
 struct SkeletonSatinDiagnostics {
     int outside_samples{0};            // échantillons abandonnés (hors région)
     int too_short{0};                  // traversées plus courtes que `min_thread_length`

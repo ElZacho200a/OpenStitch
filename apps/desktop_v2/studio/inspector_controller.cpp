@@ -9,8 +9,10 @@
 #include <optional>
 
 #include "document_services.hpp"
+#include "edit_batch.hpp"
 #include "fade_service.hpp"
 #include "inspector_model.hpp"
+#include "micro_satin_notice.hpp"
 #include "object_labels.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
@@ -904,14 +906,20 @@ QString InspectorController::setStitchType(const QString& id) {
         // As in the Widgets inspector: the first method that builds columns wins; a refused
         // attempt leaves the document intact. Only the last refusal is reported.
         const auto last = satinAttemptCount() - 1;
+        const auto converted = [this](const project_ops::BatchReport& report) {
+            if (const int micro = microSatinCount(report); micro > 0) {
+                emit notice(microSatinNotice(micro));
+            }
+            return finish({}, QStringLiteral("Converti en satin"));
+        };
         for (std::size_t attempt = 0; attempt < last; ++attempt) {
-            if (session_.applyBatch(batchAutoSatin(s.ids, attempt), "Type : satin").committed) {
-                return finish({}, QStringLiteral("Converti en satin"));
+            const auto tried = session_.applyBatch(batchAutoSatin(s.ids, attempt), "Type : satin");
+            if (tried.committed) {
+                return converted(tried.report);
             }
         }
         const auto result = session_.applyBatch(batchAutoSatin(s.ids, last), "Type : satin");
-        return finish(result.committed ? QString() : refusalOf(result.report),
-                      QStringLiteral("Converti en satin"));
+        return result.committed ? converted(result.report) : finish(refusalOf(result.report), {});
     }
     if (type == "multicolor_gradient") {
         // Comme le satin, le fondu multicolore porte sa propre géométrie (palette, N couches
