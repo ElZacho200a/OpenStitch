@@ -87,6 +87,11 @@ struct Prompt {
     PromptKind kind{PromptKind::Automatic};
     std::optional<std::array<int, 4>> box_xywh;
     std::string text;
+    // Invite `point` (SEG-ENTITY-01 L7) : clics en pixels de l'image source, chacun étiqueté
+    // 1 = inclure, 0 = exclure ; le backend rend un ou plusieurs masques candidats, de même
+    // `prompt_index`.
+    std::vector<std::array<int, 2>> points;
+    std::vector<int> labels;
 };
 
 struct PredictRequest {

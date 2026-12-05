@@ -48,7 +48,7 @@ def build_backend(args: argparse.Namespace):
             raise SystemExit("--checkpoint et --config sont requis pour sam2-box / hqsam2-box")
         from sam2_box import Sam2BoxBackend
         hq = args.backend == "hqsam2-box"
-        return Sam2BoxBackend("hqsam2" if hq else "sam2-box", "HQ-SAM 2 (boites)" if hq else "SAM 2.1 (boites)",
+        return Sam2BoxBackend("hqsam2" if hq else "sam2-box", "HQ-SAM 2 (boites et clics)" if hq else "SAM 2.1 (boites et clics)",
                               args.checkpoint, args.config, "sam2.1-hq" if hq else "sam2.1", args.device)
     raise SystemExit(f"backend inconnu : {args.backend}")
 

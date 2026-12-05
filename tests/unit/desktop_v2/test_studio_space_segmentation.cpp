@@ -27,11 +27,13 @@
 #include "detail_zone_controller.hpp"
 #include "digitize_pipeline.hpp"
 #include "edit_controller.hpp"
+#include "fake_point_backend.hpp"
 #include "file_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "image_controller.hpp"
 #include "inspector_controller.hpp"
 #include "layers/region_layer.hpp"
+#include "object_pick_controller.hpp"
 #include "point_edit.hpp"
 #include "region_controller.hpp"
 #include "segmentation_settings.hpp"
@@ -153,6 +155,7 @@ struct Rig {
     DetailZoneController detail{studio, images};
     DetailZoneController linework{studio, images, document::MaskKind::Linework};
     SegmentationSpaceController space{studio, images, regions};
+    ObjectPickController picker{studio, images};
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow* window{nullptr};
@@ -212,6 +215,7 @@ private:
         ctx->setContextProperty(QStringLiteral("detailZones"), &rig.detail);
         ctx->setContextProperty(QStringLiteral("lineworkZones"), &rig.linework);
         ctx->setContextProperty(QStringLiteral("segmentationSpace"), &rig.space);
+        ctx->setContextProperty(QStringLiteral("objectPicker"), &rig.picker);
         rig.engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
         QVERIFY2(!rig.engine.rootObjects().isEmpty(), qPrintable(rig.warnings.join('\n')));
         rig.window = qobject_cast<QQuickWindow*>(rig.engine.rootObjects().front());
@@ -1294,6 +1298,155 @@ private slots:
         rig.images.previewSegmentation({{QStringLiteral("max_colors"), 3}});
         QTRY_VERIFY_WITH_TIMEOUT(rig.images.segPreviewActive(), 20'000);
         QVERIFY(rig.images.segPreviewInfo().contains(QStringLiteral("couleurs")));
+    }
+
+    // SEG-ENTITY-01 L7 : une image découpée en calques (ici l'image source et un objet détouré)
+    // se numérise en UN geste, chaque calque avec ses couleurs ; un seul Ctrl+Z.
+    void digitizeEachLayerButtonGivesEveryLayerItsObjects() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.named("digitizeEachLayerButton") == nullptr ||
+                !rig.named("digitizeEachLayerButton")->isVisible()); // une seule image : caché
+        auto layered = rig.session.project();
+        const ObjectId background = layered.object_ids.next();
+        const ObjectId object = layered.object_ids.next();
+        layered.calques.push_back({background, "Calque 1", true, false});
+        layered.calques.push_back({object, "objet", true, false});
+        document::ImageSource cut;
+        cut.mm_per_px = layered.mm_per_px;
+        cut.original = layered.original;
+        for (int y = 0; y < cut.original.height; ++y) {
+            for (int x = cut.original.width / 2; x < cut.original.width; ++x) {
+                cut.original.rgba[static_cast<std::size_t>((y * cut.original.width + x) * 4 + 3)] =
+                    0;
+            }
+        }
+        layered.image_sources.push_back({object, std::move(cut)});
+        rig.session.replaceProject(std::move(layered), true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.images.imageLayers().size() == 2, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerButton") != nullptr &&
+                                     rig.named("digitizeEachLayerButton")->isVisible(),
+                                 5'000);
+        const auto depth = rig.session.undoNames().size();
+        QSignalSpy done(&rig.regions, &RegionController::regenerated);
+        // L'aperçu en direct peut tourner après le changement de document : attendre le bouton
+        // actif.
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerButton")->isEnabled(), 30'000);
+        // Un seul bouton mis en avant quand le document a plusieurs calques (revue UX L7).
+        QCOMPARE(rig.named("segApplyButton")->property("emphasized").toBool(), false);
+        QVERIFY(rig.press("digitizeEachLayerButton"));
+        QVERIFY(!rig.images.segPreviewActive()); // l'aperçu d'un seul calque est retiré
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60'000);
+        QVERIFY2(!rig.regions.messageIsError(), qPrintable(rig.regions.message()));
+        QVERIFY(rig.regions.message().contains(QStringLiteral("Calques numérisés")));
+        // Le résultat s'affiche dans la carte du bouton (visible sans défiler).
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("digitizeEachLayerMessage") != nullptr &&
+                                     rig.named("digitizeEachLayerMessage")->isVisible(),
+                                 5'000);
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        bool fromObjectLayer = false;
+        for (const auto& shape : rig.session.project().vector_objects) {
+            fromObjectLayer = fromObjectLayer || shape.calque == object;
+        }
+        QVERIFY(fromObjectLayer);
+        QVERIFY(rig.session.project().findImageSource(object)->segmentation.has_value());
+        QVERIFY(rig.session.undo());
+        QVERIFY(!rig.session.project().findImageSource(object)->segmentation.has_value());
+    }
+
+    // SEG-ENTITY-01 L7 : « Cliquer sur un objet » de bout en bout dans la vraie fenêtre, avec un
+    // faux modèle IA : un clic SUR le canevas -> trois propositions (la mieux notée affichée),
+    // « Autre proposition », « Créer le calque » -> un calque image, un seul Ctrl+Z.
+    void clickingAnObjectMakesItALayer() {
+        Rig rig;
+        open(rig);
+        rig.picker.setTransportFactory(test_support::fakePointBackend());
+        rig.images.setAiSettingsFile(QString::fromStdWString(
+            test_support::writeFakePointSettings(rig.dir.path().toStdWString()).wstring()));
+        QVERIFY(rig.press("objectPickToggle"));
+        QTRY_VERIFY(rig.picker.active());
+        const auto& seg = *rig.session.project().segmentation;
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(seg.width / 2, seg.height / 2).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+        QVERIFY2(!rig.picker.messageIsError(), qPrintable(rig.picker.message()));
+        QCOMPARE(rig.picker.candidateIndex(), 1); // la mieux notée d'abord
+        QTRY_VERIFY(rig.named("objectPickOverlay") != nullptr &&
+                    rig.named("objectPickOverlay")->isVisible());
+        // Capture de l'outil en cours (porte UX) : seulement si OPENSTITCH_UX_SHOT_DIR est défini.
+        if (const auto dir = qEnvironmentVariable("OPENSTITCH_UX_SHOT_DIR"); !dir.isEmpty()) {
+            QTest::qWait(600); // capture seulement : laisser finir les transitions de couleur
+            rig.window->grabWindow().save(dir + QStringLiteral("/ux-object-pick-active.png"));
+        }
+        QVERIFY(rig.press("objectPickNext"));
+        QCOMPARE(rig.picker.candidateIndex(), 2);
+        const auto depth = rig.session.undoNames().size();
+        QVERIFY(rig.press("objectPickCreate"));
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        QCOMPARE(rig.session.project().image_sources.size(), std::size_t{1});
+        QVERIFY(rig.picker.message().contains(QStringLiteral("créé")));
+        QCOMPARE(rig.picker.candidateCount(), 0); // prêt pour l'objet suivant
+        // Objet suivant : même worker, le modèle n'est pas rechargé (session persistante).
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(seg.width / 4, seg.height / 4).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+        QCOMPARE(rig.picker.sessionStarts(), 1);
+        QVERIFY(rig.picker.sessionOpen());
+        QVERIFY(rig.press("objectPickToggle")); // quitter l'outil libère le worker
+        QTRY_VERIFY(!rig.picker.sessionOpen());
+        QTRY_VERIFY(rig.images.imageLayers().size() == 2);
+        QVERIFY(rig.session.undo());
+        QVERIFY(rig.session.project().image_sources.empty());
+    }
+
+    // Revue UX L7 : sans modèle, l'outil ne s'active pas et le dit tout de suite ; un clic pendant
+    // le calcul est refusé ; le clic se voit avant la réponse ; changer d'onglet quitte l'outil ;
+    // Échap recommence puis quitte.
+    void objectPickModeIsVisibleAndEndsWhenLeaving() {
+        Rig rig;
+        open(rig);
+        rig.images.setAiSettingsFile(rig.dir.filePath(QStringLiteral("absent.json")));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(!rig.picker.active());
+        QVERIFY(rig.picker.messageIsError());
+        QTRY_VERIFY(rig.named("objectPickOpenPreferences") != nullptr &&
+                    rig.named("objectPickOpenPreferences")->isVisible());
+
+        rig.picker.setTransportFactory(test_support::fakePointBackend());
+        rig.images.setAiSettingsFile(QString::fromStdWString(
+            test_support::writeFakePointSettings(rig.dir.path().toStdWString()).wstring()));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QTRY_VERIFY(rig.named("objectPickBadge") != nullptr &&
+                    rig.named("objectPickBadge")->isVisible());
+        QCOMPARE(rig.named("segApplyButton")->property("emphasized").toBool(), false);
+        const auto& seg = *rig.session.project().segmentation;
+        rig.picker.addPoint(seg.width / 2, seg.height / 2);
+        QVERIFY(rig.picker.busy());
+        QVERIFY(rig.named("objectPickOverlay")->isVisible()); // le clic se voit tout de suite
+        rig.picker.addPoint(1, 1); // impatient : refusé pendant le calcul
+        QCOMPARE(rig.picker.pointCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.picker.candidateCount(), 3, 20'000);
+
+        rig.window->requestActivate();
+        QTest::keyClick(rig.window, Qt::Key_Escape); // recommence
+        QTRY_COMPARE(rig.picker.pointCount(), 0);
+        QVERIFY(rig.picker.active());
+        QTest::keyClick(rig.window, Qt::Key_Escape); // puis quitte
+        QTRY_VERIFY(!rig.picker.active());
+
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QVERIFY(rig.press("segmentationTab_1")); // onglet Régions : l'outil se termine
+        QTRY_VERIFY(!rig.picker.active());
+        // Un outil de zones (détail) quitte aussi la séparation.
+        QVERIFY(rig.press("segmentationTab_0"));
+        QVERIFY(rig.press("objectPickToggle"));
+        QVERIFY(rig.picker.active());
+        QVERIFY(QMetaObject::invokeMethod(
+            rig.window->findChild<QObject*>(QStringLiteral("segmentationSpace")), "activateTool",
+            Q_ARG(QVariant, QStringLiteral("detail"))));
+        QTRY_VERIFY(!rig.picker.active());
     }
 
     // --- audit par zone : coquilles de l'espace Segmentation ---------------------------------

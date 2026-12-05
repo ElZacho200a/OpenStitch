@@ -1,0 +1,604 @@
+{
+  "schema": "openstitch.ai.benchmark-manifest/1",
+  "cases": [
+    {
+      "case_id": "entity-synth-01",
+      "image_type": "synthetic-illustration",
+      "source": {
+        "path": "entity-synth-01/source.png",
+        "sha256": "7989bceeaa8b70a6e2750ed1e525482f2db6d46e167f3aeeb2a67f5c858a98e0",
+        "width_px": 320,
+        "height_px": 240
+      },
+      "design": {
+        "width_mm": 160.0,
+        "height_mm": 120.0
+      },
+      "px_per_mm": 2.0,
+      "rights": {
+        "license": "CC0-1.0",
+        "author": "OpenStitch contributors",
+        "generator": "scripts/ai_bench/fixtures.py",
+        "redistributable": true
+      },
+      "main_subject_families": [
+        "mountain",
+        "aqueduct",
+        "tree",
+        "squid",
+        "apple_left",
+        "apple_right"
+      ],
+      "scene_plan": [
+        {
+          "family": "mountain",
+          "phrase": "a mountain"
+        },
+        {
+          "family": "aqueduct",
+          "phrase": "an aqueduct"
+        },
+        {
+          "family": "tree",
+          "phrase": "a tree"
+        },
+        {
+          "family": "squid",
+          "phrase": "a squid"
+        },
+        {
+          "family": "apple_left",
+          "phrase": "the left apple"
+        },
+        {
+          "family": "apple_right",
+          "phrase": "the right apple"
+        }
+      ],
+      "families": [
+        {
+          "family": "fabric",
+          "main_subject": false,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_fabric.png",
+            "sha256": "b5e1d24c06363aed6a47e1e8f92a1319cb0029b96c5cce3631048e1182557be5"
+          },
+          "area_px": 53116
+        },
+        {
+          "family": "mountain",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_mountain.png",
+            "sha256": "bd0519132bc8ec15fdd1f33d297e573f1646a07638b1c834eb5eede03ddfe9ff"
+          },
+          "area_px": 13425
+        },
+        {
+          "family": "aqueduct",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_aqueduct.png",
+            "sha256": "6688e02f1fb368fedd665a250a394451e0ae55c6070f539949d92e2d61cea9b1"
+          },
+          "area_px": 3121
+        },
+        {
+          "family": "tree",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_tree.png",
+            "sha256": "8b7b12c3afd2af738de950169afbf65154e176ccf3896c1cba9334032cb57d8a"
+          },
+          "area_px": 2780
+        },
+        {
+          "family": "squid",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_squid.png",
+            "sha256": "e3c0265f2a414fd253142d2e0d6bbad33ac54fda5044b2b042d52115cc374003"
+          },
+          "area_px": 2305
+        },
+        {
+          "family": "apple_left",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_apple_left.png",
+            "sha256": "80c9bf6c1579b66ba6298a73e4df6008db9632b611c45d77520f202540c2e14b"
+          },
+          "area_px": 1020
+        },
+        {
+          "family": "apple_right",
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/family_apple_right.png",
+            "sha256": "7c3155b52b6e9d6ec0d1e82a4e4b97c8164744a6d9dfafb8b76586ea29cb988d"
+          },
+          "area_px": 1033
+        }
+      ],
+      "notes": "Entites et parties (SEG-ENTITY-01) : montagne multicolore, calamar a tentacules separes de meme couleur, arbre dont le houppier partage la couleur de la foret, deux pommes de meme couleur qui se touchent, aqueduc a arches, fond tissu en serge. Une entite = une famille.",
+      "objects": [
+        {
+          "semantic_id": "fabric.ground",
+          "family": "fabric",
+          "kind": "area",
+          "label": 1,
+          "color_rgb": [
+            222,
+            210,
+            190
+          ],
+          "protected": false,
+          "required": false,
+          "main_subject": false,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/fabric.ground.png",
+            "sha256": "b5e1d24c06363aed6a47e1e8f92a1319cb0029b96c5cce3631048e1182557be5"
+          },
+          "area_px": 53116,
+          "bbox_px": [
+            0,
+            0,
+            320,
+            240
+          ],
+          "anchor_px": [
+            0,
+            0
+          ],
+          "components": 1,
+          "holes": 5,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "mountain.rock",
+          "family": "mountain",
+          "kind": "area",
+          "label": 2,
+          "color_rgb": [
+            120,
+            115,
+            110
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/mountain.rock.png",
+            "sha256": "9209b5e0cd5d14337b4b8bca56fd1f0e2799bdc434f67af8509be81c60fd4a41"
+          },
+          "area_px": 6875,
+          "bbox_px": [
+            24,
+            72,
+            112,
+            98
+          ],
+          "anchor_px": [
+            65,
+            72
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "mountain.snow",
+          "family": "mountain",
+          "kind": "area",
+          "label": 3,
+          "color_rgb": [
+            245,
+            245,
+            245
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/mountain.snow.png",
+            "sha256": "d73764b60272e0c49adb0c41f0d51abbfd4146bd3bd0b6dc6b3d8fd1f0a6417a"
+          },
+          "area_px": 662,
+          "bbox_px": [
+            65,
+            37,
+            31,
+            41
+          ],
+          "anchor_px": [
+            79,
+            37
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false,
+          "over": [
+            "mountain.rock"
+          ]
+        },
+        {
+          "semantic_id": "mountain.forest",
+          "family": "mountain",
+          "kind": "area",
+          "label": 4,
+          "color_rgb": [
+            60,
+            110,
+            60
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/mountain.forest.png",
+            "sha256": "084433e156bdf0102de3f8f5130d950e1ddd4081bc1cbc9b79403b4fa67bc374"
+          },
+          "area_px": 5888,
+          "bbox_px": [
+            5,
+            170,
+            150,
+            45
+          ],
+          "anchor_px": [
+            24,
+            170
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false,
+          "over": [
+            "mountain.rock"
+          ]
+        },
+        {
+          "semantic_id": "aqueduct.stone",
+          "family": "aqueduct",
+          "kind": "area",
+          "label": 5,
+          "color_rgb": [
+            190,
+            170,
+            130
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/aqueduct.stone.png",
+            "sha256": "6688e02f1fb368fedd665a250a394451e0ae55c6070f539949d92e2d61cea9b1"
+          },
+          "area_px": 3121,
+          "bbox_px": [
+            112,
+            14,
+            120,
+            44
+          ],
+          "anchor_px": [
+            112,
+            14
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "tree.crown",
+          "family": "tree",
+          "kind": "area",
+          "label": 6,
+          "color_rgb": [
+            60,
+            110,
+            60
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/tree.crown.png",
+            "sha256": "70b2fd2c4bc729fc437aefb6bf8ab7c9c83936c2ac68e248be4e3543e62d448a"
+          },
+          "area_px": 2121,
+          "bbox_px": [
+            154,
+            104,
+            53,
+            53
+          ],
+          "anchor_px": [
+            180,
+            104
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "tree.trunk",
+          "family": "tree",
+          "kind": "area",
+          "label": 7,
+          "color_rgb": [
+            90,
+            55,
+            30
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/tree.trunk.png",
+            "sha256": "e06d5e496c176f039b842199e950dce515015e7c3685205f25f0f0e0817aefbe"
+          },
+          "area_px": 659,
+          "bbox_px": [
+            175,
+            156,
+            11,
+            60
+          ],
+          "anchor_px": [
+            175,
+            156
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "squid.mantle",
+          "family": "squid",
+          "kind": "area",
+          "label": 8,
+          "color_rgb": [
+            150,
+            60,
+            140
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/squid.mantle.png",
+            "sha256": "38e256aef81051dc1529e6986418bcc1a5aa7b7b39baef9b51f484e4b5aa702b"
+          },
+          "area_px": 1736,
+          "bbox_px": [
+            246,
+            67,
+            38,
+            57
+          ],
+          "anchor_px": [
+            264,
+            67
+          ],
+          "components": 1,
+          "holes": 1,
+          "protect_holes": true
+        },
+        {
+          "semantic_id": "squid.tentacles",
+          "family": "squid",
+          "kind": "area",
+          "label": 9,
+          "color_rgb": [
+            150,
+            60,
+            140
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/squid.tentacles.png",
+            "sha256": "d04173e5a774788035df6c051f6e110427b3b576194b0f80c9be96a5c19c9d06"
+          },
+          "area_px": 540,
+          "bbox_px": [
+            237,
+            124,
+            58,
+            45
+          ],
+          "anchor_px": [
+            250,
+            124
+          ],
+          "components": 4,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "squid.eye",
+          "family": "squid",
+          "kind": "area",
+          "label": 10,
+          "color_rgb": [
+            30,
+            20,
+            30
+          ],
+          "protected": false,
+          "required": false,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/squid.eye.png",
+            "sha256": "c08fe0ab3e92bf6e1ba84806eb8ae3e66339d5918feaa88c870e818393ceaed0"
+          },
+          "area_px": 29,
+          "bbox_px": [
+            262,
+            101,
+            7,
+            7
+          ],
+          "anchor_px": [
+            265,
+            101
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false,
+          "over": [
+            "squid.mantle"
+          ]
+        },
+        {
+          "semantic_id": "apple_left.fruit",
+          "family": "apple_left",
+          "kind": "area",
+          "label": 11,
+          "color_rgb": [
+            200,
+            30,
+            30
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/apple_left.fruit.png",
+            "sha256": "dba3252afb7500a2cab3ab79c734bc2d33339a17a5f5bac22044b7b4c401be0b"
+          },
+          "area_px": 996,
+          "bbox_px": [
+            217,
+            180,
+            35,
+            37
+          ],
+          "anchor_px": [
+            235,
+            180
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "apple_left.stem",
+          "family": "apple_left",
+          "kind": "area",
+          "label": 12,
+          "color_rgb": [
+            90,
+            55,
+            30
+          ],
+          "protected": false,
+          "required": false,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/apple_left.stem.png",
+            "sha256": "383defddf5ad80e09f6c4c4527fdd90ebeba80ad092080565dab93b5a5714b66"
+          },
+          "area_px": 24,
+          "bbox_px": [
+            234,
+            172,
+            3,
+            8
+          ],
+          "anchor_px": [
+            234,
+            172
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        },
+        {
+          "semantic_id": "apple_right.fruit",
+          "family": "apple_right",
+          "kind": "area",
+          "label": 13,
+          "color_rgb": [
+            200,
+            30,
+            30
+          ],
+          "protected": true,
+          "required": true,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/apple_right.fruit.png",
+            "sha256": "d9320c2db07c2f9eace0b0669a51c92c6b728d92ed4454fa668bed58fa2bb7b5"
+          },
+          "area_px": 1009,
+          "bbox_px": [
+            251,
+            180,
+            37,
+            37
+          ],
+          "anchor_px": [
+            269,
+            180
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false,
+          "over": [
+            "apple_left.fruit"
+          ]
+        },
+        {
+          "semantic_id": "apple_right.stem",
+          "family": "apple_right",
+          "kind": "area",
+          "label": 14,
+          "color_rgb": [
+            90,
+            55,
+            30
+          ],
+          "protected": false,
+          "required": false,
+          "main_subject": true,
+          "gold_mask": {
+            "path": "entity-synth-01/gold/apple_right.stem.png",
+            "sha256": "5f6d35c489e1e0711be336c57a2d0c45e2eeb8e7bd7aaa943e1d8d600f2d94a5"
+          },
+          "area_px": 24,
+          "bbox_px": [
+            268,
+            172,
+            3,
+            8
+          ],
+          "anchor_px": [
+            268,
+            172
+          ],
+          "components": 1,
+          "holes": 0,
+          "protect_holes": false
+        }
+      ],
+      "fabric_texture": {
+        "kind": "twill",
+        "period_px": 6,
+        "colors_rgb": [
+          [
+            222,
+            210,
+            190
+          ],
+          [
+            208,
+            195,
+            172
+          ]
+        ]
+      }
+    }
+  ]
+}

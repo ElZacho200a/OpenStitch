@@ -2,12 +2,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
+#include <utility>
 
 #include "digitize_pipeline.hpp"
 #include "document_session.hpp"
@@ -716,4 +718,102 @@ TEST_CASE("a zone selects the regions it encloses or touches", "[desktop_v2][reg
     CHECK(regionsInZone(project, outside, ZoneSelectMode::Touching).empty());
     CHECK(regionsInZone(project, all, ZoneSelectMode::Touching) ==
           regionsInZone(project, all, ZoneSelectMode::Touching));
+}
+
+namespace {
+
+// SEG-ENTITY-01 L7 : deux calques image détourés (fond blanc + rectangle bleu ; objet rouge percé
+// d'un trou blanc), transparents l'un pour l'autre.
+image::Image layerImage(bool object) {
+    constexpr int kW = 240;
+    constexpr int kH = 160;
+    image::Image img;
+    img.width = kW;
+    img.height = kH;
+    img.source_had_alpha = true;
+    img.rgba.assign(static_cast<std::size_t>(kW * kH * 4), 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const bool inObject = x >= 120 && x < 220 && y >= 30 && y < 130;
+            if (inObject != object) {
+                continue;
+            }
+            const bool hole = x >= 160 && x < 180 && y >= 65 && y < 95;
+            const bool blue = x >= 20 && x < 90 && y >= 20 && y < 140;
+            const std::array<std::uint8_t, 3> rgb =
+                object ? (hole ? std::array<std::uint8_t, 3>{255, 255, 255}
+                               : std::array<std::uint8_t, 3>{210, 30, 30})
+                       : (blue ? std::array<std::uint8_t, 3>{30, 60, 200}
+                               : std::array<std::uint8_t, 3>{255, 255, 255});
+            const auto i = static_cast<std::size_t>((y * kW + x) * 4);
+            img.rgba[i] = rgb[0];
+            img.rgba[i + 1] = rgb[1];
+            img.rgba[i + 2] = rgb[2];
+            img.rgba[i + 3] = 255;
+        }
+    }
+    return img;
+}
+
+document::Project layeredProject() {
+    document::Project p;
+    const ObjectId bottom = p.object_ids.next();
+    const ObjectId top = p.object_ids.next();
+    p.calques.push_back({bottom, "reste", true, false});
+    p.calques.push_back({top, "objet", true, false});
+    for (const auto& [id, object] : {std::pair{bottom, false}, std::pair{top, true}}) {
+        document::ImageSource source;
+        source.mm_per_px = Millimeters{0.4};
+        source.original = layerImage(object);
+        p.image_sources.push_back({id, std::move(source)});
+    }
+    return p;
+}
+
+} // namespace
+
+TEST_CASE("digitizing each layer separately gives every calque its own objects, in one undo step",
+          "[desktop_v2][regions][layers]") {
+    DocumentSession session;
+    session.replaceProject(layeredProject(), true);
+    const auto before = session.snapshot();
+    const auto bottom = before->calques[0].id;
+    const auto top = before->calques[1].id;
+    project_ops::DigitizeSettings settings;
+    settings.max_colors = 4;
+    const auto regen =
+        resegmentAllLayers(session.snapshot(), session.revision(), settings, TaskContext{});
+    REQUIRE(regen.has_value());
+    REQUIRE(regen->after);
+    const auto& after = *regen->after;
+    CHECK(after.active_image_source == before->active_image_source); // état d'interface rendu
+
+    std::set<std::uint64_t> calques;
+    for (const auto& shape : after.vector_objects) {
+        CHECK(shape.calque == shape.source_image);
+        calques.insert(shape.calque.value);
+        // Le fond blanc (calque du bas) et le trou blanc de l'objet restent du tissu.
+        CHECK(shape.rgb != std::array<std::uint8_t, 3>{255, 255, 255});
+    }
+    CHECK(calques == std::set<std::uint64_t>{bottom.value, top.value});
+    // Chaque calque garde SA segmentation.
+    REQUIRE(after.findImageSource(bottom) != nullptr);
+    REQUIRE(after.findImageSource(top) != nullptr);
+    CHECK(after.findImageSource(bottom)->segmentation.has_value());
+    CHECK(after.findImageSource(top)->segmentation.has_value());
+
+    const auto depth = session.undoNames().size();
+    REQUIRE(applyRegeneration(session, *regen).ok);
+    CHECK(session.undoNames().size() == depth + 1);
+    CHECK(session.project().embroidery_objects.size() == regen->objectsAfter);
+    REQUIRE(session.undo());
+    CHECK(session.project().embroidery_objects.empty());
+}
+
+TEST_CASE("digitizing each layer refuses a document with a single image", "[desktop_v2][regions]") {
+    Digitized d;
+    const auto regen =
+        resegmentAllLayers(d.session.snapshot(), d.session.revision(), d.settings, TaskContext{});
+    REQUIRE_FALSE(regen.has_value());
+    CHECK_FALSE(regen.error().message.empty());
 }

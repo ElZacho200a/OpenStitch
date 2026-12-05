@@ -28,6 +28,7 @@
 #include "fade_controller.hpp"
 #include "file_controller.hpp"
 #include "fix_controller.hpp"
+#include "object_pick_controller.hpp"
 #ifdef OPENSTITCH_HAS_SCRIPTING
 #include "script_controller.hpp"
 #endif
@@ -178,6 +179,7 @@ int main(int argc, char** argv) {
     ImageController imageTools(controller);
     RegionController regionTools(controller, imageTools);
     DetailZoneController detailZones(controller, imageTools);
+    ObjectPickController objectPicker(controller, imageTools);
     DetailZoneController lineworkZones(controller, imageTools,
                                        openstitch::document::MaskKind::Linework);
     ImageSpaceController imageSpace(controller, imageTools);
@@ -238,6 +240,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("imageSpace"), &imageSpace);
     engine.rootContext()->setContextProperty(QStringLiteral("regionTools"), &regionTools);
     engine.rootContext()->setContextProperty(QStringLiteral("detailZones"), &detailZones);
+    engine.rootContext()->setContextProperty(QStringLiteral("objectPicker"), &objectPicker);
     engine.rootContext()->setContextProperty(QStringLiteral("lineworkZones"), &lineworkZones);
     engine.rootContext()->setContextProperty(QStringLiteral("segmentationSpace"),
                                              &segmentationSpace);

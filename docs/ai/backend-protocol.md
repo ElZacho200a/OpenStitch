@@ -37,11 +37,12 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `type` | champs |
 |---|---|
 | `capabilities`, `health`, `unload`, `shutdown` | — |
-| `predict` | `job_dir` (contient l'image), `image_file` (défaut `input.png`), `prompts` [{`kind`, `box_xywh`?, `text`?}], `options` (propres au backend : profil, `max_resolution`…) |
+| `predict` | `job_dir` (contient l'image), `image_file` (défaut `input.png`), `prompts` [{`kind`, `box_xywh`?, `text`?, `points`? [[x, y]…] et `labels`? [1\|0…] pour `point` : clics en pixels source, 1 = inclure, 0 = exclure, au moins un 1}], `options` (propres au backend : profil, `max_resolution`…) |
 | `refine` | réservé (PR-04) ; un backend qui ne sait pas répond `UNSUPPORTED_PROMPT` |
 | `cancel` | `target_id` |
 
 Une invite non listée dans `capabilities.prompts` est refusée en `UNSUPPORTED_PROMPT` avant tout calcul.
+Invite `point` (SEG-ENTITY-01 L7, additive) : le backend peut rendre PLUSIEURS masques candidats de même `prompt_index` (SAM 2 : trois, du plus fin au plus large, `confidence` = IoU prédite) ; l'interface les fait défiler, elle n'en choisit aucun en silence. Studio garde le worker ouvert entre deux clics (`ObjectPickSession`) : un même `predict` peut donc suivre plusieurs autres sur la même session.
 
 ## Codes d'erreur
 
@@ -52,7 +53,7 @@ Réutilisent `libs/ai_segmentation/src/error.cpp` : `PROTOCOL_MISMATCH`, `INVALI
 | `--backend` | invites | notes |
 |---|---|---|
 | `sam2` | `automatic` | adaptateur de `sam-worker/` (SAM 2.1) |
-| `sam2-box` / `hqsam2-box` | `box` | `SAM2ImagePredictor` ; `--checkpoint` + `--config` explicites ; HQ-SAM 2 demande son propre paquet `sam2` (autre environnement) |
+| `sam2-box` / `hqsam2-box` | `box`, `point` | `SAM2ImagePredictor` ; `--checkpoint` + `--config` explicites ; HQ-SAM 2 demande son propre paquet `sam2` (autre environnement) |
 | `mobilesam` | `box` | `vit_t` |
 | `florence2` | `automatic` (`<OD>`), `text` (ancrage de phrases) | classe native `transformers`, poids safetensors ; **aucun `trust_remote_code`** |
 | `fake-grid`, `fake-flaky` | — | tests |

@@ -227,4 +227,55 @@ digitize_objects(const DigitizeSource& source, IdGenerator<ObjectId>& ids,
                                                          const DigitizeSettings& settings,
                                                          const StatusLog& log = {});
 
+// --- Numérisation par calques (SEG-ENTITY-01 L7) -------------------------------
+// Un calque raster : une partie de l'image (un objet détouré, le reste), transparente ailleurs.
+struct LayerImage {
+    std::string name;
+    image::Image image;
+    bool visible{true};
+};
+
+struct LayerDigitizeReport {
+    std::string name; // sans l'étiquette de mode
+    ObjectId calque;
+    std::string mode; // shapes | contours
+    std::size_t regions{0};
+    std::size_t embroidery_objects{0};
+    bool background_skipped{false};
+    std::size_t background_cleared_px{0}; // pixels de la couleur du fond rendus au tissu
+    std::string skipped;                  // non vide : calque gardé mais non numérisé (raison)
+};
+
+struct LayersDigitizeReport {
+    std::size_t image_width_px{0};
+    std::size_t image_height_px{0};
+    std::vector<LayerDigitizeReport> layers; // du fond vers le dessus
+    std::size_t vector_objects{0};
+    std::size_t embroidery_objects{0};
+    std::vector<std::string> warnings;
+};
+
+// Les grands ensembles d'une image (objets cliqués avec SAM, par exemple) arrivent en calques ;
+// chacun devient un calque du document portant SA propre image, segmenté et numérisé SEUL : sa
+// palette, ses satins, ses remplissages. Les pixels transparents d'un calque restent du tissu pour
+// lui. L'ordre des calques (du fond vers le dessus) est l'ordre de couture.
+// - `settings` vaut pour chaque calque ; le fond (`skip_background`) n'est cherché que dans le
+//   calque du fond, les autres n'ayant pour fond que leur transparence ;
+// - un nom de calque terminé par « [contours] » (ou « [traits] ») ou « [formes] » choisit le
+//   mode de ce calque (gravure en traits, objet en aplats) ;
+// - modes acceptés : shapes, contours ; calques tous de même taille ; `project` vide d'objets et
+//   de calques. Un calque que la segmentation refuse (entièrement transparent) est gardé, non
+//   numérisé, et signalé.
+// Règles partagées avec Studio (« Numériser chaque calque ») :
+// - mode d'un calque d'après l'étiquette en fin de nom (« eau [contours] »), `fallback` sinon ;
+// - pixels opaques de `image` proches de `rgb` (écart RGB <= 24) rendus transparents (la couleur
+//   du fond laissé en tissu reste du tissu dans les calques du dessus) ; nombre de pixels rendus.
+[[nodiscard]] std::string layer_mode_from_name(std::string_view name, const std::string& fallback);
+std::size_t clear_background_colour(image::Image& image, const std::array<std::uint8_t, 3>& rgb);
+
+[[nodiscard]] Result<LayersDigitizeReport> digitize_layers_into(document::Project& project,
+                                                                std::vector<LayerImage> layers,
+                                                                const DigitizeSettings& settings,
+                                                                const StatusLog& log = {});
+
 } // namespace openstitch::project_ops

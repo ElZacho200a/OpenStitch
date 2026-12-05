@@ -160,6 +160,10 @@ public:
     // `ImageController::segmentationDefaults`), utilisées pour la re-segmentation si `resegment`.
     Q_INVOKABLE void regenerate(bool resegment, bool confirmed = false,
                                 const QVariantMap& settings = {});
+    // SEG-ENTITY-01 L7 : chaque image du document (image principale puis calques) re-segmentée et
+    // numérisée SEULE, avec sa palette (`resegmentAllLayers`) ; même confirmation, UN pas
+    // d'annulation. Un calque nommé « … [contours] » est cousu en traits.
+    Q_INVOKABLE void regenerateAllLayers(bool confirmed = false, const QVariantMap& settings = {});
     // Exécute la demande en attente de confirmation (la même, avec les mêmes réglages) ; sans effet
     // s'il n'y en a pas.
     Q_INVOKABLE void confirmRegeneration();
@@ -208,7 +212,10 @@ private:
     QString tool_{QStringLiteral("select")};
     double brushRadius_{4.0};
     QString confirmText_;
-    bool pendingResegment_{false};
+    enum class RegenerationMode { Regenerate, Resegment, AllLayers };
+    void runRegeneration(RegenerationMode mode, bool confirmed, const QVariantMap& request);
+    RegenerationMode pendingMode_{RegenerationMode::Regenerate};
+    RegenerationMode runningMode_{RegenerationMode::Regenerate};
     QVariantMap pendingSettings_;
     QVariantList warnings_;
     void setWarnings(const std::vector<std::string>& warnings);
