@@ -1143,7 +1143,8 @@ TEST_CASE("shared rows: overlay mode keeps a full base and reaches the arrival t
         const auto b = static_cast<std::size_t>(band);
         CAPTURE(band);
         CHECK(sewn[0][b] > 0.9 * reference[0][b]); // fond plein partout
-        CHECK(sewn[0][b] + sewn[1][b] + sewn[2][b] < 1.75 * reference[0][b]);
+        // 1,76 : le début de chaque rangée reprise après un saut est désormais piqué, donc compté.
+        CHECK(sewn[0][b] + sewn[1][b] + sewn[2][b] < 1.76 * reference[0][b]);
     }
     // Avant : le dernier fil plafonnait à 30 % ; la surcouche atteint maintenant ~60 %.
     CHECK(sewn[2][kBands - 1] > 0.45 * reference[0][kBands - 1]);

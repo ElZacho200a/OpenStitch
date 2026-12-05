@@ -140,6 +140,21 @@ bool is_protected(const StitchCommand& c) {
     return c.pass == StitchPass::Lock || c.pass == StitchPass::Manual;
 }
 
+// Déplacement maximal du fil admis par une fusion. Au-delà, le point porte la forme (bout de
+// rangée, demi-tour, coin) : le retirer faisait reculer une rangée sur deux de toute une longueur
+// de point, d'où des bords de tatami effilés (jusqu'à 2,6 mm de retrait).
+constexpr double kMaxMergeShiftUm = 100.0;
+
+double distance_to_segment_um(Vec2um p, Vec2um a, Vec2um b) {
+    const double abx = static_cast<double>(b.x.value) - a.x.value;
+    const double aby = static_cast<double>(b.y.value) - a.y.value;
+    const double apx = static_cast<double>(p.x.value) - a.x.value;
+    const double apy = static_cast<double>(p.y.value) - a.y.value;
+    const double len2 = abx * abx + aby * aby;
+    const double t = len2 > 0.0 ? std::clamp((apx * abx + apy * aby) / len2, 0.0, 1.0) : 0.0;
+    return std::hypot(apx - t * abx, apy - t * aby);
+}
+
 // Fusion des points courts. Un testeur par morceau de l'objet vectoriel est construit à la
 // première demande (même prédicat que `segment_stays_in_region`, sans reconstruire les
 // polygones à chaque point court). Objet sans surface (satin manuel) : écart borné par la
@@ -174,6 +189,7 @@ std::vector<StitchCommand> merge_short(const std::vector<StitchCommand>& cmds,
             if (!is_protected(c) && cmds[i + 1].pass != StitchPass::Lock) {
                 const Vec2um prev = out.back().pos;
                 if (length_um(c.pos - prev) < minLen &&
+                    distance_to_segment_um(c.pos, prev, cmds[i + 1].pos) <= kMaxMergeShiftUm &&
                     chordInside(c.source, prev, cmds[i + 1].pos)) {
                     ++merged;
                     continue;

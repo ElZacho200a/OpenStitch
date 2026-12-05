@@ -224,6 +224,13 @@ void apply_predicted_pull(stitch::StitchSequence& sequence, const document::Proj
     for (std::size_t i = 0; i < count; ++i) {
         sequence.commands[i].pos = work.commands[i].pos;
     }
+    // Un saut suivi de sa piqûre d'arrivée se déplace avec elle (finitions : paire reconnue).
+    for (std::size_t i = 0; i + 1 < count; ++i) {
+        if (sequence.commands[i].type == stitch::CommandType::Jump &&
+            nominal[i] == nominal[i + 1]) {
+            sequence.commands[i].pos = sequence.commands[i + 1].pos;
+        }
+    }
 }
 
 } // namespace openstitch::stitch_generation

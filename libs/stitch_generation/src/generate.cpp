@@ -233,6 +233,11 @@ void emit_fill(stitch::StitchSequence& sequence, const std::vector<FillStitch>& 
         if (!started || fs.jump) {
             sequence.commands.push_back(
                 {fs.pos, stitch::CommandType::Jump, source, stitch::StitchPass::Travel});
+            // Piqûre à l'arrivée, comme `emit_polyline` : sans elle, le tronçon jusqu'au point
+            // suivant n'était pas ancré, et un pont caché le supprimait entièrement.
+            sequence.commands.push_back(
+                {fs.pos, stitch::CommandType::Stitch, source,
+                 fs.travel ? stitch::StitchPass::Travel : stitch::StitchPass::TopStitch});
         } else if (fs.travel) {
             sequence.commands.push_back(
                 {fs.pos, stitch::CommandType::Stitch, source, stitch::StitchPass::Travel});

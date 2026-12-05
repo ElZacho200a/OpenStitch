@@ -38,7 +38,9 @@ struct UncoveredPocketOptions {
     double max_area_um2{0.0};
     // Débordement des poches retournées sur leurs voisines, pour que le comblement (retrait de
     // contour compris) recouvre le bord des points existants.
-    Micrometers overlap{300};
+    // Doit dépasser la demi-largeur de couverture plus la compensation du tirage, sinon la poche
+    // s'arrête avant la forme voisine et le comblement ne trouve aucun objet où la rattacher.
+    Micrometers overlap{400};
     Micrometers flatten_tolerance{20};
     std::size_t max_cells{4'000'000}; // au-delà, le pas double (déterministe)
 };
