@@ -645,3 +645,12 @@ image (escalier de pixels, 16 à plus de 100 sommets) ne le déclenchaient jamai
 L'opération `auto_satin` renvoie alors `micro_satin: true` et le message
 `kMicroSatinMessage` ; Studio affiche une notification. Les seuils (2 mm, 85 %) ne sont
 pas validés par un essai brodé.
+
+## Satin guidé : le raccourci bord à bord réservé aux biseaux (2026-12-05)
+
+#499 construisait le satin guidé d'un quadrilatère convexe « bord à bord » dès que le
+guide était droit. Un rectangle y passait aussi : incliner ou déplacer le guide ne
+changeait plus les points. La construction n'est désormais utilisée que si au moins une
+extrémité s'écarte de plus de 10 degrés de la perpendiculaire aux rails ; sinon le guide
+oriente les fils comme avant. Sur un vrai biseau, le guide continue de ne servir qu'à
+choisir les deux rails.
