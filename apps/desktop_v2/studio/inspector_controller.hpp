@@ -123,6 +123,8 @@ public:
 signals:
     void changed();
     void messageChanged();
+    // Information à montrer après une réussite (ex. repli micro-satin).
+    void notice(const QString& message);
 
 private:
     struct Selection {

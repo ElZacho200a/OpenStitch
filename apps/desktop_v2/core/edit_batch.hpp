@@ -46,5 +46,7 @@ enum class MirrorAxis { Horizontal, Vertical };
 
 // Identifiants créés par chaque opération du rapport (un par opération qui en crée un).
 [[nodiscard]] std::vector<std::uint64_t> createdObjectIds(const project_ops::BatchReport& report);
+// Nombre d'objets convertis en satin par le repli micro-satin (petite forme sans axe).
+[[nodiscard]] int microSatinCount(const project_ops::BatchReport& report);
 
 } // namespace openstitch::desktop_v2

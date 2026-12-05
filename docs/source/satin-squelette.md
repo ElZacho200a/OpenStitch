@@ -624,3 +624,33 @@ référence, le fil vertical et le premier fil de la branche suivante la croisen
 seraient retirés à tort. **Limite restante** : l'éventail de jonction lui-même (fils en désordre
 au haut du « t » et à l'épaule du « r », présents aussi en `none`) relève de l'élagage du
 squelette (PR #493), pas des coins.
+
+## Micro-satin des petites formes (2026-12-04)
+
+Les stratégies squelette et axe médian cousent en **micro-satin** (satin court par
+balayage parallèle, angle automatique) une petite forme qu'elles refusaient ou ne
+couvraient que d'un seul fil. Conditions, toutes requises :
+
+- aucune colonne d'au moins deux traversées avec la stratégie demandée ;
+- aucun guide posé par l'utilisateur, aucun trou ;
+- diagonale de boîte englobante d'au plus 2 mm ;
+- contour (courbes aplaties, simplifié à 0,1 mm) couvrant au moins 85 % de son
+  enveloppe convexe : disques, carrés, triangles oui ; croix, L, étoiles non ;
+- le balayage produit une seule colonne d'au moins deux traversées plus longues que la
+  longueur minimale de point (0,3 mm par défaut, non relâchée).
+
+Le premier repli (#499) exigeait un polygone de 3 ou 4 sommets : les régions issues d'une
+image (escalier de pixels, 16 à plus de 100 sommets) ne le déclenchaient jamais.
+
+L'opération `auto_satin` renvoie alors `micro_satin: true` et le message
+`kMicroSatinMessage` ; Studio affiche une notification. Les seuils (2 mm, 85 %) ne sont
+pas validés par un essai brodé.
+
+## Satin guidé : le raccourci bord à bord réservé aux biseaux (2026-12-05)
+
+#499 construisait le satin guidé d'un quadrilatère convexe « bord à bord » dès que le
+guide était droit. Un rectangle y passait aussi : incliner ou déplacer le guide ne
+changeait plus les points. La construction n'est désormais utilisée que si au moins une
+extrémité s'écarte de plus de 10 degrés de la perpendiculaire aux rails ; sinon le guide
+oriente les fils comme avant. Sur un vrai biseau, le guide continue de ne servir qu'à
+choisir les deux rails.

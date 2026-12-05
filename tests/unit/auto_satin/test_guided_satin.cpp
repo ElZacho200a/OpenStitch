@@ -185,3 +185,28 @@ TEST_CASE("guided satin: straight short guide covers an acute bevel with exact c
     CHECK(rev->columns.front().crossings.front().a == pt(12000, 2000));
     CHECK(rev->columns.front().crossings.back().a == pt(0, 2000));
 }
+
+TEST_CASE("guided satin: a tilted guide still orients the threads of a rectangle",
+          "[guided_satin]") {
+    openstitch::geometry::PathSet region;
+    region.outer.closed = true;
+    for (const auto p :
+         {pt(-20000, -10000), pt(20000, -10000), pt(20000, 10000), pt(-20000, 10000)}) {
+        region.outer.nodes.push_back({p, openstitch::geometry::NodeType::Corner, {}, {}});
+    }
+    const auto sew = [&](openstitch::Vec2um from, openstitch::Vec2um to) {
+        as::SkeletonSatinParameters params;
+        as::SkeletonSatinGuide guide;
+        guide.path = {from, to};
+        params.guides.push_back(guide);
+        const auto r = as::generate_satin(as::SatinStrategy::Guided, region, params);
+        REQUIRE(r.has_value());
+        REQUIRE(r->columns.size() == 1);
+        REQUIRE(r->columns.front().crossings.size() > 2);
+        const auto& middle = r->columns.front().crossings[r->columns.front().crossings.size() / 2];
+        return middle.b.x.value - middle.a.x.value;
+    };
+    // Guide horizontal : fils verticaux. Guide incline : fils inclines d'autant.
+    CHECK(std::abs(sew(pt(-14000, 0), pt(14000, 0))) <= 2);
+    CHECK(std::abs(sew(pt(-14000, -1000), pt(14000, 1000))) > 500);
+}

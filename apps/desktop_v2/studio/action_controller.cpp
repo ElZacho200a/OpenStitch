@@ -17,6 +17,7 @@
 
 #include "command_catalog.hpp"
 #include "edit_batch.hpp"
+#include "micro_satin_notice.hpp"
 #include "openstitch/project_ops/text_preview.hpp"
 #include "tool_registry.hpp"
 
@@ -576,6 +577,9 @@ QString ActionController::runImpl(const QString& id, const QVariantMap& values) 
         if (!created.empty()) {
             session.selection().replace(std::move(created));
         }
+    }
+    if (const int micro = microSatinCount(result.report); micro > 0) {
+        emit notice(microSatinNotice(micro));
     }
     return finish(*def, true, {});
 }

@@ -200,6 +200,19 @@ bool straight_ribbon_caps(const std::vector<detail::Poly>& polys, const Path& pa
     if (best < 0.0) {
         return false;
     }
+    // Réservé aux extrémités en biseau (plus de 10 degrés). Sur un quasi-rectangle, la
+    // construction bord à bord ignorerait le tracé : incliner ou déplacer le guide doit
+    // continuer à orienter les fils.
+    const P2 rails =
+        (a1 - a0) * (1.0 / detail::norm(a1 - a0)) + (b1 - b0) * (1.0 / detail::norm(b1 - b0));
+    const auto obliqueness = [&](P2 cap) {
+        const double size = detail::norm(cap) * detail::norm(rails);
+        return size > 0.0 ? std::abs(detail::dot(cap, rails)) / size : 0.0;
+    };
+    constexpr double kBevelSine = 0.1736; // sin(10 degrés)
+    if (std::max(obliqueness(b0 - a0), obliqueness(b1 - a1)) < kBevelSine) {
+        return false;
+    }
     const P2 normal{-u.y, u.x};
     if (detail::dot(b0 - a0, normal) < 0.0) {
         std::swap(a0, b0);

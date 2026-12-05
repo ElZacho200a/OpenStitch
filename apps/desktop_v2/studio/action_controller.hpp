@@ -70,6 +70,8 @@ signals:
     void commandRequested(const QString& id);
     void actionsChanged();
     void resultChanged();
+    // Information à montrer après une réussite (ex. repli micro-satin).
+    void notice(const QString& message);
     // Après chaque exécution (action ou commande) : identifiant et succès. Sert au journal d'usage.
     void ran(const QString& id, bool ok);
 

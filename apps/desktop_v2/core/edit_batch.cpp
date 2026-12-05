@@ -234,6 +234,14 @@ std::string batchSplitPath(const std::vector<std::uint64_t>& ids,
     return wrap(ops);
 }
 
+int microSatinCount(const project_ops::BatchReport& report) {
+    int count = 0;
+    for (const auto& o : report.outcomes) {
+        count += o.result_json.find("\"micro_satin\":true") != std::string::npos ? 1 : 0;
+    }
+    return count;
+}
+
 std::vector<std::uint64_t> createdObjectIds(const project_ops::BatchReport& report) {
     std::vector<std::uint64_t> out;
     for (const auto& o : report.outcomes) {
