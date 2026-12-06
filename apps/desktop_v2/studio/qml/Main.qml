@@ -42,17 +42,81 @@ Window {
 
     readonly property var editController: editor
     readonly property var toolController: typeof tools !== "undefined" ? tools : null
-    // Les quatre espaces (image, segmentation, vector, points) : un seul est instancié à la fois,
-    // par SpaceHost ; le canevas courant est celui de l'espace actif (null le temps d'un changement).
+    // Le mode Simple n'est pas une cinquième étape. Un seul hôte de travail est chargé.
     readonly property var workspaceController: workspaceCtl
-    readonly property var canvas: spaceHost.canvas
+    property bool simpleMode: false
+    property var modeCamera: ({})
+    readonly property var spaceHost: !simpleMode && workspaceLoader.item
+                                    && workspaceLoader.item.objectName === "spaceHost"
+                                    ? workspaceLoader.item : null
+    readonly property var canvas: workspaceLoader.item ? workspaceLoader.item.canvas : null
+    readonly property var historyHub: spaceHost && spaceHost.historyPanel
+                                       ? spaceHost.historyPanel : null
     WorkspaceController { id: workspaceCtl; controller: studio }
+
+    function applyExperienceMode(simple) {
+        if (simple === simpleMode)
+            return
+        if (canvas) {
+            canvas.cancelGesture()
+            modeCamera = canvas.viewState()
+        }
+        if (spaceHost)
+            spaceHost.resetControllerTools()
+        editor.eyedropper = false
+        if (typeof view !== "undefined" && view !== null) {
+            if (view.simActive || view.playing)
+                view.stopSimulation()
+            view.attachCanvas(null)
+        }
+        panelsMenu.close()
+        palette.close()
+        companionPanel.close()
+        workspaceNotice = ""
+        simpleMode = simple
+    }
+
+    function chooseExperienceMode(simple) {
+        if (studio.busy || textCanvasEditor.visible)
+            return
+        if (hasPrefs)
+            prefs.experienceMode = simple ? "simple" : "expert"
+        else
+            applyExperienceMode(simple)
+    }
+
+    // Après le démontage de l'ancien hôte, réattacher la vue et restaurer la caméra.
+    function finishExperienceSwitch() {
+        const item = workspaceLoader.item
+        if (!item || !item.canvas)
+            return
+        if (simpleMode && item.objectName === "simpleSpace") {
+            // Les filtres, guides et cartes techniques du ViewController expert ne doivent
+            // pas masquer la broderie dans le mode Simple. Un rendu réaliste isolé suivra.
+            item.attachSource()
+            if (typeof view !== "undefined" && view !== null)
+                view.attachCanvas(null)
+        } else if (typeof view !== "undefined" && view !== null) {
+            view.attachCanvas(item.canvas)
+        }
+        if (modeCamera.zoom !== undefined)
+            item.canvas.restoreViewState(modeCamera)
+        modeCamera = ({})
+        item.canvas.forceActiveFocus()
+    }
+
+    Connections {
+        target: window.hasPrefs ? prefs : null
+        function onExperienceModeChanged() {
+            window.applyExperienceMode(prefs.experienceMode === "simple")
+        }
+    }
     // Suivi en direct : quand l'agent du compagnon applique un lot, la fenêtre passe dans
     // l'espace où son effet se voit (Image, Segmentation, Vecteurs ou Points).
     Connections {
         target: typeof companion !== "undefined" ? companion : null
         function onStageRequested(space) {
-            if (workspaceCtl.current === space)
+            if (window.simpleMode || workspaceCtl.current === space)
                 return
             workspaceCtl.setCurrent(space)
             agentFitTimer.restart()
@@ -187,7 +251,17 @@ Window {
         // A raster import is an image-only operation: enter the first workspace
         // after the project has been successfully adopted.
         onImageImported: {
-            workspaceCtl.setCurrent("image")
+            if (!window.simpleMode) {
+                workspaceCtl.setCurrent("image")
+            } else {
+                Qt.callLater(function() {
+                    const item = workspaceLoader.item
+                    if (window.simpleMode && item && item.objectName === "simpleSpace") {
+                        item.requestedView = "source"
+                        item.fit()
+                    }
+                })
+            }
             window.showFeedback(qsTr("Image importée"), "success")
         }
         onQuitApproved: {
@@ -224,13 +298,15 @@ Window {
     Connections {
         target: window.canvas
         function onTextEditRequested(vectorId) {
-            window.editCanvasText(vectorId)
+            if (!window.simpleMode)
+                window.editCanvasText(vectorId)
         }
     }
     Connections {
         target: typeof tools !== "undefined" ? tools : null
         function onTextPlacementRequested(xMm, yMm) {
-            textCanvasEditor.begin("", xMm, yMm)
+            if (!window.simpleMode)
+                textCanvasEditor.begin("", xMm, yMm)
         }
     }
     // Le texte créé est sélectionné : on quitte l'outil Texte pour que « Modifier le texte » et la
@@ -379,6 +455,8 @@ Window {
     Connections {
         target: workspaceCtl
         function onCurrentChanged() {
+            if (window.simpleMode)
+                return
             window.persistSession()
             const labels = { image: qsTr("Image"), segmentation: qsTr("Segmentation"),
                              vector: qsTr("Vecteurs"), points: qsTr("Points") }
@@ -393,17 +471,21 @@ Window {
         const s = prefs.session
         if (s.space !== undefined && spaceIds.indexOf(String(s.space)) >= 0)
             workspaceCtl.setCurrent(String(s.space))
+        else if (s.workspace !== undefined && Number(s.workspace) >= 0
+                 && Number(s.workspace) < spaceIds.length)
+            workspaceCtl.setCurrent(spaceIds[Number(s.workspace)])
         workspaceCtl.editOpen = s.editOpen === "1"
         workspaceCtl.treeMode = s.treeMode === "1"
+        window.applyExperienceMode(prefs.experienceMode === "simple")
     }
 
     // Espace Segmentation : la sélection est faite de RÉGIONS (RegionController), pas d'objets du
     // document ; Suppr supprime alors les régions sélectionnées (une étape d'annulation).
     readonly property bool regionsSelected: typeof regionTools !== "undefined" && regionTools !== null &&
-                                           workspaceCtl.current === "segmentation" && regionTools.selectedCount > 0
+                                           !window.simpleMode && workspaceCtl.current === "segmentation" && regionTools.selectedCount > 0
     // Espace Vecteur : « tout sélectionner » et « inverser » visent les FORMES, brodées ou non, par
     // tous les chemins (raccourci, bouton, menu, palette) ; ailleurs, les objets de broderie.
-    Binding { target: editor; property: "shapeScope"; value: workspaceCtl.current === "vector" }
+    Binding { target: editor; property: "shapeScope"; value: !window.simpleMode && workspaceCtl.current === "vector" }
     function deleteSelection() {
         if (window.regionsSelected)
             regionTools.deleteSelected()
@@ -418,6 +500,14 @@ Window {
     // The ONE dispatcher behind the palette (and any menu): shortcuts and buttons call the same
     // functions, so every path has the same effect, enabled state and undo step.
     function dispatch(id) {
+        // Les actions techniques ne sont pas accessibles via la palette ou le routage
+        // global lorsque l'espace expert n'existe pas.
+        if (simpleMode && ["cmd.file.new", "cmd.file.open", "cmd.file.save",
+                           "cmd.file.save-as", "cmd.file.import-image",
+                           "cmd.file.import-machine", "cmd.edit.undo", "cmd.edit.redo",
+                           "cmd.view.fit", "cmd.view.zoom-in", "cmd.view.zoom-out",
+                           "cmd.prefs.open", "cmd.help.about"].indexOf(id) < 0)
+            return
         if (id.indexOf("cmd.tool.") === 0) {
             if (toolController)
                 toolController.activeTool = id.substring(9)
@@ -456,7 +546,10 @@ Window {
         case "cmd.arrange.backward": editor.stack("backward"); break
         case "cmd.arrange.front": editor.stack("front"); break
         case "cmd.arrange.back": editor.stack("back"); break
-        case "cmd.view.fit": if (canvas) canvas.fitDesign(); break
+        case "cmd.view.fit":
+            if (simpleMode && workspaceLoader.item) workspaceLoader.item.fit()
+            else if (canvas) canvas.fitDesign()
+            break
         case "cmd.view.zoom-in": if (canvas) canvas.zoomAt(1.25, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-out": if (canvas) canvas.zoomAt(0.8, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-selection": if (canvas) canvas.zoomToSelection(); break
@@ -511,11 +604,11 @@ Window {
                           item.popup !== undefined || item.ownsKeyboard === true)
     }
 
-    Shortcut { sequence: "Ctrl+K"; enabled: !textCanvasEditor.visible; onActivated: palette.openList() }
-    Shortcut { sequence: "Ctrl+J"; enabled: !textCanvasEditor.visible; onActivated: companionPanel.openPanel() }
+    Shortcut { sequence: "Ctrl+K"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: palette.openList() }
+    Shortcut { sequence: "Ctrl+J"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: companionPanel.openPanel() }
     Shortcut { sequence: "Ctrl+,"; enabled: !textCanvasEditor.visible; onActivated: prefsDialog.openDialog() }
-    Shortcut { sequence: "F1"; enabled: !textCanvasEditor.visible; onActivated: shortcutsSheet.openSheet() }
-    Shortcut { sequence: "Shift+F1"; enabled: !textCanvasEditor.visible; onActivated: window.dispatch("cmd.help.tool") }
+    Shortcut { sequence: "F1"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: shortcutsSheet.openSheet() }
+    Shortcut { sequence: "Shift+F1"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: window.dispatch("cmd.help.tool") }
     Shortcut { sequence: "Ctrl+N"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: filePanel.requestNew() }
     Shortcut { sequence: "Ctrl+S"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.saveProject() }
     Shortcut { sequence: "Ctrl+Shift+S"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: saveDialog.open() }
@@ -523,17 +616,30 @@ Window {
     Shortcut { sequence: "Ctrl+Y"; enabled: !textCanvasEditor.visible && studio.canRedo; onActivated: window.redoWithFeedback() }
     Shortcut { sequence: "Ctrl+Shift+Z"; enabled: !textCanvasEditor.visible && studio.canRedo; onActivated: window.redoWithFeedback() }
     // Arrow keys nudge the selection by 1 mm (Shift: 5 mm); Y is up in model space.
-    Shortcut { sequence: "Left"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(-1, 0) }
-    Shortcut { sequence: "Right"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(1, 0) }
-    Shortcut { sequence: "Up"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 1) }
-    Shortcut { sequence: "Down"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -1) }
-    Shortcut { sequence: "Shift+Left"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(-5, 0) }
-    Shortcut { sequence: "Shift+Right"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(5, 0) }
-    Shortcut { sequence: "Shift+Up"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 5) }
-    Shortcut { sequence: "Shift+Down"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -5) }
+    Shortcut { sequence: "Left"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(-1, 0) }
+    Shortcut { sequence: "Right"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(1, 0) }
+    Shortcut { sequence: "Up"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 1) }
+    Shortcut { sequence: "Down"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -1) }
+    Shortcut { sequence: "Shift+Left"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(-5, 0) }
+    Shortcut { sequence: "Shift+Right"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(5, 0) }
+    Shortcut { sequence: "Shift+Up"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, 5) }
+    Shortcut { sequence: "Shift+Down"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: studio.moveSelection(0, -5) }
     Shortcut { sequence: "Ctrl+O"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.openProject() }
-    Shortcut { sequence: "F"; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.fitDesign() } }
-    Shortcut { sequence: studio.selectionTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = false } }
+    Shortcut {
+        sequence: "F"
+        enabled: !textCanvasEditor.visible
+        onActivated: {
+            if (window.simpleMode && workspaceLoader.item)
+                workspaceLoader.item.fit()
+            else if (canvas)
+                canvas.fitDesign()
+        }
+    }
+    Shortcut {
+        sequence: studio.selectionTool.shortcut
+        enabled: !textCanvasEditor.visible && (!window.simpleMode || (workspaceLoader.item && !workspaceLoader.item.showSource))
+        onActivated: { if (canvas) canvas.panMode = false }
+    }
     Shortcut { sequence: studio.panTool.shortcut; enabled: !textCanvasEditor.visible; onActivated: { if (canvas) canvas.panMode = true } }
     // Escape inside a field only leaves the field; it must not silently drop the selection.
     Shortcut {
@@ -543,7 +649,7 @@ Window {
             if (window.keyboardOwnedByControl) { window.activeFocusItem.focus = false; return }
             // L'espace courant quitte d'abord son outil modal (recadrage, pipette, règle…) : un
             // second Shortcut « Escape » rendrait la touche ambiguë et aucun ne s'exécuterait.
-            const space = spaceHost.space
+            const space = spaceHost ? spaceHost.space : null
             if (space && typeof space.cancelTool === "function" && space.cancelTool()) return
             // Puis la carte « Rendu photo terminé », avant de toucher à la sélection.
             if (filePanel.dismissNotification()) return
@@ -551,12 +657,12 @@ Window {
             if (!canvas || !canvas.cancelGesture()) studio.clearSelection()
         }
     }
-    Shortcut { sequence: "Ctrl+A"; enabled: !textCanvasEditor.visible; onActivated: editor.selectAll() }
-    Shortcut { sequence: "Ctrl+I"; enabled: !textCanvasEditor.visible; onActivated: editor.invertSelection() }
+    Shortcut { sequence: "Ctrl+A"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: editor.selectAll() }
+    Shortcut { sequence: "Ctrl+I"; enabled: !window.simpleMode && !textCanvasEditor.visible; onActivated: editor.invertSelection() }
     // One focus-independent handler: selected path nodes first, otherwise the selected objects.
     Shortcut {
         sequence: "Delete"
-        enabled: !window.keyboardOwnedByControl &&
+        enabled: !window.simpleMode && !window.keyboardOwnedByControl &&
                  (studio.hasSelection || window.regionsSelected ||
                   (toolController !== null && toolController.selectedNodeCount > 0))
         onActivated: window.deleteSelection()
@@ -564,21 +670,21 @@ Window {
     // Maj+Suppr : retirer seulement les points, la forme reste (reconvertible).
     Shortcut {
         sequence: "Shift+Delete"
-        enabled: !window.keyboardOwnedByControl && editor.selectedEmbroideryCount > 0
+        enabled: !window.simpleMode && !window.keyboardOwnedByControl && editor.selectedEmbroideryCount > 0
         onActivated: editor.removeStitchesOnly()
     }
-    Shortcut { sequence: "Ctrl+D"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: window.duplicateWithFeedback() }
-    Shortcut { sequence: "Ctrl+G"; enabled: !textCanvasEditor.visible && editor.selectedEmbroideryCount > 1; onActivated: editor.group("") }
-    Shortcut { sequence: "Ctrl+Shift+G"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.ungroup() }
-    Shortcut { sequence: "Ctrl+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(true) }
-    Shortcut { sequence: "Ctrl+Shift+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(true) }
-    Shortcut { sequence: "Ctrl+Shift+V"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(false) }
-    Shortcut { sequence: "PgUp"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("forward") }
-    Shortcut { sequence: "PgDown"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("backward") }
-    Shortcut { sequence: "End"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("front") }
-    Shortcut { sequence: "Home"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("back") }
-    Shortcut { sequence: "I"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.eyedropper = !editor.eyedropper }
+    Shortcut { sequence: "Ctrl+D"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: window.duplicateWithFeedback() }
+    Shortcut { sequence: "Ctrl+G"; enabled: !window.simpleMode && !textCanvasEditor.visible && editor.selectedEmbroideryCount > 1; onActivated: editor.group("") }
+    Shortcut { sequence: "Ctrl+Shift+G"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.ungroup() }
+    Shortcut { sequence: "Ctrl+R"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(true) }
+    Shortcut { sequence: "Ctrl+Shift+R"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(false) }
+    Shortcut { sequence: "Ctrl+Shift+H"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(true) }
+    Shortcut { sequence: "Ctrl+Shift+V"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(false) }
+    Shortcut { sequence: "PgUp"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("forward") }
+    Shortcut { sequence: "PgDown"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("backward") }
+    Shortcut { sequence: "End"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("front") }
+    Shortcut { sequence: "Home"; enabled: !window.simpleMode && studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("back") }
+    Shortcut { sequence: "I"; enabled: !window.simpleMode && !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.eyedropper = !editor.eyedropper }
     // Ctrl+1..4 (changement d'espace) : Shortcut de SpaceHost.
 
     // Plan de travail : semis de points fixe derrière les cartes et le canevas (transparent).
@@ -677,7 +783,8 @@ Window {
                 Item {
                     id: stepperSlot
                     objectName: "stepperSlot"
-                    implicitWidth: spaceHost.tabsWidth
+                    visible: !window.simpleMode
+                    implicitWidth: window.spaceHost ? window.spaceHost.tabsWidth : 0
                     implicitHeight: 40
                 }
 
@@ -686,6 +793,7 @@ Window {
                 // Cadre du document, toujours visible : un clic ouvre le réglage rapide.
                 StudioButton {
                     objectName: "hoopButton"
+                    visible: !window.simpleMode
                     // Avertissement quand les formes dépassent le cadre (relu à chaque modification).
                     readonly property string overflow: {
                         studio.commandCount
@@ -694,14 +802,14 @@ Window {
                     // Libellé court quand le motif dépasse : le détail est dans l'infobulle, et un
                     // libellé long tronquait le nom du projet et poussait « Enregistrer » au bord.
                     // Étroit : l'avertissement garde au moins un « ⚠ » (l'infobulle dit lequel).
-                    text: headerCard.compact ? (overflow.length > 0 ? qsTr("⚠") : "")
-                          : overflow.length > 0 ? qsTr("⚠ Cadre %1 trop petit").arg(spaceHost.hoopSummary())
-                          : qsTr("Cadre %1").arg(spaceHost.hoopSummary())
+                    text: !window.spaceHost ? "" : headerCard.compact ? (overflow.length > 0 ? qsTr("⚠") : "")
+                          : overflow.length > 0 ? qsTr("⚠ Cadre %1 trop petit").arg(window.spaceHost.hoopSummary())
+                          : qsTr("Cadre %1").arg(window.spaceHost.hoopSummary())
                     iconName: headerCard.compact ? "fit" : ""
                     quiet: true
                     tooltip: overflow.length > 0 ? overflow + "\n" + qsTr("Cliquez pour choisir un autre cadre.")
                              : qsTr("Cadre : forme, dimensions, marge, Mes cadres (aussi au clic droit sur le canevas)")
-                    onClicked: spaceHost.openHoop(null, 0, 0)
+                    onClicked: if (window.spaceHost) window.spaceHost.openHoop(null, 0, 0)
                 }
 
                 StudioButton {
@@ -730,18 +838,19 @@ Window {
                     objectName: "historyToggle"
                     text: headerCard.wide ? qsTr("Historique") : ""
                     iconName: "chevron"
-                    iconRotation: historyHub.opened ? 90 : 0
+                    iconRotation: window.historyHub && window.historyHub.opened ? 90 : 0
                     quiet: true
-                    visible: historyHub.available
-                    active: historyHub.opened
+                    visible: window.historyHub !== null && window.historyHub.available
+                    active: window.historyHub !== null && window.historyHub.opened
                     tooltip: qsTr("Afficher les étapes du document")
-                    onClicked: historyHub.opened = !historyHub.opened
+                    onClicked: if (window.historyHub) window.historyHub.opened = !window.historyHub.opened
                 }
 
                 Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 4 }
 
                 StudioButton {
                     objectName: "fileMenuButton"
+                    visible: !window.simpleMode
                     text: qsTr("Fichier")
                     quiet: true
                     tooltip: qsTr("Récents, imports et exports")
@@ -754,7 +863,7 @@ Window {
                     objectName: "panelsMenuButton"
                     // En-tête compact : la place manque (Enregistrer serait coupé) ; le menu reste
                     // ouvert à la palette (Ctrl+K ▸ « Panneaux de l'espace… »).
-                    visible: !headerCard.compact
+                    visible: !window.simpleMode && !headerCard.compact
                     text: headerCard.wide ? qsTr("Panneaux") : ""
                     iconName: "panels"
                     quiet: true
@@ -764,7 +873,7 @@ Window {
 
                 StudioButton {
                     objectName: "openProjectButton"
-                    visible: headerCard.wide
+                    visible: window.simpleMode || headerCard.wide
                     text: qsTr("Ouvrir")
                     quiet: true
                     tooltip: qsTr("Ouvrir un projet, une broderie machine ou une image")
@@ -776,6 +885,7 @@ Window {
 
                 StudioButton {
                     objectName: "paletteButton"
+                    visible: !window.simpleMode
                     text: headerCard.compact ? "" : qsTr("Commandes")
                     iconName: headerCard.compact ? "list" : ""
                     quiet: true
@@ -786,7 +896,7 @@ Window {
                 }
                 StudioButton {
                     objectName: "companionButton"
-                    visible: headerCard.wide
+                    visible: !window.simpleMode && headerCard.wide
                     text: qsTr("IA")
                     quiet: true
                     tooltip: qsTr("Compagnon IA : discussion, pont MCP, propositions")
@@ -796,7 +906,7 @@ Window {
                 }
                 StudioButton {
                     objectName: "prefsButton"
-                    visible: !headerCard.compact
+                    visible: window.simpleMode || !headerCard.compact
                     text: qsTr("Préférences")
                     quiet: true
                     tooltip: qsTr("Préférences : thème, densité, animations, compagnon IA")
@@ -806,6 +916,7 @@ Window {
                 }
                 StudioButton {
                     objectName: "helpButton"
+                    visible: !window.simpleMode
                     text: qsTr("Aide")
                     quiet: true
                     tooltip: qsTr("Raccourcis, guide de prise en main, À propos")
@@ -816,7 +927,7 @@ Window {
 
                 StudioButton {
                     objectName: "saveProjectButton"
-                    text: headerCard.compact ? "" : (window.saveConfirmed ? qsTr("Enregistré") : qsTr("Enregistrer"))
+                    text: headerCard.compact && !window.simpleMode ? "" : (window.saveConfirmed ? qsTr("Enregistré") : qsTr("Enregistrer"))
                     iconName: window.saveConfirmed ? "check" : "save"
                     // L'action pleine n'apparaît que lorsqu'il y a réellement quelque chose à enregistrer.
                     emphasized: studio.dirty
@@ -830,16 +941,454 @@ Window {
             }
         }
 
-        SpaceHost {
-            id: spaceHost
+        // Bande de mode séparée : aucun bouton supplémentaire ne comprime les quatre
+        // onglets experts à la largeur minimale de 1000 px.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.gap
+            Layout.rightMargin: Theme.gap
+            spacing: 6
+            StudioButton {
+                objectName: "modeSimpleButton"
+                text: qsTr("Simple")
+                active: window.simpleMode
+                enabled: !studio.busy && !textCanvasEditor.visible
+                tooltip: qsTr("Espace de travail simplifié")
+                onClicked: window.chooseExperienceMode(true)
+            }
+            StudioButton {
+                objectName: "modeExpertButton"
+                text: qsTr("Expert")
+                active: !window.simpleMode
+                enabled: !studio.busy && !textCanvasEditor.visible
+                tooltip: qsTr("Retrouver les outils avancés")
+                onClicked: window.chooseExperienceMode(false)
+            }
+            StudioLabel {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: window.simpleMode ? qsTr("Aperçu simplifié · en développement") : ""
+            }
+        }
+
+        Loader {
+            id: workspaceLoader
+            objectName: "experienceHost"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            workspace: workspaceCtl
-            tabsHost: stepperSlot
-            onStageFeedback: function(message, tone) { window.showFeedback(message, tone) }
+            sourceComponent: window.simpleMode ? simpleWorkspace : expertWorkspace
+            onLoaded: Qt.callLater(window.finishExperienceSwitch)
+        }
 
-            // L’historique du document survit au changement des quatre espaces.
-            HistoryPanel { id: historyHub; anchors.fill: parent; z: 10 }
+        Component {
+            id: expertWorkspace
+            SpaceHost {
+                workspace: workspaceCtl
+                tabsHost: stepperSlot
+                property alias historyPanel: historyHub
+                onStageFeedback: function(message, tone) { window.showFeedback(message, tone) }
+
+                HistoryPanel { id: historyHub; anchors.fill: parent; z: 10 }
+            }
+        }
+
+        // Socle Simple : canevas dédié au même document, sans PointsSpace ni panneaux experts.
+        // La numérisation et les réglages de tissu seront ajoutés par L2/L3.
+        Component {
+            id: simpleWorkspace
+            Item {
+                id: simpleRoot
+                objectName: "simpleSpace"
+                readonly property var canvas: simpleCanvas
+                readonly property var sourceController: typeof imageSpace !== "undefined" ? imageSpace : null
+                readonly property bool hasImage: sourceController !== null && sourceController.hasImage
+                readonly property bool hasEmbroidery: studio.objects.length > 0
+                property string requestedView: ""
+                readonly property bool showSource: hasImage && (!hasEmbroidery || requestedView === "source")
+                readonly property var colourController: typeof inspector !== "undefined" ? inspector : null
+                readonly property var box: editor.selectionBox
+                // Les sélections de formes provenant du mode expert sont conservées, mais
+                // non éditables ici tant que l'utilisateur n'a pas choisi des objets brodés.
+                readonly property bool canEdit: hasEmbroidery && !showSource && !studio.busy
+                                                && editor.selectedEmbroideryCount > 0
+                                                && editor.selectedEmbroideryCount === editor.selectedCount
+                readonly property bool canColour: canEdit && colourController !== null
+                                                  && colourController.count > 0
+                property string editError: ""
+
+                function resetFields() {
+                    if (widthField)
+                        widthField.text = ""
+                    if (heightField)
+                        heightField.text = ""
+                    editError = ""
+                }
+                function resizeSelection(axis, text) {
+                    if (!canEdit)
+                        return false
+                    const value = Number(text.trim().replace(",", "."))
+                    const oldSize = axis === "width" ? box.width : box.height
+                    if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(oldSize)
+                            || oldSize <= 0 || !Number.isFinite(box.cx) || !Number.isFinite(box.cy)) {
+                        editError = qsTr("Indiquez une dimension positive en millimètres.")
+                        return false
+                    }
+                    const factor = value / oldSize
+                    if (!Number.isFinite(factor) || factor <= 0) {
+                        editError = qsTr("Cette dimension est hors limites.")
+                        return false
+                    }
+                    if (Math.abs(factor - 1) < 0.0001) {
+                        resetFields()
+                        return true
+                    }
+                    if (!editor.scale(factor, box.cx, box.cy)) {
+                        editError = editor.message
+                        return false
+                    }
+                    resetFields()
+                    window.showFeedback(qsTr("Dimensions modifiées"), "success")
+                    return true
+                }
+                function applyColour(hex) {
+                    if (!canColour)
+                        return false
+                    const error = colourController.setColour(hex)
+                    editError = error
+                    if (error === "")
+                        window.showFeedback(qsTr("Couleur modifiée"), "success")
+                    return error === ""
+                }
+                function runEdit(kind) {
+                    if (!canEdit)
+                        return
+                    let ok = false
+                    if (kind === "rotate")
+                        ok = editor.rotate90(true)
+                    else if (kind === "duplicate")
+                        ok = editor.duplicate(5)
+                    else if (kind === "delete")
+                        ok = editor.deleteSelection()
+                    editError = ok ? "" : editor.message
+                    if (ok)
+                        window.showFeedback(editor.message || qsTr("Modification effectuée"), "success")
+                }
+                onShowSourceChanged: {
+                    if (simpleCanvas) {
+                        simpleCanvas.cancelGesture()
+                        // GpuCanvas sélectionne aussi via la scène en l'absence de couche de points :
+                        // le mode image doit rester une navigation, sans toucher à la sélection.
+                        simpleCanvas.panMode = showSource
+                    }
+                    if (colourDialog && colourDialog.visible)
+                        colourDialog.close()
+                }
+                Connections {
+                    target: studio
+                    function onSelectionChanged() {
+                        simpleRoot.resetFields()
+                        if (colourDialog.visible)
+                            colourDialog.close()
+                    }
+                }
+                ColorDialog {
+                    id: colourDialog
+                    objectName: "simpleColourDialog"
+                    title: qsTr("Couleur de la sélection")
+                    property int openedRevision: -1
+                    onAccepted: {
+                        if (simpleRoot.canColour && openedRevision === simpleRoot.colourController.revision)
+                            simpleRoot.applyColour(selectedColor.toString())
+                    }
+                }
+
+                function attachSource() {
+                    if (sourceController)
+                        sourceController.attachCanvas(simpleCanvas)
+                    simpleCanvas.panMode = showSource
+                }
+                function fit() {
+                    if (showSource && sourceController)
+                        sourceController.fit()
+                    else
+                        simpleCanvas.fitDesign()
+                }
+                Connections {
+                    target: studio
+                    function onDocumentReplaced() {
+                        simpleRoot.requestedView = ""
+                        simpleRoot.resetFields()
+                        if (colourDialog.visible)
+                            colourDialog.close()
+                        Qt.callLater(simpleRoot.fit)
+                    }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: Theme.gap
+                    spacing: Theme.gap
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StudioButton {
+                            objectName: "simpleSourceButton"
+                            text: qsTr("Image")
+                            enabled: simpleRoot.hasImage
+                            active: simpleRoot.showSource
+                            onClicked: simpleRoot.requestedView = "source"
+                        }
+                        StudioButton {
+                            objectName: "simpleEmbroideryButton"
+                            text: qsTr("Broderie")
+                            enabled: simpleRoot.hasEmbroidery
+                            active: simpleRoot.hasEmbroidery && !simpleRoot.showSource
+                            onClicked: simpleRoot.requestedView = "embroidery"
+                        }
+                        StudioButton {
+                            objectName: "simpleFitButton"
+                            text: qsTr("Cadrer")
+                            iconName: "fit"
+                            onClicked: simpleRoot.fit()
+                        }
+                        StudioButton {
+                            objectName: "simpleSelectButton"
+                            text: qsTr("Sélectionner")
+                            active: !simpleRoot.showSource && !simpleCanvas.panMode
+                            enabled: simpleRoot.hasEmbroidery && !simpleRoot.showSource && !studio.busy
+                            onClicked: {
+                                simpleCanvas.panMode = false
+                                simpleCanvas.forceActiveFocus()
+                            }
+                        }
+                        StudioButton {
+                            objectName: "simplePanButton"
+                            text: qsTr("Déplacer la vue")
+                            active: simpleCanvas.panMode
+                            onClicked: {
+                                simpleCanvas.panMode = true
+                                simpleCanvas.forceActiveFocus()
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        StudioButton {
+                            objectName: "simpleExportButton"
+                            text: qsTr("Exporter")
+                            emphasized: simpleRoot.hasEmbroidery
+                            enabled: simpleRoot.hasEmbroidery && !studio.busy
+                                     && typeof files !== "undefined" && files !== null
+                            onClicked: filePanel.openExportDialog()
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: Theme.gap
+                        StudioCard {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            GpuCanvas {
+                                id: simpleCanvas
+                                objectName: "simpleCanvas"
+                                anchors.fill: parent
+                                controller: studio
+                                // Même éditeur que le mode Expert, sans outils de nœuds ni digitizer.
+                                editor: simpleRoot.showSource || studio.busy ? null : window.editController
+                                layers: ({ sourceImage: simpleRoot.showSource,
+                                           regions: false, vectors: false,
+                                           stitches: !simpleRoot.showSource,
+                                           selectionOverlays: !simpleRoot.showSource })
+                                focus: true
+                            }
+                            TransformHandles {
+                                anchors.fill: parent
+                                canvas: simpleCanvas
+                                visible: simpleRoot.canEdit && !simpleCanvas.panMode
+                            }
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 32, 400)
+                                visible: !simpleRoot.hasImage && !simpleRoot.hasEmbroidery
+                                StudioLabel {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Aucune image ou broderie à afficher. Ouvrez un fichier ou retrouvez les formes de votre projet en mode Expert.")
+                                    wrapMode: Text.WordWrap
+                                }
+                                StudioButton {
+                                    objectName: "simpleEmptyOpenButton"
+                                    text: qsTr("Ouvrir")
+                                    emphasized: true
+                                    enabled: !studio.busy
+                                    Layout.alignment: Qt.AlignHCenter
+                                    onClicked: window.openProject()
+                                }
+                            }
+                        }
+                        StudioCard {
+                            objectName: "simpleInspector"
+                            visible: simpleRoot.hasEmbroidery && !simpleRoot.showSource
+                            Layout.preferredWidth: 268
+                            Layout.minimumWidth: 240
+                            Layout.fillHeight: true
+                            Controls.ScrollView {
+                                anchors.fill: parent
+                                anchors.margins: Theme.panelPadding
+                                clip: true
+                                contentWidth: availableWidth
+                                Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 10
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        role: "heading"
+                                        text: simpleRoot.canEdit ? qsTr("Modifier la sélection") : qsTr("Votre broderie")
+                                    }
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        text: simpleRoot.canEdit
+                                              ? qsTr("%1 objet(s) sélectionné(s)").arg(editor.selectedEmbroideryCount)
+                                              : qsTr("Cliquez sur une zone de la broderie pour la modifier.")
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        StudioButton {
+                                            objectName: "simpleSelectAllButton"
+                                            text: qsTr("Tout sélectionner")
+                                            enabled: !studio.busy
+                                            onClicked: {
+                                                editor.selectAll()
+                                                simpleCanvas.panMode = false
+                                            }
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleClearSelectionButton"
+                                            iconName: "close"
+                                            tooltip: qsTr("Annuler la sélection")
+                                            enabled: studio.hasSelection
+                                            onClicked: studio.clearSelection()
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: simpleRoot.canEdit
+                                        spacing: 6
+                                        StudioLabel { role: "body"; text: qsTr("Dimensions") }
+                                        StudioLabel {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Les proportions sont conservées.")
+                                        }
+                                        StudioLabel {
+                                            Layout.fillWidth: true
+                                            text: simpleRoot.box.width === undefined ? ""
+                                                : qsTr("Actuellement : %1 × %2 mm")
+                                                    .arg(Number(simpleRoot.box.width).toFixed(1))
+                                                    .arg(Number(simpleRoot.box.height).toFixed(1))
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            StudioTextField {
+                                                id: widthField
+                                                objectName: "simpleWidthField"
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 70
+                                                placeholderText: qsTr("Largeur (mm)")
+                                                Accessible.name: placeholderText
+                                                enabled: simpleRoot.box.width > 0
+                                                onAccepted: simpleRoot.resizeSelection("width", text)
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleApplyWidthButton"
+                                                text: qsTr("OK")
+                                                enabled: widthField.enabled && widthField.text.trim().length > 0
+                                                tooltip: qsTr("Appliquer la largeur")
+                                                onClicked: simpleRoot.resizeSelection("width", widthField.text)
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            StudioTextField {
+                                                id: heightField
+                                                objectName: "simpleHeightField"
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 70
+                                                placeholderText: qsTr("Hauteur (mm)")
+                                                Accessible.name: placeholderText
+                                                enabled: simpleRoot.box.height > 0
+                                                onAccepted: simpleRoot.resizeSelection("height", text)
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleApplyHeightButton"
+                                                text: qsTr("OK")
+                                                enabled: heightField.enabled && heightField.text.trim().length > 0
+                                                tooltip: qsTr("Appliquer la hauteur")
+                                                onClicked: simpleRoot.resizeSelection("height", heightField.text)
+                                            }
+                                        }
+                                        StudioLabel { role: "body"; text: qsTr("Couleur"); visible: simpleRoot.canColour }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            visible: simpleRoot.canColour
+                                            Rectangle {
+                                                implicitWidth: 24
+                                                implicitHeight: 24
+                                                radius: Theme.radius
+                                                border.color: Theme.border
+                                                color: simpleRoot.canColour && simpleRoot.colourController.colour !== ""
+                                                       ? simpleRoot.colourController.colour : Theme.raised
+                                            }
+                                            StudioButton {
+                                                objectName: "simpleColourButton"
+                                                Layout.fillWidth: true
+                                                text: qsTr("Changer la couleur…")
+                                                onClicked: {
+                                                    if (simpleRoot.colourController.colour !== "")
+                                                        colourDialog.selectedColor = simpleRoot.colourController.colour
+                                                    colourDialog.openedRevision = simpleRoot.colourController.revision
+                                                    colourDialog.open()
+                                                }
+                                            }
+                                        }
+                                        StudioLabel { role: "body"; text: qsTr("Transformer") }
+                                        StudioButton {
+                                            objectName: "simpleRotateButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Tourner de 90°")
+                                            onClicked: simpleRoot.runEdit("rotate")
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleDuplicateButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Dupliquer")
+                                            onClicked: simpleRoot.runEdit("duplicate")
+                                        }
+                                        StudioButton {
+                                            objectName: "simpleDeleteButton"
+                                            Layout.fillWidth: true
+                                            text: qsTr("Supprimer la sélection")
+                                            tooltip: qsTr("Annulable avec Ctrl+Z")
+                                            onClicked: simpleRoot.runEdit("delete")
+                                        }
+                                    }
+                                    StudioLabel {
+                                        Layout.fillWidth: true
+                                        visible: simpleRoot.editError.length > 0
+                                        tone: "error"
+                                        text: simpleRoot.editError
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    StudioLabel {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: simpleRoot.hasImage && !simpleRoot.hasEmbroidery
+                              ? qsTr("Image chargée. La numérisation automatique sera ajoutée dans un prochain lot. Le mode Expert reste disponible.")
+                              : ""
+                        visible: text.length > 0
+                    }
+                }
+            }
         }
 
         // Barre d'état : simple ligne de texte posée sur le plan de travail, sans bandeau.
@@ -886,7 +1435,7 @@ Window {
                 StudioButton {
                     objectName: "nextStepButton"
                     readonly property int nextIndex: workspaceCtl.currentIndex + 1
-                    visible: nextIndex < workspaceCtl.spaces.length
+                    visible: !window.simpleMode && nextIndex < workspaceCtl.spaces.length
                     quiet: true
                     implicitHeight: 22
                     text: visible ? qsTr("Étape suivante : %1  ›").arg(workspaceCtl.spaces[nextIndex].label) : ""
@@ -895,7 +1444,7 @@ Window {
                 }
                 Text {
                     objectName: "renderBackendLabel"
-                    visible: window.width >= 1180
+                    visible: !window.simpleMode && window.width >= 1180
                     text: canvas ? canvas.backendName : ""
                     color: Theme.faint
                     font.family: Theme.fontFamily
@@ -903,7 +1452,7 @@ Window {
                 }
                 Text {
                     objectName: "realisticModeStatus"
-                    visible: typeof view !== "undefined" && view.realistic
+                    visible: !window.simpleMode && typeof view !== "undefined" && view.realistic
                     text: typeof view !== "undefined" ? view.realisticMode : ""
                     color: Theme.accent
                     font.family: Theme.fontFamily
