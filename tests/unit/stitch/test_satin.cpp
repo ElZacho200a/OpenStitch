@@ -418,6 +418,7 @@ TEST_CASE("split : grande traversee zigzague le long de l'axe sans activer le mo
     simpleCfg.wide_throw_width = Micrometers{12'000};
     SatinConfig wideCfg = split_cfg(SplitStitchMode::Simple);
     wideCfg.wide_throw_width = Micrometers{9'000};
+    wideCfg.wide_throw_zigzag_amplitude = 0.35;
 
     const auto disabled =
         fill_satin_columns(c.a, c.b, c.rungs, split_cfg(SplitStitchMode::Disabled));
@@ -428,6 +429,17 @@ TEST_CASE("split : grande traversee zigzague le long de l'axe sans activer le mo
     REQUIRE(disabled.satin.size() < wide.satin.size());
     CHECK(wide.satin[5].x != simple.satin[5].x);
     CHECK(wide.satin[6].x != simple.satin[6].x);
+}
+
+// Jacinthe : le zigzag des tres grandes traversees dessinait un bloc raye au milieu des petales.
+TEST_CASE("split : par defaut une tres grande traversee reste droite") {
+    const Column c = wide_column();
+    SatinConfig narrow = split_cfg(SplitStitchMode::Staggered);
+    narrow.wide_throw_width = Micrometers{12'000};
+    SatinConfig wide = split_cfg(SplitStitchMode::Staggered);
+    wide.wide_throw_width = Micrometers{9'000};
+    CHECK(fill_satin_columns(c.a, c.b, c.rungs, wide).satin ==
+          fill_satin_columns(c.a, c.b, c.rungs, narrow).satin);
 }
 
 TEST_CASE("split : staggered decale les points (pas de ligne centrale)") {
