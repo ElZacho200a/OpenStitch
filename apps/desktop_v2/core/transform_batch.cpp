@@ -2,16 +2,14 @@
 #include "transform_batch.hpp"
 
 #include <cmath>
-#include <cstdio>
+#include <format>
 
 namespace openstitch::desktop_v2 {
 
 namespace {
 
 std::string num(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.4f", v);
-    return buf;
+    return std::format("{:.4f}", v);
 }
 
 std::string wrap(const std::string& ops) {

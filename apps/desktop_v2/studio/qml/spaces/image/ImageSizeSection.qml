@@ -9,18 +9,34 @@ ColumnLayout {
     id: sizeSection
     objectName: "imageSizeSection"
     required property var space // ImageSpaceController
+    property string hoopSize: ""
     spacing: 6
+
+    function widthText() {
+        return sizeSection.space ? sizeSection.space.imageWidthMm.toFixed(1) : ""
+    }
+    function heightText() {
+        return sizeSection.space ? sizeSection.space.imageHeightMm.toFixed(1) : ""
+    }
 
     function commitWidth() {
         sizeSection.space.setImageWidthMm(widthField.text.replace(",", "."))
-        widthField.text = sizeSection.space.imageWidthMm.toFixed(1)
+        widthField.text = Qt.binding(function() { return sizeSection.widthText() })
     }
     function commitHeight() {
         sizeSection.space.setImageHeightMm(heightField.text.replace(",", "."))
-        heightField.text = sizeSection.space.imageHeightMm.toFixed(1)
+        heightField.text = Qt.binding(function() { return sizeSection.heightText() })
     }
 
     SectionLabel { text: qsTr("TAILLE DE L'IMAGE") }
+    StudioLabel {
+        objectName: "imageHoopSize"
+        visible: sizeSection.hoopSize.length > 0
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        role: "small"
+        text: qsTr("Cadre : %1").arg(sizeSection.hoopSize)
+    }
     GridLayout {
         columns: 3
         columnSpacing: 6
@@ -34,7 +50,7 @@ ColumnLayout {
             wheelMax: 5000
             Layout.fillWidth: true
             enabled: sizeSection.space && sizeSection.space.canResize
-            text: sizeSection.space ? sizeSection.space.imageWidthMm.toFixed(1) : ""
+            text: sizeSection.widthText()
             onEditingFinished: sizeSection.commitWidth()
         }
         Item { Layout.preferredWidth: 1 }
@@ -47,10 +63,17 @@ ColumnLayout {
             wheelMax: 5000
             Layout.fillWidth: true
             enabled: sizeSection.space && sizeSection.space.canResize
-            text: sizeSection.space ? sizeSection.space.imageHeightMm.toFixed(1) : ""
+            text: sizeSection.heightText()
             onEditingFinished: sizeSection.commitHeight()
         }
         Item { Layout.preferredWidth: 1 }
+    }
+    StudioLabel {
+        visible: sizeSection.space && sizeSection.space.canResize
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        role: "small"
+        text: qsTr("Entrée pour valider. Les proportions sont conservées.")
     }
     RowLayout {
         spacing: 4

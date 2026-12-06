@@ -3,16 +3,14 @@
 
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <format>
 
 namespace openstitch::desktop_v2 {
 
 namespace {
 
 std::string num(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.3f", v);
-    return buf;
+    return std::format("{:.3f}", v);
 }
 
 bool coordOk(double v) {

@@ -112,6 +112,19 @@
         "lhs": "${hostSystemName}",
         "rhs": "Linux"
       }
+    },
+    {
+      "name": "linux-studio",
+      "displayName": "Linux (OpenStitch Studio, Qt 6.8+)",
+      "inherits": "linux-core",
+      "binaryDir": "${sourceDir}/build/linux-studio",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "$env{QT_ROOT}",
+        "OPENSTITCH_BUILD_DESKTOP": "ON",
+        "OPENSTITCH_BUILD_STUDIO": "ON",
+        "OPENSTITCH_BUILD_LEGACY_V1": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -164,6 +177,11 @@
     {
       "name": "linux-core",
       "configurePreset": "linux-core"
+    },
+    {
+      "name": "linux-studio",
+      "configurePreset": "linux-studio",
+      "targets": ["openstitch_v2_studio"]
     }
   ],
   "testPresets": [

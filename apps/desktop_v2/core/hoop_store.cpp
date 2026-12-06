@@ -4,13 +4,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <system_error>
 
+#include "machine_number.hpp"
 #include "openstitch/commands/project_commands.hpp"
 
 namespace openstitch::desktop_v2 {
@@ -46,12 +46,6 @@ bool parseShape(const std::string& id, UserHoopShape& out) {
         return false;
     }
     return true;
-}
-
-bool parseNumber(const std::string& text, double& out) {
-    char* end = nullptr;
-    out = std::strtod(text.c_str(), &end);
-    return !text.empty() && end != text.c_str() && *end == '\0' && std::isfinite(out);
 }
 
 document::HoopShape engineShape(UserHoopShape s) {
@@ -142,11 +136,9 @@ const UserHoop* findUserHoop(const std::vector<UserHoop>& list, const std::strin
 
 std::string userHoopsToText(const std::vector<UserHoop>& list) {
     std::string out;
-    char buffer[160];
     for (const auto& h : list) {
-        std::snprintf(buffer, sizeof buffer, ";%s;%.3f;%.3f;%.3f;%.3f\n", shapeId(h.shape),
-                      h.widthMm, h.heightMm, h.cornerRadiusMm, h.marginMm);
-        out += h.name + buffer;
+        out += std::format("{};{};{:.3f};{:.3f};{:.3f};{:.3f}\n", h.name, shapeId(h.shape),
+                           h.widthMm, h.heightMm, h.cornerRadiusMm, h.marginMm);
     }
     return out;
 }
@@ -174,11 +166,17 @@ std::vector<UserHoop> userHoopsFromText(const std::string& text) {
         }
         UserHoop h;
         h.name = fields[0];
-        if (!parseShape(fields[1], h.shape) || !parseNumber(fields[2], h.widthMm) ||
-            !parseNumber(fields[3], h.heightMm) || !parseNumber(fields[4], h.cornerRadiusMm) ||
-            !parseNumber(fields[5], h.marginMm)) {
+        const auto width = parseStoredNumber(fields[2]);
+        const auto height = parseStoredNumber(fields[3]);
+        const auto radius = parseStoredNumber(fields[4]);
+        const auto margin = parseStoredNumber(fields[5]);
+        if (!parseShape(fields[1], h.shape) || !width || !height || !radius || !margin) {
             continue;
         }
+        h.widthMm = *width;
+        h.heightMm = *height;
+        h.cornerRadiusMm = *radius;
+        h.marginMm = *margin;
         if (out.size() < kMaxUserHoops) {
             (void)addUserHoop(out, h); // ignore silencieusement une ligne invalide
         }

@@ -401,7 +401,10 @@ Item {
                 active: internal.visitedImage
                 visible: internal.loadedId === "image"
                 asynchronous: false
-                sourceComponent: ImageSpace { workspace: host.workspace }
+                sourceComponent: ImageSpace {
+                    workspace: host.workspace
+                    hoopSize: host.hoopSummary()
+                }
                 onLoaded: host.activateSpace("image", item)
             }
             Loader {

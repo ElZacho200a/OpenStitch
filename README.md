@@ -23,6 +23,53 @@ Détails, emplacement des préférences et de la sauvegarde automatique, désins
 tests échouent ensuite). Décompressez **tout** le ZIP et lancez `desktop_v2/studio/Release/openstitch.exe` (Studio, l'application par défaut ; l'ancienne V1 Widgets est `openstitch-v1.exe`, compilée avec `-DOPENSTITCH_BUILD_LEGACY_V1=ON`) (les DLL et plugins
 voisins sont nécessaires). Ces builds ne sont pas forcément validés par les tests.
 
+**Studio sous Linux (compilation depuis les sources)** : installez CMake ≥ 3.27,
+Make, un compilateur C++23, vcpkg et Qt ≥ 6.8 (Quick, Quick Controls 2, QML,
+Network et en-têtes privés Qt), ainsi que les fichiers de développement OpenGL
+et XKB (`libgl-dev`, `libglx-dev`, `libopengl-dev` et `libxkbcommon-dev` sur
+Linux Mint 22). `VCPKG_ROOT` désigne la racine de vcpkg et
+`QT_ROOT` le préfixe de l'installation Qt.
+
+```bash
+cmake --preset linux-studio
+cmake --build --preset linux-studio --parallel
+./build/linux-studio/apps/desktop_v2/studio/openstitch
+```
+
+Pour créer une archive Studio x86-64 après compilation, installer `patchelf` puis lancer :
+
+```bash
+bash packaging/linux/package-studio.sh build/linux-studio/apps/desktop_v2/studio dist
+```
+
+L'archive et sa somme SHA-256 sont écrites dans `dist`. Après extraction,
+exécutez `./openstitch` avec `QT_ROOT` pointant vers Qt 6.8.3 pour Linux
+(Qt Quick inclus). L'archive ne contient ni Qt ni les bibliothèques système
+OpenGL et XCB/Wayland ; ce n'est pas un installateur autonome.
+
+Depuis le dossier `dist`, pour vérifier et essayer l'archive :
+
+```bash
+sha256sum -c openstitch-studio-linux-x86_64.tar.gz.sha256
+tar -xzf openstitch-studio-linux-x86_64.tar.gz
+cd openstitch-studio-linux-x86_64
+QT_ROOT=/chemin/vers/Qt/6.8.3/gcc_64 ./openstitch
+```
+
+Pour inclure le runtime Qt dans l'archive, fournissez l'installation Qt
+utilisée pour la compilation et le dossier des notices de redistribution
+correspondantes :
+
+```bash
+bash packaging/linux/package-studio.sh build/linux-studio/apps/desktop_v2/studio \
+  dist "$QT_ROOT" /chemin/vers/notices-qt
+```
+
+Après extraction, lancez `./openstitch` sans définir `QT_ROOT`. Les dépendances
+système restent nécessaires. Avant publication, vérifiez les obligations de
+redistribution, les avis de sécurité des versions embarquées et le lancement
+sur une machine sans Qt préinstallé.
+
 **CLI Linux x86-64 sans compilation** : pour installer automatiquement la version publiée,
 téléchargez puis lancez
 [`scripts/install-cli-linux.sh`](scripts/install-cli-linux.sh) (`~/.local/bin` par défaut,
