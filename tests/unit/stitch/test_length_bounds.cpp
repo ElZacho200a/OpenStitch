@@ -63,6 +63,17 @@ TEST_CASE("bornes : un point court interieur est fusionne, les extremites sont c
     CHECK(r.commands.back().pos.x.value == 3'000);
 }
 
+TEST_CASE("bornes : un demi-tour court entre deux rangees garde ses deux bouts") {
+    const document::Project project;
+    // Deux rangees espacees de 0,4 mm (sous le minimum de 0,5 mm), reliees en serpentin.
+    const std::vector<stitch::StitchCommand> cmds = {jump(0, 0),   st(0, 0),       st(3'000, 0),
+                                                     st(6'000, 0), st(6'000, 400), st(3'000, 400),
+                                                     st(0, 400)};
+    const auto r = enforce_length_bounds(cmds, project, bounds(true, false));
+    CHECK(r.report.merged == 0);
+    CHECK(r.commands.size() == cmds.size());
+}
+
 TEST_CASE("bornes : le dernier point du trace n'est jamais fusionne") {
     const document::Project project;
     const std::vector<stitch::StitchCommand> cmds = {jump(0, 0), st(0, 0), st(3'000, 0),
@@ -165,4 +176,44 @@ TEST_CASE("bornes : activees, aucune sequence effective ne depasse le maximum (t
         measure_length_bounds(seq->commands, 0, project.finishing.max_stitch_length.value);
     CHECK(m.long_left == 0);
     CHECK_FALSE(seq->commands.empty());
+}
+
+// Jacinthe : un remplissage repris apres un saut ne piquait jamais a l'arrivee ; la passe des
+// trajets caches supprimait alors tout le premier troncon de rangee (fentes dans le tatami).
+TEST_CASE("remplissage : chaque saut est suivi d'une piqure a son arrivee") {
+    document::Project project;
+    document::VectorObject vec;
+    vec.id = project.object_ids.next();
+    const auto node = [](std::int32_t x, std::int32_t y) {
+        return geometry::PathNode{Vec2um{Micrometers{x}, Micrometers{y}},
+                                  geometry::NodeType::Corner, std::nullopt, std::nullopt};
+    };
+    // Un U : les rangees d'un des deux bras ne sont atteintes que par un saut.
+    geometry::Path p;
+    p.closed = true;
+    p.nodes = {node(0, 0),          node(20'000, 0),    node(20'000, 20'000), node(14'000, 20'000),
+               node(14'000, 5'000), node(6'000, 5'000), node(6'000, 20'000),  node(0, 20'000)};
+    vec.paths.push_back(geometry::PathSet{p, {}});
+    project.vector_objects.push_back(vec);
+    document::EmbroideryObject emb;
+    emb.id = project.object_ids.next();
+    emb.source_vector = vec.id;
+    document::TatamiParams tp;
+    tp.hidden_underpath = false;
+    tp.underlay_edge = false;
+    tp.underlay_parallel = false;
+    emb.params = tp;
+    project.embroidery_objects.push_back(emb);
+    const auto seq = generate_sequence(project); // raw-sequence-ok: verifie le generateur brut
+    REQUIRE(seq.has_value());
+    std::size_t jumps = 0;
+    for (std::size_t i = 0; i + 1 < seq->commands.size(); ++i) {
+        if (seq->commands[i].type != CmdType::Jump) {
+            continue;
+        }
+        ++jumps;
+        CHECK(seq->commands[i + 1].type == CmdType::Stitch);
+        CHECK(seq->commands[i + 1].pos == seq->commands[i].pos);
+    }
+    CHECK(jumps >= 2);
 }
