@@ -54,26 +54,8 @@ double simulation_elapsed_minutes(const stitch::StitchSequence& sequence, int st
     if (sequence.commands.empty() || step < 0) {
         return 0.0;
     }
-    const std::size_t end = std::min(sequence.commands.size(), static_cast<std::size_t>(step) + 1);
-    double stitches = 0.0;
-    double seconds = 0.0;
-    for (std::size_t i = 0; i < end; ++i) {
-        switch (sequence.commands[i].type) {
-        case stitch::CommandType::Stitch:
-            stitches += 1.0;
-            break;
-        case stitch::CommandType::ColorChange:
-            seconds += timing.color_change_seconds;
-            break;
-        case stitch::CommandType::Trim:
-            seconds += timing.trim_seconds;
-            break;
-        default:
-            break;
-        }
-    }
-    const double spm = timing.stitches_per_minute > 0.0 ? timing.stitches_per_minute : 700.0;
-    return stitches / spm + seconds / 60.0;
+    const auto timeline = stitch::estimate_timing(sequence, timing);
+    return timeline.elapsed_seconds(static_cast<std::size_t>(step) + 1) / 60.0;
 }
 
 int simulation_color_rank(const SimulationIndex& index, int step) {
