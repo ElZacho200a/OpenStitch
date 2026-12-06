@@ -64,7 +64,9 @@ struct SatinConfig {
     // sont fractionnées).
     bool split_connecting_throws{false};
     Micrometers wide_throw_width{10'000}; // au-delà, les splits zigzaguent le long de l'axe
-    double wide_throw_zigzag_amplitude{0.35};
+    // 0 par défaut : à 0,25 mm d'écartement, ce décalage latéral rapproche les fils deux à deux
+    // et dessine un bloc rayé au milieu des formes larges.
+    double wide_throw_zigzag_amplitude{0.0};
     std::uint64_t split_seed{1}; // graine déterministe (jitter)
 
     // --- Espacement automatique (HP-ENG-003) ---
