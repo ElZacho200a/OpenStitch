@@ -40,9 +40,13 @@ struct VectorShape {
 class VectorLayer {
 public:
     [[nodiscard]] static std::shared_ptr<const VectorLayer> build(const document::Project& project);
+    // Copie des formes dont `visible` vaut « montrée » : forme visible et non masquée par les
+    // filtres d'affichage ni par son calque (`shapesHiddenByDisplay`).
+    [[nodiscard]] static std::vector<document::VectorObject>
+    displayedShapes(const document::Project& project);
     // Même construction à partir des seules formes : permet de la lancer sur un worker avec une
-    // copie immuable de `Project::vector_objects`, sans copier tout le projet. Résultat identique à
-    // `build(project)` (c'est le même code).
+    // copie immuable, sans copier tout le projet. `build(project)` est
+    // `build(displayedShapes(project))`.
     [[nodiscard]] static std::shared_ptr<const VectorLayer>
     build(const std::vector<document::VectorObject>& shapes);
     // Reconstruction incrémentale : `keys[i]` est la clé visuelle de `shapes[i]` ; une forme dont

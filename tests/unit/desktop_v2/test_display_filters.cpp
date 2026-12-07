@@ -34,6 +34,43 @@ std::size_t visibleCount(const document::Project& p) {
 }
 } // namespace
 
+TEST_CASE("a shape is hidden when all its embroidery or its layer is hidden",
+          "[desktop_v2][filters]") {
+    document::Project p;
+    document::Calque shown;
+    shown.id = ObjectId{1};
+    document::Calque off;
+    off.id = ObjectId{2};
+    off.visible = false;
+    p.calques = {shown, off};
+    const auto shape = [&p](std::uint64_t id, std::uint64_t calque) {
+        document::VectorObject v;
+        v.id = ObjectId{id};
+        v.calque = ObjectId{calque};
+        p.vector_objects.push_back(v);
+    };
+    const auto sew = [&p](std::uint64_t id, std::uint64_t source, bool visible) {
+        document::EmbroideryObject e;
+        e.id = ObjectId{id};
+        e.source_vector = ObjectId{source};
+        e.visible = visible;
+        p.embroidery_objects.push_back(e);
+    };
+    shape(10, 1); // non brodée : reste montrée
+    shape(11, 1);
+    sew(21, 11, false); // sa seule broderie est cachée
+    shape(12, 1);
+    sew(22, 12, false);
+    sew(23, 12, true); // il en reste une visible
+    shape(13, 2);
+    sew(24, 13, true); // calque caché
+
+    CHECK(shapesHiddenByDisplay(p) == std::vector<bool>{false, true, false, true});
+    CHECK(embroideryOfShape(p, ObjectId{10}) == nullptr);
+    CHECK(embroideryOfShape(p, ObjectId{11})->id == ObjectId{21});
+    CHECK(embroideryOfShape(p, ObjectId{12})->id == ObjectId{23});
+}
+
 TEST_CASE("show only one colour hides the rest in one undo step and show all restores",
           "[desktop_v2][filters]") {
     auto s = digitized();

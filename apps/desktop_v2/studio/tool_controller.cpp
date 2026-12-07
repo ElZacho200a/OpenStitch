@@ -6,6 +6,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "display_filters.hpp"
 #include "edit_batch.hpp"
 #include "export_settings.hpp"
 #include "lasso_select.hpp"
@@ -351,8 +352,13 @@ PointMm ToolController::snapped(PointMm p, bool allowGrid) const {
         const double radius = snapRadiusPx_ / std::max(scale_, 1e-6);
         double best = radius;
         std::optional<PointMm> found;
-        for (const auto& vector : studio_.session().project().vector_objects) {
-            for (const auto& set : vector.paths) {
+        const auto& project = studio_.session().project();
+        const auto hidden = shapesHiddenByDisplay(project);
+        for (std::size_t i = 0; i < project.vector_objects.size(); ++i) {
+            if (hidden[i]) {
+                continue; // masquée par un filtre ou un calque : pas d'aimantation invisible
+            }
+            for (const auto& set : project.vector_objects[i].paths) {
                 for (const auto& node : set.outer.nodes) {
                     const PointMm q{node.pos.x.value / 1000.0, node.pos.y.value / 1000.0};
                     const double d = dist(p, q);

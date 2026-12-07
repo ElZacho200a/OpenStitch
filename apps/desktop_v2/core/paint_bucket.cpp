@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "paint_bucket.hpp"
+#include "display_filters.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/geometry/fill_gap.hpp"
 #include <cmath>
@@ -14,9 +15,12 @@ Result<geometry::PathSet> previewBucket(const document::Project& project, Vec2um
     if (task.cancelled())
         return cancelled_error();
     std::vector<geometry::PathSet> obstacles;
-    for (const auto& object : project.vector_objects)
-        if (object.visible)
+    const auto hidden = shapesHiddenByDisplay(project);
+    for (std::size_t i = 0; i < project.vector_objects.size(); ++i) {
+        const auto& object = project.vector_objects[i];
+        if (object.visible && !hidden[i])
             obstacles.insert(obstacles.end(), object.paths.begin(), object.paths.end());
+    }
     auto result = geometry::fill_gap_at(obstacles, seed, seal);
     if (task.cancelled())
         return cancelled_error();
