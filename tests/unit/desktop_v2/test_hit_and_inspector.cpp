@@ -187,9 +187,7 @@ TEST_CASE("satin is a stitch type of the list like any fill, in one undo step",
         const std::uint64_t id = o.id.value;
         const std::string before(
             inspect(session.project(), {{TargetKind::EmbroideryObject, id}}).typeId.value);
-        for (std::size_t attempt = 0; attempt < satinAttemptCount() && !converted; ++attempt) {
-            converted = session.applyBatch(batchAutoSatin({id}, attempt), "Type : satin").committed;
-        }
+        converted = session.applyBatch(batchAutoSatin({id}), "Type : satin").committed;
         if (converted) {
             CHECK(inspect(session.project(), {{TargetKind::EmbroideryObject, id}}).typeId.value ==
                   "auto_satin");
@@ -200,7 +198,7 @@ TEST_CASE("satin is a stitch type of the list like any fill, in one undo step",
         }
     }
     CHECK(converted);
-    CHECK(batchAutoSatin({1}, satinAttemptCount()).empty());
+    CHECK(batchAutoSatin({}).empty());
     CHECK(batchSetStitchType({1}, "auto_satin").find("auto_satin") != std::string::npos);
 }
 

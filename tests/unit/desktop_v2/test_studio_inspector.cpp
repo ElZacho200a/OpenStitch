@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWheelEvent>
 #include <QtTest/QtTest>
@@ -159,6 +160,7 @@ private slots:
     void burstOfEditsIsOneUndoStep();
     void mixedValuesAndMultiEdit();
     void rowSpacingIsSharedBetweenTatamiAndSatin();
+    void autoAngleAndBestSatinButtons();
     void colourOfTheSelectionIncludingMixedTypes();
     void resetToDefaults();
     void stitchTypeConversion();
@@ -541,6 +543,41 @@ void StudioInspectorTest::rowSpacingIsSharedBetweenTatamiAndSatin() {
                 .toBool());
     QVERIFY(session.undo());
     QVERIFY(inspector.resetAll().isEmpty());
+}
+
+// Les deux réglages calculés : proposés selon la sélection, un pas d'annulation chacun.
+void StudioInspectorTest::autoAngleAndBestSatinButtons() {
+    DocumentSession session;
+    auto created = project_ops::create_empty_project({});
+    session.replaceProject(std::move(*created), true);
+    const auto a = addRect(session, 0, 0);
+    const auto b = addRect(session, 40, 0);
+    StudioController studio(session);
+    InspectorController inspector(studio);
+    select(session, {a});
+    QVERIFY(inspector.canAutoAngle());
+    QVERIFY(!inspector.canBestSatin());
+    QVERIFY(inspector.setParam(QStringLiteral("angle_deg"), 100.0).isEmpty());
+    const auto depth = session.undoNames().size();
+    QVERIFY(inspector.autoFillAngle().isEmpty());
+    QCOMPARE(session.undoNames().size(), depth + 1);
+    QVERIFY(std::abs(*readParam(object(session, a), "angle_deg") - 100.0) > 1.0);
+
+    QSignalSpy notices(&inspector, &InspectorController::notice);
+    select(session, {b});
+    QVERIFY(inspector.setStitchType(QStringLiteral("auto_satin")).isEmpty());
+    QVERIFY(inspector.canBestSatin());
+    QCOMPARE(notices.size(), 1);
+    QVERIFY(notices.front().front().toString().contains(QStringLiteral("couverture")));
+    // Rien à changer au second passage : aucun pas d'annulation ajouté, mais un bilan affiché.
+    const auto after = session.undoNames().size();
+    QVERIFY(inspector.bestSatin().isEmpty());
+    QCOMPARE(session.undoNames().size(), after);
+    QCOMPARE(notices.size(), 2);
+    select(session, {a});
+    QVERIFY(inspector.autoFillAngle().isEmpty());
+    QCOMPARE(session.undoNames().size(), after);
+    QCOMPARE(notices.size(), 3);
 }
 
 void StudioInspectorTest::resetToDefaults() {

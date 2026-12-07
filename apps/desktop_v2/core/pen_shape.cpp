@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "document_session.hpp"
+#include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/path.hpp"
@@ -172,7 +173,9 @@ PenResult commitShape(DocumentSession& session, geometry::Path path, const std::
     object.source_vector = vector.id;
     object.rgb = vector.rgb;
     object.intent = document::EmbroideryIntent::ForcedUserChoice;
-    object.params = document::TatamiParams{};
+    document::TatamiParams tatami;
+    tatami.angle = autodigitize::fill_angle_for(session.project(), vector.paths, vector.id);
+    object.params = tatami;
 
     const auto objectId = object.id.value;
     session.execute(std::make_unique<commands::AddObjectBatchCommand>(

@@ -550,7 +550,7 @@ TEST_CASE("ops catalog is generated from the dispatcher and every example is val
     for (const char* expected :
          {"set_color", "rename", "set_visible", "set_locked", "set_join", "set_connector",
           "set_stitch_type", "set_params", "set_order", "optimize_order", "remove_object",
-          "discard_overrides", "set_canvas", "set_finishing"}) {
+          "discard_overrides", "set_canvas", "set_finishing", "auto_fill_angle"}) {
         CHECK(names.count(expected) == 1);
     }
 }

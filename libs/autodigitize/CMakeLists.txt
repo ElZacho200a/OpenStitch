@@ -1,5 +1,6 @@
 add_library(openstitch_autodigitize
     src/autodigitize.cpp
+    src/fill_angle.cpp
     src/contour_options.cpp
     src/contour_analysis.cpp
     src/contour_objects.cpp

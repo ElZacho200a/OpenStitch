@@ -32,6 +32,8 @@ class InspectorController : public QObject {
     Q_PROPERTY(QString colour READ colour NOTIFY changed)
     Q_PROPERTY(bool colourMixed READ colourMixed NOTIFY changed)
     Q_PROPERTY(QString typeId READ typeId NOTIFY changed)
+    Q_PROPERTY(bool canAutoAngle READ canAutoAngle NOTIFY changed)
+    Q_PROPERTY(bool canBestSatin READ canBestSatin NOTIFY changed)
     Q_PROPERTY(QString typeLabel READ typeLabel NOTIFY changed)
     Q_PROPERTY(bool typeMixed READ typeMixed NOTIFY changed)
     Q_PROPERTY(QVariantList types READ types NOTIFY changed)
@@ -63,6 +65,8 @@ public:
     [[nodiscard]] QString colour() const;
     [[nodiscard]] bool colourMixed() const;
     [[nodiscard]] QString typeId() const;
+    [[nodiscard]] bool canAutoAngle() const; // au moins un tatami sélectionné
+    [[nodiscard]] bool canBestSatin() const; // au moins un satin automatique sélectionné
     [[nodiscard]] QString typeLabel() const;
     [[nodiscard]] bool typeMixed() const;
     // [{id, label, current}] : stitch types a selection can be converted to.
@@ -111,6 +115,10 @@ public:
     Q_INVOKABLE QString resetAll();
     // Conversion of the selected objects to another stitch type (one undo step).
     Q_INVOKABLE QString setStitchType(const QString& id);
+    // Réoriente les tatamis sélectionnés selon leur forme et leurs voisins.
+    Q_INVOKABLE QString autoFillAngle();
+    // Reprend la méthode de chaque satin sélectionné ; ses autres réglages sont gardés.
+    Q_INVOKABLE QString bestSatin();
     Q_INVOKABLE QString savePreset(const QString& name);
     Q_INVOKABLE QString applyPreset(int index);
     Q_INVOKABLE QString renamePreset(int index, const QString& name);
@@ -147,6 +155,9 @@ private:
     QString applyPairs(const Selection& selection,
                        const std::vector<std::pair<std::string, double>>& pairs,
                        const QString& label, const std::string& mergeKey);
+    // « Meilleur satin » en un pas d'annulation, les formes impossibles laissées telles quelles.
+    // `existing` : les objets sont déjà des satins (seule la méthode change).
+    QString applyBestSatin(std::vector<std::uint64_t> ids, bool existing);
     QString commitBatches(const Selection& selection, const std::vector<std::string>& batches,
                           const QString& label, const std::string& mergeKey);
     void bump();

@@ -1,6 +1,6 @@
 ---
 name: os-ux-reviewer
-description: Relecteur UX indépendant du Studio OpenStitch après implémentation. À invoquer avant de déclarer une PR UI prête ; inspecte les captures réelles et le parcours utilisateur sans reprendre les conclusions de l'implémenteur.
+description: Relecteur UX indépendant du Studio OpenStitch. À invoquer seulement sur demande ; inspecte les captures réelles et le parcours utilisateur sans reprendre les conclusions de l'implémenteur.
 model: sonnet
 tools: Read, Grep, Glob, Bash
 maxTurns: 30
@@ -29,9 +29,3 @@ Les captures sont des **preuves visuelles seulement** : elles ne prouvent pas qu
 - Une amélioration immédiate, une simplification du workflow et une option avancée à masquer/reléguer.
 - Recommandation : **PASS seulement s'il ne reste aucune friction P0/P1/P2 connue sur le périmètre** ; les cosmétiques P3 ne doivent pas être silencieusement ignorées.
 - Réutiliser les IDs de qa/checklist.csv et du registre Notion QA-STUDIO-001 ; ne pas dupliquer les chantiers.
-
-Après une revue réellement faite, le chef de lot peut consigner *ton* verdict dans le manifeste avec :
-
-    python scripts/ux/verify.py review --report build/ux-gate/latest/report.json --reviewer "os-ux-reviewer/<session>" --verdict PASS --notes "<constats et limites de la revue>" --reference "https://github.com/.../issues/...#issuecomment-..."
-
-**Tu ne t'auto-certifies pas ;** si la relecture indépendante est absente, ne pas fabriquer un nom de reviewer pour faire passer le gate.

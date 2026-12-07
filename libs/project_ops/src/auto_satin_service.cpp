@@ -6,13 +6,16 @@
 #include "openstitch/project_ops/auto_satin_service.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "openstitch/auto_satin/auto_satin.hpp"
 #include "openstitch/auto_satin/satin_strategy.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
+#include "openstitch/core/parallel.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/stitch_generation/auto_satin_engine.hpp"
 #include "openstitch/vectorization/vectorize.hpp"
@@ -185,6 +188,9 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
             continue;
         }
         plan.columns += res->columns.size();
+        const auto metrics = auto_satin::measure_result(*res);
+        plan.max_crossing_mm = std::max(plan.max_crossing_mm, metrics.max_crossing_mm);
+        plan.crossing_pairs += static_cast<std::size_t>(metrics.crossing_pairs);
         orphan_guides += res->diagnostics.orphan_guides;
         for (const auto& m : res->diagnostics.messages) {
             add_message(plan.messages, m);
@@ -245,6 +251,45 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     }
     plan.accepted = true;
     return plan;
+}
+
+double auto_satin_score(const AutoSatinPlan& plan) {
+    constexpr double kLongStitchMm = 7.0; // au-delà, le fil accroche et le satin se fractionne
+    double score = 100.0 * plan.coverage_ratio;
+    score -= 4.0 * static_cast<double>(plan.columns > 0 ? plan.columns - 1 : 0);
+    score -= 5.0 * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
+    score -= 2.0 * static_cast<double>(plan.crossing_pairs);
+    return score;
+}
+
+Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, ObjectId vector_object,
+                                           const AutoSatinPlanRequest& request) {
+    using S = document::AutoSatinStrategy;
+    constexpr std::array<std::pair<S, bool>, 5> kCandidates{{{S::Skeleton, false},
+                                                             {S::ParallelSweep, false},
+                                                             {S::MedialAxis, false},
+                                                             {S::Guided, false},
+                                                             {S::Skeleton, true}}};
+    // Chaque essai lit le projet constant et écrit sa case ; le choix est séquentiel.
+    std::vector<std::optional<Result<AutoSatinPlan>>> trials(kCandidates.size());
+    parallel_for(kCandidates.size(), [&](std::size_t i) {
+        AutoSatinPlanRequest attempt = request;
+        attempt.strategy = kCandidates[i].first;
+        attempt.compact_axis = kCandidates[i].second;
+        trials[i] = plan_auto_satin(project, vector_object, attempt);
+    });
+    const AutoSatinPlan* best = nullptr;
+    for (const auto& trial : trials) {
+        const auto& plan = *trial;
+        if (plan && plan->accepted &&
+            (best == nullptr || auto_satin_score(*plan) >= auto_satin_score(*best) + 1.0)) {
+            best = &*plan;
+        }
+    }
+    if (best != nullptr) {
+        return *best;
+    }
+    return std::move(*trials.front());
 }
 
 std::optional<SatinWidth> satin_width(const document::Project& project, ObjectId vector_object) {
