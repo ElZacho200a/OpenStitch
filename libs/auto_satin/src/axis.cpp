@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace openstitch::auto_satin::detail {
 
@@ -135,6 +136,101 @@ P2 Axis::position(double s) const {
 }
 
 double Axis::alpha(double s) const {
+    if (smoothed_alpha_.empty()) {
+        return raw_alpha(s);
+    }
+    const double total = length();
+    if (closed_) {
+        s = std::fmod(s, total);
+        if (s < 0.0) {
+            s += total;
+        }
+    }
+    const double x = std::clamp(s, 0.0, total) / smoothed_step_um_;
+    const std::size_t i = std::min(static_cast<std::size_t>(x), smoothed_alpha_.size() - 2);
+    const double f = x - static_cast<double>(i);
+    const double a = smoothed_alpha_[i] + (smoothed_alpha_[i + 1] - smoothed_alpha_[i]) * f;
+    return std::remainder(a, 2.0 * std::numbers::pi);
+}
+
+void Axis::smooth_direction(double half_window_um) {
+    smoothed_alpha_.clear();
+    const double total = length();
+    constexpr double kStep = 100.0;
+    const int n = std::max(1, static_cast<int>(std::ceil(total / kStep)));
+    const double step = total / n;
+    // Deux moyennes mobiles de demi-largeur moitié composent le noyau triangulaire.
+    int radius = empty() ? 0 : static_cast<int>(std::lround(0.5 * half_window_um / step));
+    radius = std::min(radius, closed_ ? (n - 1) / 2 : n);
+    if (radius <= 0) {
+        return;
+    }
+    std::vector<double> angle(static_cast<std::size_t>(n) + 1);
+    angle[0] = raw_alpha(0.0);
+    for (int i = 1; i <= n; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        angle[k] = angle[k - 1] +
+                   std::remainder(raw_alpha(step * i) - angle[k - 1], 2.0 * std::numbers::pi);
+    }
+    const double turn = angle.back() - angle.front(); // axe fermé : un tour entier par période
+
+    // Près d'un bout ouvert, le squelette crochète vers un coin du contour : sur la dernière
+    // demi-largeur, la direction est remplacée par le prolongement de la droite ajustée juste
+    // avant. Un arc y garde sa rotation.
+    if (!closed_) {
+        const int trim = std::min(radius, n / 4);
+        const int span = std::min(2 * radius, n - 2 * trim);
+        const auto extrapolate = [&](int end, int dir) {
+            double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+            for (int j = trim; j <= trim + span; ++j) {
+                const double y = angle[static_cast<std::size_t>(end + dir * j)];
+                sx += j;
+                sy += y;
+                sxx += static_cast<double>(j) * j;
+                sxy += j * y;
+            }
+            const double count = span + 1.0;
+            const double den = count * sxx - sx * sx;
+            const double slope = den > 0.0 ? (count * sxy - sx * sy) / den : 0.0;
+            const double intercept = (sy - slope * sx) / count;
+            for (int j = 0; j < trim; ++j) {
+                angle[static_cast<std::size_t>(end + dir * j)] = intercept + slope * j;
+            }
+        };
+        extrapolate(0, 1);
+        extrapolate(n, -1);
+    }
+
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<double> next(angle.size());
+        const auto at = [&](int i) {
+            if (closed_) {
+                const int w = ((i % n) + n) % n;
+                return angle[static_cast<std::size_t>(w)] + turn * ((i - w) / n);
+            }
+            // Au-delà d'un bout : symétrie centrale, qui conserve une rotation régulière.
+            if (i < 0) {
+                return 2.0 * angle.front() - angle[static_cast<std::size_t>(std::min(-i, n))];
+            }
+            if (i > n) {
+                return 2.0 * angle.back() - angle[static_cast<std::size_t>(std::max(2 * n - i, 0))];
+            }
+            return angle[static_cast<std::size_t>(i)];
+        };
+        for (int i = 0; i <= n; ++i) {
+            double sum = 0.0;
+            for (int j = i - radius; j <= i + radius; ++j) {
+                sum += at(j);
+            }
+            next[static_cast<std::size_t>(i)] = sum / (2 * radius + 1);
+        }
+        angle = std::move(next);
+    }
+    smoothed_alpha_ = std::move(angle);
+    smoothed_step_um_ = step;
+}
+
+double Axis::raw_alpha(double s) const {
     if (closed_) {
         const double half = tangent_window_um_ * 0.5;
         const P2 d = position(s + half) - position(s - half);
