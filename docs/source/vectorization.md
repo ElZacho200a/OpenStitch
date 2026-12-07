@@ -26,6 +26,12 @@ défaut (contour exact). `simplify_pixel_contours` refuse un résultat qui coupe
 trou ou déplace plus de 8 % de sa surface, et réessaie avec une tolérance plus faible. L'auto-
 numérisation et `digitize` gardent les contours exacts. Les étapes plus bas sont celles d'avant #496.
 
+Dans Studio, les courbes sont **actives par défaut** (écart 1,5 px) dès la première génération
+des objets depuis la segmentation, et pas seulement à « Recalculer les formes ». La case
+« Courbes de Bézier » de l'espace Vecteurs et cette génération lisent le même état
+(`studio.satinOptions` : `curves`, `curve_tolerance_px`) ; décochée, les contours restent ceux
+des pixels. La CLI et `digitize` ne changent pas (courbes sur demande).
+
 ### Courbes de Bézier sur ces contours (rétablies le 2026-12-07)
 
 #496 avait aussi retiré l'ajustement des courbes : la case « Courbes de Bézier » de Studio et

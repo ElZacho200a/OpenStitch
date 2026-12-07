@@ -116,8 +116,13 @@ public:
 
 public:
     [[nodiscard]] double precisionMm() const { return precisionMm_; }
-    [[nodiscard]] bool curves() const { return curves_; }
-    [[nodiscard]] double curveTolerancePx() const { return curveTolerancePx_; }
+    // État partagé avec la numérisation depuis la segmentation (`studio.satinOptions`).
+    [[nodiscard]] bool curves() const {
+        return studio_.satinOptions().value(QStringLiteral("curves"), true).toBool();
+    }
+    [[nodiscard]] double curveTolerancePx() const {
+        return studio_.satinOptions().value(QStringLiteral("curve_tolerance_px"), 1.5).toDouble();
+    }
     void setPrecisionMm(double mm);
     void setCurves(bool on);
     void setCurveTolerancePx(double px);
@@ -136,8 +141,6 @@ private:
     [[nodiscard]] std::vector<std::uint64_t> selectedShapeIds() const;
     void say(const QString& text);
     double precisionMm_{0.0};
-    bool curves_{false};
-    double curveTolerancePx_{1.5};
 
     StudioController& studio_;
     QPointer<GpuCanvas> canvas_;
