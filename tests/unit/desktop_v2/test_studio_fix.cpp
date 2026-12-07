@@ -229,9 +229,9 @@ private slots:
         QVERIFY(!rig.fix.reductionReady());
         QCOMPARE(rig.session.undoNames().size(), depth);
     }
-    // Le hotfix #496 conserve les surfaces exactes pour toutes les tolérances.
-    // Les réglages restent acceptés par Studio sans déformer le contour source.
-    void vectorizationKeepsExactContoursForAllPrecisionSettings() {
+    // La tolérance polygonale ne déforme pas les contours exacts (#496) ; la case « Courbes de
+    // Bézier » doit en revanche agir, en une étape annulable, et se défaire en la décochant.
+    void vectorizationCurvesBoxReshapesAndRestoresContours() {
         Rig rig;
         rig.load();
         VectorSpaceController vec(rig.studio);
@@ -242,20 +242,36 @@ private slots:
             }
             return result;
         };
+        const auto curved = [&] {
+            for (const auto& shape : rig.session.project().vector_objects) {
+                for (const auto& set : shape.paths) {
+                    for (const auto& node : set.outer.nodes) {
+                        if (node.tan_out) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
         vec.setPrecisionMm(0.05);
         (void)vec.updateFromSegmentation();
         const auto fine = paths();
         const auto steps = rig.session.historySize();
         QVERIFY(!fine.empty());
+        QVERIFY(!curved());
         vec.setPrecisionMm(1.0);
         QVERIFY(!vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
         QCOMPARE(rig.session.historySize(), steps);
         vec.setCurves(true);
         vec.setCurveTolerancePx(1.5);
-        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(vec.updateFromSegmentation());
+        QVERIFY(curved());
+        QCOMPARE(rig.session.historySize(), steps + 1);
+        vec.setCurves(false);
+        QVERIFY(vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
-        QCOMPARE(rig.session.historySize(), steps);
     }
     // Taille minimale des zones (V1) sur de vraies régions : les petites zones sont masquées en
     // une étape d'annulation, les plus grandes restent ; un seuil sans effet est refusé.

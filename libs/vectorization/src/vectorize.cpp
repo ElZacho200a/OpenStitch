@@ -14,6 +14,7 @@
 
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/clean.hpp"
+#include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/measure.hpp"
 #include "openstitch/geometry/simplify.hpp"
 
@@ -112,7 +113,57 @@ double total_area_um2(const std::vector<geometry::PathSet>& sets) {
     return area;
 }
 
+// Garde-fous de l'ajustement sur un contour de pixels : écart moyen au contour exact (en pixels,
+// rapporté au périmètre) et part de surface déplacée. Un escalier lissé reste sous 0,25 px.
+constexpr double kMaxMeanDeviationPx = 0.4;
+constexpr double kMaxAreaShare = 0.08;
+// Sous cette tolérance, les courbes ne font que suivre les marches : on garde l'exact.
+constexpr double kMinCurveTolerancePx = 0.75;
+
+geometry::PathSet fit_set(const geometry::PathSet& exact, double toleranceUm, double pixelUm) {
+    const auto length = [](const geometry::Path& path) {
+        return geometry::path_length_um(path, Micrometers{100});
+    };
+    double perimeter = length(exact.outer);
+    for (const auto& hole : exact.holes) {
+        perimeter += length(hole);
+    }
+    const double budget = std::min(kMaxMeanDeviationPx * pixelUm * perimeter,
+                                   kMaxAreaShare * geometry::path_set_area_um2(exact));
+    // Tolérance trop forte pour cette forme (trait fin, petit détail) : la diviser plutôt que de
+    // renoncer tout de suite aux courbes.
+    for (double tolerance = toleranceUm; tolerance >= kMinCurveTolerancePx * pixelUm;
+         tolerance /= 2.0) {
+        const auto fit = [&](const geometry::Path& path) {
+            const auto bounded =
+                static_cast<std::int32_t>(std::max(1.0, std::min(tolerance, length(path) / 16.0)));
+            return geometry::fit_curves(path, {.tolerance = Micrometers{bounded}});
+        };
+        geometry::PathSet curved;
+        curved.outer = fit(exact.outer);
+        for (const auto& hole : exact.holes) {
+            curved.holes.push_back(fit(hole));
+        }
+        const auto grown = geometry::difference_polygons({curved}, {exact});
+        const auto lost = geometry::difference_polygons({exact}, {curved});
+        if (grown && lost && total_area_um2(*grown) + total_area_um2(*lost) <= budget) {
+            return curved;
+        }
+    }
+    return exact;
+}
+
 } // namespace
+
+void fit_pixel_curves(std::vector<geometry::PathSet>& sets, Micrometers tolerance,
+                      Millimeters mm_per_px) {
+    if (tolerance.value <= 0) {
+        return;
+    }
+    for (auto& set : sets) {
+        set = fit_set(set, static_cast<double>(tolerance.value), mm_per_px.value * 1000.0);
+    }
+}
 
 bool is_overlap_grown_contour(const std::vector<geometry::PathSet>& current,
                               const std::vector<geometry::PathSet>& raw, Micrometers max_band) {
@@ -305,6 +356,30 @@ vectorize_impl(const segmentation::Segmentation& seg, RegionId id, const Vectori
     }
     if (task.cancelled()) {
         return cancelled_error();
+    }
+    if (options.curve_tolerance.value > 0) {
+        // Région « de détail » (zones peintes) : tolérance réduite.
+        double factor = 1.0;
+        if (options.detail_mask != nullptr && options.detail_mask->matches(seg.width, seg.height)) {
+            std::uint64_t weight = 0;
+            std::uint64_t pixels = 0;
+            for (int y = 0; y < mask.rows; ++y) {
+                for (int x = 0; x < mask.cols; ++x) {
+                    if (mask.ptr<std::uint8_t>(y)[x] != 0) {
+                        weight +=
+                            options.detail_mask->weights[static_cast<std::size_t>(y + y0) * width +
+                                                         static_cast<std::size_t>(x + x0)];
+                        ++pixels;
+                    }
+                }
+            }
+            if (pixels > 0 && weight >= 128ULL * pixels) {
+                factor = std::clamp(options.detail_tolerance_factor, 0.05, 1.0);
+            }
+        }
+        const auto tolerance = static_cast<std::int32_t>(
+            std::lround(static_cast<double>(options.curve_tolerance.value) * factor));
+        fit_pixel_curves(*sets, Micrometers{tolerance}, options.mm_per_px);
     }
     return sets;
 }

@@ -80,6 +80,8 @@ void grow_fills_under_strokes(std::vector<Result<std::vector<geometry::PathSet>>
         all.insert(all.end(), extra->begin(), extra->end());
         if (auto merged = geometry::union_polygons(all); merged && !merged->empty()) {
             *fills[i] = std::move(*merged);
+            // L'union aplatit les courbes : les réajuster.
+            vectorization::fit_pixel_curves(*fills[i], options.curve_tolerance, options.mm_per_px);
         }
     });
 }
