@@ -60,6 +60,16 @@ if ($Preset -ne "msvc") {
 }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
+# Taille annoncée avant la copie (indicative : un échec de mesure ne bloque pas le seed).
+try {
+    $size = 0L
+    foreach ($f in ([System.IO.DirectoryInfo]$srcBuild).EnumerateFiles('*', 'AllDirectories')) {
+        $size += $f.Length
+    }
+    Write-Host ("[seed] taille de la source : {0:N1} Go" -f ($size / 1GB))
+} catch {
+    Write-Host "[seed] taille de la source non mesurée : $($_.Exception.Message)"
+}
 Write-Host "[seed] copie $srcBuild -> $dstBuild"
 & robocopy $srcBuild $dstBuild /E /MT:16 /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy a échoué (code $LASTEXITCODE)" }
@@ -157,7 +167,14 @@ $oldGuids = Get-ProjectGuids $dstBuild
 if (-not $SkipConfigure) {
     Push-Location $Target
     try {
-        & cmake --preset $Preset *> (Join-Path $dstBuild "seed-configure.log")
+        # PowerShell 5.1 : rediriger le stderr d'un exécutable sous "Stop" lève un
+        # NativeCommandError dès la première ligne (qsb en écrit même en cas de succès).
+        # Seul le code de sortie de cmake fait foi.
+        & {
+            $ErrorActionPreference = "Continue"
+            & cmake --preset $Preset 2>&1 | ForEach-Object { "$_" } |
+                Set-Content -LiteralPath (Join-Path $dstBuild "seed-configure.log") -Encoding UTF8
+        }
         if ($LASTEXITCODE -ne 0) { throw "cmake --preset $Preset a échoué (voir $dstBuild\seed-configure.log)" }
     } finally { Pop-Location }
 }
