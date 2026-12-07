@@ -46,4 +46,15 @@ ServiceResult hideSmallerThan(DocumentSession& session, double minAreaMm2);
 // Nombre d'objets cachés (pour griser « Tout afficher » quand il n'y a rien à faire).
 [[nodiscard]] std::size_t hiddenObjectCount(const document::Project& project);
 
+// Les filtres cachent des objets de BRODERIE ; l'espace Vecteur manipule des FORMES. Par forme,
+// dans l'ordre de `project.vector_objects` : vrai si son calque est caché, ou si elle est brodée et
+// que toutes ses broderies sont cachées. Ne tient pas compte de `VectorObject::visible` : une forme
+// est montrée si `shape.visible` ET non masquée.
+[[nodiscard]] std::vector<bool> shapesHiddenByDisplay(const document::Project& project);
+
+// Broderie qui désigne une forme dans la sélection : la première visible, sinon la première ;
+// nullptr si la forme n'est pas brodée.
+[[nodiscard]] const document::EmbroideryObject* embroideryOfShape(const document::Project& project,
+                                                                  ObjectId shape);
+
 } // namespace openstitch::desktop_v2

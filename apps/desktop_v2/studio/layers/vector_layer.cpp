@@ -13,6 +13,8 @@
 #include <cmath>
 #include <utility>
 
+#include "display_filters.hpp"
+
 namespace openstitch::desktop_v2::studio {
 
 namespace {
@@ -151,8 +153,17 @@ void appendOutline(std::vector<StudioVertex>& out, const VectorShape& shape) {
 
 } // namespace
 
+std::vector<document::VectorObject> VectorLayer::displayedShapes(const document::Project& project) {
+    auto shapes = project.vector_objects;
+    const auto hidden = shapesHiddenByDisplay(project);
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        shapes[i].visible = shapes[i].visible && !hidden[i];
+    }
+    return shapes;
+}
+
 std::shared_ptr<const VectorLayer> VectorLayer::build(const document::Project& project) {
-    return build(project.vector_objects);
+    return build(displayedShapes(project));
 }
 
 std::shared_ptr<const VectorLayer>
