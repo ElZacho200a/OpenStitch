@@ -660,6 +660,19 @@ std::vector<double> bend_cuts(const Axis& axis, double window, double threshold_
     return cuts;
 }
 
+constexpr double kBendWindowFloorUm = 600.0;
+// Demi-fenêtre de lissage de la direction des fils, en rayons moyens de la colonne.
+constexpr double kDirectionWindowRadii = 2.0;
+
+// Un coin franc concentre son virage sur une demi-largeur ; une courbe, même serrée, l'étale.
+// La direction est d'abord lissée à la même échelle pour ignorer l'ondulation du bord.
+bool has_sharp_corner(const Axis& axis, double mean_radius) {
+    constexpr double kCornerRad = 70.0 * std::numbers::pi / 180.0;
+    Axis probe = axis;
+    probe.smooth_direction(0.5 * mean_radius);
+    return !bend_cuts(probe, std::max(kBendWindowFloorUm, 0.5 * mean_radius), kCornerRad).empty();
+}
+
 // Arbre de boîtes sur les segments consécutifs d'une polyligne de cellule : chaque nœud couvre
 // une plage de segments et leur boîte englobante. Le rognage aux cellules mesure des centaines
 // de distances point-polyligne par traversée, sur des axes échantillonnés tous les 50 µm (jusqu'à
@@ -1261,7 +1274,6 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
                                 "allongee) : non eligible a l'auto-satin par squelette");
     }
 
-    const double window_floor = 600.0;
     const double bend_rad = params.bend_threshold_deg * std::numbers::pi / 180.0;
 
     // Axes de chaîne, coupe aux coudes, morceaux.
@@ -1274,6 +1286,16 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
         Axis axis = c.closed ? Axis::build_closed(c.points, AxisParams{})
                              : Axis::build(c.points, AxisParams{});
         const std::size_t first = pieces.size();
+        double meanRadius = 0.0;
+        for (double r : c.radii) {
+            meanRadius += r;
+        }
+        meanRadius = c.radii.empty() ? 500.0 : meanRadius / static_cast<double>(c.radii.size());
+        // Sans coin franc, les fils suivent une direction lissée à l'échelle de la largeur et
+        // la colonne reste d'un seul tenant. Un coin franc garde la coupe en onglet.
+        const bool corner = !c.closed && has_sharp_corner(axis, meanRadius);
+        const double smoothing = corner ? 0.0 : kDirectionWindowRadii * meanRadius;
+        axis.smooth_direction(smoothing);
         if (!axis.empty() && c.closed) {
             Piece piece;
             piece.axis = axis;
@@ -1286,14 +1308,12 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             }
             pieces.push_back(std::move(piece));
         } else if (!axis.empty()) {
-            double meanRadius = 0.0;
-            for (double r : c.radii) {
-                meanRadius += r;
-            }
-            meanRadius = c.radii.empty() ? 500.0 : meanRadius / static_cast<double>(c.radii.size());
             std::vector<double> bounds{0.0};
-            for (double cut : bend_cuts(axis, std::max(window_floor, meanRadius), bend_rad)) {
-                bounds.push_back(cut);
+            if (corner) {
+                for (double cut :
+                     bend_cuts(axis, std::max(kBendWindowFloorUm, meanRadius), bend_rad)) {
+                    bounds.push_back(cut);
+                }
             }
             bounds.push_back(axis.length());
             for (std::size_t b = 0; b + 1 < bounds.size(); ++b) {
@@ -1309,6 +1329,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
                 if (piece.axis.empty()) {
                     continue;
                 }
+                piece.axis.smooth_direction(smoothing);
                 piece.chain = ci;
                 piece.chain_offset = bounds[b];
                 piece.extend_start = b == 0 && c.free_start;

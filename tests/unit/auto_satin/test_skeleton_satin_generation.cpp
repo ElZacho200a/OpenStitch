@@ -358,3 +358,45 @@ TEST_CASE("generation: rerouting satin reuses preparation and matches a cold res
         CHECK(cold->commands[i].pass == rerouted->commands[i].pass);
     }
 }
+
+// Bande courbe large (5 mm, rayon 10 mm) au contour ondulé de ±0,25 mm, comme un bord issu
+// d'une image : la direction des fils suivait chaque ondulation et partait en éventails.
+TEST_CASE("generation: bord ondule d'une bande large, fils sans eventail", "[skeleton_satin]") {
+    geometry::PathSet region;
+    std::vector<Vec2um> inner;
+    for (int i = 0; i <= 60; ++i) {
+        const double a = std::numbers::pi * (1.0 - i / 60.0);
+        const double half = (i % 6 < 3 ? 2625.0 : 2375.0);
+        const auto at = [a](double r) {
+            return Vec2um{{static_cast<std::int32_t>(r * std::cos(a))},
+                          {static_cast<std::int32_t>(r * std::sin(a))}};
+        };
+        region.outer.nodes.push_back({at(10000.0 + half)});
+        inner.push_back(at(10000.0 - half));
+    }
+    for (auto it = inner.rbegin(); it != inner.rend(); ++it) {
+        region.outer.nodes.push_back({*it});
+    }
+
+    as::SkeletonSatinParameters params;
+    params.measure_coverage = true;
+    const auto result = as::generate_skeleton_satin(region, params);
+    REQUIRE(result.has_value());
+    REQUIRE(result->columns.size() == 1);
+    CHECK(result->diagnostics.pieces == 1);
+    CHECK(result->diagnostics.fan_chords == 0);
+    CHECK(result->diagnostics.coverage_ratio > 0.99);
+
+    const auto& chords = result->columns.front().crossings;
+    double worst = 0.0;
+    for (std::size_t i = 1; i < chords.size(); ++i) {
+        const auto angle = [&](std::size_t k) {
+            return std::atan2(static_cast<double>(chords[k].b.y.value - chords[k].a.y.value),
+                              static_cast<double>(chords[k].b.x.value - chords[k].a.x.value));
+        };
+        worst =
+            std::max(worst, std::abs(std::remainder(angle(i) - angle(i - 1), std::numbers::pi)));
+    }
+    // Avant correctif : 14 degrés entre deux fils voisins ; un arc régulier en demande 2.
+    CHECK(worst * 180.0 / std::numbers::pi < 8.0);
+}

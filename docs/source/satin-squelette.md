@@ -654,3 +654,31 @@ changeait plus les points. La construction n'est désormais utilisée que si au 
 extrémité s'écarte de plus de 10 degrés de la perpendiculaire aux rails ; sinon le guide
 oriente les fils comme avant. Sur un vrai biseau, le guide continue de ne servir qu'à
 choisir les deux rails.
+## Fils en éventail sur les colonnes larges (2026-12-07)
+
+*État : corrigé, testé ; non validé sur machine.*
+
+**Symptôme.** En squelette comme en axe médian, les fils d'une colonne large et courbe partaient
+en paquets convergeant vers un point, avec des changements brusques de direction.
+
+**Cause racine.** Les fils sont perpendiculaires à la tangente de l'axe, mesurée sur 0,6 mm quelle
+que soit la largeur. Une ondulation du bord de quelques dixièmes de millimètre suffisait à faire
+pivoter des fils de 5 mm. S'y ajoutait la coupe aux coudes (virage ≥ 35°), qui découpait aussi les
+courbes régulières et raccordait les morceaux par un éventail pivotant autour d'un point.
+
+**Correctif.** Dans `finish_from_chains`, une chaîne sans coin franc a sa direction lissée sur
+± 2 rayons moyens (`Axis::smooth_direction`) et n'est plus coupée. Les positions de l'axe ne
+changent pas. Un coin franc (virage ≥ 70° concentré sur une demi-largeur) garde le comportement
+précédent : coupe en onglet et éventail.
+
+**Mesure** (bande courbe de 5 mm au bord ondulé, squelette) : écart maximal entre deux fils
+voisins de 14° à 6°, cordes raccourcies de 46 à 0, couverture estimée de 98,5 à 99,7 %. Test :
+`generation: bord ondule d'une bande large, fils sans eventail`.
+
+**Rejeté.** Lisser aussi les chaînes à coin franc : l'éventail du « E » passait de 18 à 42 cordes.
+Remplacer la direction sur deux demi-largeurs à chaque bout : jusqu'à 4 % de couverture perdue.
+
+**Limites.** Un petit éventail peut rester à un bout où le squelette crochète vers un coin. Sur un
+contour très découpé, le squelette reste fragmenté en branches et la couverture estimée peut
+baisser de quelques points (96,1 à 92,8 % sur la bande crantée de repro) ; l'axe médian y est
+préférable.

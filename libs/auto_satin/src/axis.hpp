@@ -36,6 +36,12 @@ public:
     // (`position` et `alpha` prennent s modulo la longueur) et lissé circulairement.
     static Axis build_closed(const std::vector<P2>& raw, const AxisParams& params);
 
+    // Lisse la direction rendue par `alpha` sur ± `half_window_um` (noyau triangulaire sur
+    // l'angle déroulé), sans toucher aux positions. La tangente brute suit la moindre ondulation
+    // du bord ; sur une colonne large, quelques degrés font converger les fils en éventail.
+    // Une rotation régulière (arc) est conservée, y compris aux extrémités.
+    void smooth_direction(double half_window_um);
+
     [[nodiscard]] bool closed() const { return closed_; }
 
     [[nodiscard]] bool empty() const { return points_.size() < 2; }
@@ -53,6 +59,9 @@ public:
 private:
     std::vector<P2> points_;
     std::vector<double> cumulative_;
+    std::vector<double> smoothed_alpha_; // angle déroulé à pas constant ; vide : pas de lissage
+    double smoothed_step_um_{0.0};
+    [[nodiscard]] double raw_alpha(double s) const;
     double tangent_window_um_{600.0};
     bool closed_{false};
 };
