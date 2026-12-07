@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "display_filters.hpp"
 #include "gpu_canvas.hpp"
 #include "openstitch/autodigitize/autodigitize.hpp"
 #include "openstitch/autodigitize/vector_convert.hpp"
@@ -27,16 +28,6 @@ namespace openstitch::desktop_v2::studio {
 
 namespace {
 
-const document::EmbroideryObject* embroideryOf(const document::Project& project,
-                                               std::uint64_t vectorId) {
-    for (const auto& object : project.embroidery_objects) {
-        if (object.source_vector.value == vectorId) {
-            return &object;
-        }
-    }
-    return nullptr;
-}
-
 // Revectorisation partagée avec l'opération `vectorize_segmentation` (project_ops).
 project_ops::RevectorizePlan revectorize(const document::Project& project, double simplifyMm,
                                          bool curves, double curveTolerancePx) {
@@ -51,7 +42,9 @@ project_ops::RevectorizePlan revectorize(const document::Project& project, doubl
 std::vector<std::uint64_t> vectorVisualKeys(const document::Project& project) {
     std::vector<std::uint64_t> keys;
     keys.reserve(project.vector_objects.size());
-    for (const auto& object : project.vector_objects) {
+    const auto hidden = shapesHiddenByDisplay(project);
+    for (std::size_t index = 0; index < project.vector_objects.size(); ++index) {
+        const auto& object = project.vector_objects[index];
         std::uint64_t key = 14695981039346656037ULL;
         const auto mix = [&](std::uint64_t value) {
             for (unsigned byte = 0; byte < 8; ++byte) {
@@ -60,7 +53,7 @@ std::vector<std::uint64_t> vectorVisualKeys(const document::Project& project) {
             }
         };
         mix(object.id.value);
-        mix(object.visible ? 1 : 0);
+        mix(object.visible && !hidden[index] ? 1 : 0);
         mix(object.locked ? 1 : 0);
         mix(object.source_region ? object.source_region->value : 0);
         for (const auto color : object.rgb) {
@@ -206,7 +199,7 @@ void VectorSpaceController::startAsyncBuild(std::vector<std::uint64_t> keys) {
     pendingVisualKeys_ = keys;
     // Copie immuable des seules formes : le worker ne touche jamais au document vivant.
     auto shapes = std::make_shared<const std::vector<document::VectorObject>>(
-        studio_.session().project().vector_objects);
+        VectorLayer::displayedShapes(studio_.session().project()));
     // Le GPU dessine les triangles ; seul le backend logiciel (ou un canevas pas encore affiché)
     // a besoin de l'image.
     const bool software = !canvas_ || !canvas_->rhiBackend();
@@ -367,7 +360,7 @@ QString VectorSpaceController::pickAt(double x, double y, double toleranceMm, bo
     }
     const auto id = QString::number(*hit);
     if (keepSelected) {
-        const auto* object = embroideryOf(studio_.session().project(), *hit);
+        const auto* object = embroideryOfShape(studio_.session().project(), ObjectId{*hit});
         const Target target = object ? Target{TargetKind::EmbroideryObject, object->id.value}
                                      : Target{TargetKind::VectorObject, *hit};
         if (studio_.session().selection().contains(target)) {
@@ -391,7 +384,7 @@ void VectorSpaceController::selectShape(const QString& id, bool toggle) {
         studio_.selectTextBlock(QString::number(shape->text_owner->value))) {
         return;
     }
-    const auto* object = embroideryOf(session.project(), vectorId);
+    const auto* object = embroideryOfShape(session.project(), ObjectId{vectorId});
     const Target target = object ? Target{TargetKind::EmbroideryObject, object->id.value}
                                  : Target{TargetKind::VectorObject, vectorId};
     if (toggle) {
@@ -423,7 +416,7 @@ QVariantMap VectorSpaceController::selectedShape() const {
     const auto* source = project.findImageSource(shape->source_image);
     const bool regionExists = hasSource && source != nullptr && source->segmentation &&
                               source->segmentation->find(*shape->source_region) != nullptr;
-    const auto* object = embroideryOf(project, ids.back());
+    const auto* object = embroideryOfShape(project, ObjectId{ids.back()});
     // Calque effectif de la forme (le sien, ou celui du fond si invalide/inconnu) : affiché dans
     // le panneau pour que le calque de la forme sélectionnée ne soit jamais à deviner.
     const auto* calque = project.calqueOfShape(shape->id);
