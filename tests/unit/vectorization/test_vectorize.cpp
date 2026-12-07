@@ -149,24 +149,105 @@ image::Image disc_image(int size, int r, int hole) {
     return img;
 }
 
+std::size_t total_nodes(const std::vector<geometry::PathSet>& sets) {
+    std::size_t n = 0;
+    for (const auto& s : sets) {
+        n += s.outer.nodes.size();
+        for (const auto& h : s.holes) {
+            n += h.nodes.size();
+        }
+    }
+    return n;
+}
+
+bool has_curve(const std::vector<geometry::PathSet>& sets) {
+    return std::any_of(sets.begin(), sets.end(), [](const geometry::PathSet& set) {
+        return std::any_of(set.outer.nodes.begin(), set.outer.nodes.end(),
+                           [](const auto& node) { return node.tan_out.has_value(); });
+    });
+}
+
 } // namespace
 
-TEST_CASE("courbes : repli exact si le disque serait deforme") {
+TEST_CASE("courbes : un disque tient en 3 fois moins de noeuds, aire conservee") {
     const auto seg =
         segmentation::segment(disc_image(240, 100, 0), {.max_colors = 2, .min_region_px = 1});
     REQUIRE(seg.has_value());
     const auto red = segmentation::region_at(*seg, 120, 120);
     REQUIRE(red.has_value());
 
-    const VectorizeOptions exact{.mm_per_px = Millimeters{0.2646},
-                                 .simplify_tolerance = Micrometers{0}};
-    auto curved = exact;
-    curved.curve_tolerance = Micrometers{400};
+    const VectorizeOptions exact{.mm_per_px = Millimeters{0.2646}};
     const auto a = vectorize_region(*seg, *red, exact);
-    const auto b = vectorize_region(*seg, *red, curved);
     REQUIRE(a.has_value());
+    CHECK_FALSE(has_curve(*a));
+    // Toute la plage du curseur de Studio doit agir (1,5 px par defaut, jusqu'a 10 px).
+    for (const int toleranceUm : {400, 800, 2646}) {
+        auto curved = exact;
+        curved.curve_tolerance = Micrometers{toleranceUm};
+        const auto b = vectorize_region(*seg, *red, curved);
+        REQUIRE(b.has_value());
+        REQUIRE(b->size() == 1);
+        CHECK(has_curve(*b));
+        CHECK(total_nodes(*b) * 3 <= total_nodes(*a));
+        const double area = geometry::path_set_area_um2((*a)[0]);
+        CHECK(std::abs(geometry::path_set_area_um2((*b)[0]) - area) < 0.02 * area);
+    }
+}
+
+TEST_CASE("tolerance polygonale : sur demande, moins de noeuds, forme conservee") {
+    const auto seg =
+        segmentation::segment(disc_image(240, 100, 50), {.max_colors = 2, .min_region_px = 1});
+    REQUIRE(seg.has_value());
+    const auto red = segmentation::region_at(*seg, 120, 20);
+    REQUIRE(red.has_value());
+
+    VectorizeOptions options{.mm_per_px = Millimeters{0.2646},
+                             .simplify_tolerance = Micrometers{400}};
+    const auto exact = vectorize_region(*seg, *red, options);
+    options.simplify_polygons = true;
+    const auto reduced = vectorize_region(*seg, *red, options);
+    REQUIRE(exact.has_value());
+    REQUIRE(reduced.has_value());
+    REQUIRE(reduced->size() == 1);
+    CHECK((*reduced)[0].holes.size() == 1);
+    CHECK_FALSE(has_curve(*reduced));
+    CHECK(total_nodes(*reduced) * 3 <= total_nodes(*exact));
+    const double area = geometry::path_set_area_um2((*exact)[0]);
+    CHECK(std::abs(geometry::path_set_area_um2((*reduced)[0]) - area) <= 0.08 * area);
+}
+
+TEST_CASE("courbes : un trait d'un pixel reste exact") {
+    segmentation::Segmentation seg;
+    seg.width = 40;
+    seg.height = 40;
+    seg.labels.assign(40 * 40, 0u);
+    for (int i = 2; i < 38; ++i) { // escalier diagonal d'un pixel de large
+        seg.labels[static_cast<std::size_t>(i * 40 + i)] = 1u;
+        seg.labels[static_cast<std::size_t>(i * 40 + i + 1)] = 1u;
+    }
+    segmentation::Region region;
+    region.id = RegionId{1};
+    region.pixel_count = 72;
+    seg.region_slots.push_back(region);
+
+    const VectorizeOptions exact{.mm_per_px = Millimeters{1.0}};
+    auto curved = exact;
+    curved.curve_tolerance = Micrometers{3000};
+    const auto a = vectorize_region(seg, RegionId{1}, exact);
+    const auto b = vectorize_region(seg, RegionId{1}, curved);
+    auto reduced = exact;
+    reduced.simplify_polygons = true;
+    reduced.simplify_tolerance = Micrometers{2000};
+    const auto c = vectorize_region(seg, RegionId{1}, reduced);
+    REQUIRE(c.has_value());
+    REQUIRE(a.has_value());
+    REQUIRE(c->size() == a->size());
+    CHECK(std::abs(geometry::path_set_area_um2((*c)[0]) - geometry::path_set_area_um2((*a)[0])) <=
+          0.08 * geometry::path_set_area_um2((*a)[0]));
     REQUIRE(b.has_value());
-    CHECK(*a == *b);
+    const double area = geometry::path_set_area_um2((*a)[0]);
+    REQUIRE(b->size() == a->size());
+    CHECK(std::abs(geometry::path_set_area_um2((*b)[0]) - area) <= 0.08 * area);
 }
 
 TEST_CASE("courbes : un anneau garde son trou, resultat deterministe, defaut inchange") {
@@ -187,12 +268,13 @@ TEST_CASE("courbes : un anneau garde son trou, resultat deterministe, defaut inc
     CHECK((*a)[0].holes.size() == 1);
     CHECK(*a == *b);
 
-    // Les deux réglages conservent les mêmes frontières exactes.
+    CHECK(has_curve(*a));
+    // curve_tolerance = 0 (defaut) : frontieres exactes, sans tangente.
     const VectorizeOptions legacy{.mm_per_px = Millimeters{0.2646},
                                   .simplify_tolerance = Micrometers{400}};
     const auto p = vectorize_region(*seg, *red, legacy);
     REQUIRE(p.has_value());
-    CHECK(*p == *a);
+    CHECK_FALSE(has_curve(*p));
 }
 
 TEST_CASE("vectorize_region : annulation avant calcul sans geometrie partielle", "[task]") {

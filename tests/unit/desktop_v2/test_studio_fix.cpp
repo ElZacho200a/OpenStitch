@@ -229,9 +229,9 @@ private slots:
         QVERIFY(!rig.fix.reductionReady());
         QCOMPARE(rig.session.undoNames().size(), depth);
     }
-    // Le hotfix #496 conserve les surfaces exactes pour toutes les tolérances.
-    // Les réglages restent acceptés par Studio sans déformer le contour source.
-    void vectorizationKeepsExactContoursForAllPrecisionSettings() {
+    // La tolérance et la case « Courbes de Bézier » agissent chacune en une étape annulable ;
+    // tolérance à 0 et case décochée redonnent les contours exacts des pixels.
+    void vectorizationPrecisionSettingsReshapeAndRestoreContours() {
         Rig rig;
         rig.load();
         VectorSpaceController vec(rig.studio);
@@ -242,20 +242,50 @@ private slots:
             }
             return result;
         };
-        vec.setPrecisionMm(0.05);
+        const auto curved = [&] {
+            for (const auto& shape : rig.session.project().vector_objects) {
+                for (const auto& set : shape.paths) {
+                    for (const auto& node : set.outer.nodes) {
+                        if (node.tan_out) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        const auto nodes = [&] {
+            std::size_t count = 0;
+            for (const auto& shape : paths()) {
+                for (const auto& set : shape) {
+                    count += set.outer.nodes.size();
+                }
+            }
+            return count;
+        };
+        vec.setPrecisionMm(0.0);
         (void)vec.updateFromSegmentation();
         const auto fine = paths();
+        const auto fineNodes = nodes();
         const auto steps = rig.session.historySize();
         QVERIFY(!fine.empty());
+        QVERIFY(!curved());
         vec.setPrecisionMm(1.0);
-        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(vec.updateFromSegmentation());
+        QVERIFY(nodes() < fineNodes);
+        QVERIFY(!curved());
+        QCOMPARE(rig.session.historySize(), steps + 1);
+        vec.setPrecisionMm(0.0);
+        QVERIFY(vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
-        QCOMPARE(rig.session.historySize(), steps);
         vec.setCurves(true);
         vec.setCurveTolerancePx(1.5);
-        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(vec.updateFromSegmentation());
+        QVERIFY(curved());
+        QCOMPARE(rig.session.historySize(), steps + 3);
+        vec.setCurves(false);
+        QVERIFY(vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
-        QCOMPARE(rig.session.historySize(), steps);
     }
     // Taille minimale des zones (V1) sur de vraies régions : les petites zones sont masquées en
     // une étape d'annulation, les plus grandes restent ; un seuil sans effet est refusé.

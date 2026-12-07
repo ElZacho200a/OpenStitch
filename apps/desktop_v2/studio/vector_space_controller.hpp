@@ -135,7 +135,7 @@ private:
     void startAsyncBuild(std::vector<std::uint64_t> keys);
     [[nodiscard]] std::vector<std::uint64_t> selectedShapeIds() const;
     void say(const QString& text);
-    double precisionMm_{0.2};
+    double precisionMm_{0.0};
     bool curves_{false};
     double curveTolerancePx_{1.5};
 

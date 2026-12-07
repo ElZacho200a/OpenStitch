@@ -105,7 +105,7 @@ ColumnLayout {
             objectName: "vectorPrecisionSlider"
             Layout.fillWidth: true
             from: 0.0; to: 2.0; stepSize: 0.01
-            value: panel.stage ? panel.stage.precisionMm : 0.2
+            value: panel.stage ? panel.stage.precisionMm : 0.0
             Accessible.name: qsTr("Tolérance de simplification en millimètres")
             onMoved: panel.stage.precisionMm = value
         }

@@ -821,7 +821,7 @@ private slots:
         open(rig);
         enterSpace(rig);
         QSignalSpy options(&rig.stage, &VectorSpaceController::optionsChanged);
-        QCOMPARE(rig.stage.precisionMm(), 0.2);
+        QCOMPARE(rig.stage.precisionMm(), 0.0); // défaut : contour exact
         QVERIFY(!rig.stage.curves());
         rig.stage.setPrecisionMm(0.05);
         QCOMPARE(rig.stage.precisionMm(), 0.05);

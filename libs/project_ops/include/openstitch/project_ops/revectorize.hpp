@@ -24,7 +24,7 @@ inline constexpr double kCurveToleranceMinPx = 0.1;
 inline constexpr double kCurveToleranceMaxPx = 10.0;
 
 struct RevectorizeOptions {
-    double precision_mm{0.2};       // tolérance de simplification des contours
+    double precision_mm{0.0};       // tolérance de simplification ; 0 = contour exact des pixels
     bool curves{false};             // ajuster des courbes de Bézier
     double curve_tolerance_px{1.5}; // tolérance de l'ajustement, en pixels de l'image
     // Calque image à revectoriser ; absent = l'image active (identifiant invalide = l'original).

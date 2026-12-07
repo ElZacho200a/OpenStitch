@@ -20,9 +20,22 @@ La vectorisation renvoie l'union des cellules entières, aux arrondis en µm pr�
 Un pixel de bord n'entraîne aucun retrait d'un demi-pixel ; deux régions voisines
 partagent la même frontière. Les segments horizontaux sont regroupés en rectangles,
 unis avec Clipper2, puis seuls les nœuds strictement colinéaires sont retirés.
-Les tolérances polygonales/Bézier restent acceptées par l'API et Studio, mais ne
-modifient actuellement pas les contours. Les descriptions d'approximation ci-dessous
-concernent l'algorithme antérieur au hotfix et les utilitaires géométriques disponibles.
+La simplification polygonale est désormais **sur demande** (`simplify_polygons`) : c'est le
+curseur « Tolérance (mm) » de Studio et `precision_mm` de `vectorize_segmentation`, à 0 par
+défaut (contour exact). `simplify_pixel_contours` refuse un résultat qui coupe la forme, perd un
+trou ou déplace plus de 8 % de sa surface, et réessaie avec une tolérance plus faible. L'auto-
+numérisation et `digitize` gardent les contours exacts. Les étapes plus bas sont celles d'avant #496.
+
+### Courbes de Bézier sur ces contours (rétablies le 2026-12-07)
+
+#496 avait aussi retiré l'ajustement des courbes : la case « Courbes de Bézier » de Studio et
+`--curve-tolerance` n'avaient plus aucun effet. Avec `curve_tolerance > 0`, `fit_pixel_curves`
+ajuste de nouveau chaque contour exact par `geometry::fit_curves`, sous garde-fou : la surface
+déplacée doit rester sous 0,4 px en moyenne le long du périmètre et sous 8 % de la forme.
+Sinon la tolérance est divisée par deux ; sous 0,75 px, la forme reste exacte (trait d'un
+pixel, petit détail). Les zones de détail peintes divisent la tolérance par deux. Deux régions
+voisines sont ajustées séparément : avec les courbes, leur frontière commune n'est plus
+strictement partagée.
 
 Les consommateurs doivent utiliser ce contrat : le recouvrement tatami élargit chaque
 région de la valeur demandée, sans compensation de demi-pixel ; les seuils de fusion

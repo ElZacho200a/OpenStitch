@@ -80,6 +80,14 @@ void grow_fills_under_strokes(std::vector<Result<std::vector<geometry::PathSet>>
         all.insert(all.end(), extra->begin(), extra->end());
         if (auto merged = geometry::union_polygons(all); merged && !merged->empty()) {
             *fills[i] = std::move(*merged);
+            // L'union défait l'ajustement (courbes aplaties, marches ajoutées) : le refaire.
+            if (options.curve_tolerance.value > 0) {
+                vectorization::fit_pixel_curves(*fills[i], options.curve_tolerance,
+                                                options.mm_per_px);
+            } else if (options.simplify_polygons) {
+                vectorization::simplify_pixel_contours(*fills[i], options.simplify_tolerance,
+                                                       options.mm_per_px);
+            }
         }
     });
 }
@@ -135,7 +143,8 @@ RevectorizePlan revectorize(const document::Project& project, const RevectorizeO
             opt.curves ? Micrometers{static_cast<std::int32_t>(
                              std::lround(opt.curve_tolerance_px * source.mm_per_px.value * 1000.0))}
                        : Micrometers{0},
-        .detail_mask = &source.detail_mask};
+        .detail_mask = &source.detail_mask,
+        .simplify_polygons = true};
     auto results = vectorization::vectorize_regions(*fills, ids, options);
     if (linework && linework->has_linework && !linework->strokes.labels.empty()) {
         grow_fills_under_strokes(results, linework->strokes, options);
@@ -615,7 +624,7 @@ void register_step_ops(std::vector<OpSpec>& out) {
         "Étape Vecteurs : crée ou met à jour une forme vectorielle par région de la "
         "segmentation (comme « Mettre à jour depuis la segmentation » dans Studio).",
         {{"precision_mm", "number", "mm",
-          "simplification des contours (défaut 0,2 ; 0 = contour brut)", false, "[0 ; 2]"},
+          "simplification des contours (défaut 0 = contour exact des pixels)", false, "[0 ; 2]"},
          {"curves", "boolean", "", "ajuster des courbes (défaut faux)", false, ""},
          {"curve_tolerance_px", "number", "px", "tolérance des courbes (défaut 1,5)", false,
           "[0.1 ; 10]"},
