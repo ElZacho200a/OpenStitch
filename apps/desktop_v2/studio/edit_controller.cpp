@@ -16,6 +16,7 @@
 #include <string>
 
 #include "arrange_batch.hpp"
+#include "display_filters.hpp"
 #include "document_services.hpp"
 #include "edit_batch.hpp"
 #include "inspector_model.hpp"
@@ -548,22 +549,25 @@ int EditController::selectRect(double x0, double y0, double x1, double y1, bool 
 }
 
 namespace {
-// Forme saisissable au canevas Vecteur : affichée (forme et calque visibles) et non verrouillée.
-bool selectableShape(const document::Project& project, const document::VectorObject& shape) {
-    const auto* calque = project.calqueOfShape(shape.id);
-    return shape.visible && (calque == nullptr || calque->visible) &&
-           !project.shapeEditLocked(shape.id);
+// Formes saisissables au canevas Vecteur, dans l'ordre du document : montrées (ni cachées, ni
+// masquées par un filtre ou un calque) et non verrouillées.
+std::vector<const document::VectorObject*> selectableShapes(const document::Project& project) {
+    const auto hidden = shapesHiddenByDisplay(project);
+    std::vector<const document::VectorObject*> out;
+    for (std::size_t i = 0; i < project.vector_objects.size(); ++i) {
+        const auto& shape = project.vector_objects[i];
+        if (shape.visible && !hidden[i] && !project.shapeEditLocked(shape.id)) {
+            out.push_back(&shape);
+        }
+    }
+    return out;
 }
 
 // Identifiant qui désigne une forme dans la sélection, comme un clic de l'espace Vecteur : sa
-// première broderie si elle est brodée, sinon la forme elle-même.
+// broderie si elle est brodée, sinon la forme elle-même.
 std::uint64_t shapeSelectionId(const document::Project& project, ObjectId shape) {
-    for (const auto& object : project.embroidery_objects) {
-        if (object.source_vector == shape) {
-            return object.id.value;
-        }
-    }
-    return shape.value;
+    const auto* object = embroideryOfShape(project, shape);
+    return object != nullptr ? object->id.value : shape.value;
 }
 } // namespace
 
@@ -572,18 +576,15 @@ int EditController::selectShapesRect(double x0, double y0, double x1, double y1,
     const auto& project = studio_.session().project();
     const RectMm rect{std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
     std::vector<std::uint64_t> ids;
-    for (const auto& shape : project.vector_objects) { // ordre du document : déterministe
-        if (!selectableShape(project, shape)) {
-            continue;
-        }
-        const auto box = vectorShapeSceneBounds(shape);
+    for (const auto* shape : selectableShapes(project)) { // ordre du document : déterministe
+        const auto box = vectorShapeSceneBounds(*shape);
         if (!box) {
             continue;
         }
         const bool inside =
             box->x0 >= rect.x0 && box->x1 <= rect.x1 && box->y0 >= rect.y0 && box->y1 <= rect.y1;
         if (crossing ? touches(*box, rect, 0.0) : inside) {
-            ids.push_back(shapeSelectionId(project, shape.id));
+            ids.push_back(shapeSelectionId(project, shape->id));
         }
     }
     if (ids.empty() && !additive) {
@@ -597,10 +598,8 @@ int EditController::selectShapesRect(double x0, double y0, double x1, double y1,
 int EditController::selectAllShapes() {
     const auto& project = studio_.session().project();
     std::vector<std::uint64_t> ids;
-    for (const auto& shape : project.vector_objects) {
-        if (selectableShape(project, shape)) {
-            ids.push_back(shapeSelectionId(project, shape.id));
-        }
+    for (const auto* shape : selectableShapes(project)) {
+        ids.push_back(shapeSelectionId(project, shape->id));
     }
     if (ids.empty()) {
         return refuse(QStringLiteral("Aucune forme à sélectionner")), 0;
@@ -620,10 +619,9 @@ int EditController::invertShapes() {
         }
     }
     std::vector<std::uint64_t> ids;
-    for (const auto& shape : project.vector_objects) {
-        if (selectableShape(project, shape) &&
-            std::ranges::find(designated, shape.id) == designated.end()) {
-            ids.push_back(shapeSelectionId(project, shape.id));
+    for (const auto* shape : selectableShapes(project)) {
+        if (std::ranges::find(designated, shape->id) == designated.end()) {
+            ids.push_back(shapeSelectionId(project, shape->id));
         }
     }
     selectMixedIds(ids);

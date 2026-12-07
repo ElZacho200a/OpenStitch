@@ -263,6 +263,7 @@ private slots:
             }
             return count;
         };
+        vec.setCurves(false);
         vec.setPrecisionMm(0.0);
         (void)vec.updateFromSegmentation();
         const auto fine = paths();

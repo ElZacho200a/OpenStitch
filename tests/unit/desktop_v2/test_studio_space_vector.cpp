@@ -21,6 +21,7 @@
 
 #include "action_catalog.hpp"
 #include "action_controller.hpp"
+#include "display_filters.hpp"
 #include "edit_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "layers/vector_layer.hpp"
@@ -219,6 +220,44 @@ private slots:
                                                      QStringLiteral("Provided by the application"));
         qmlRegisterUncreatableType<EditController>("OpenStitch.Studio", 1, 0, "EditController",
                                                    QStringLiteral("Provided by the application"));
+    }
+
+    // Un filtre d'affichage (couleur, type, taille) cache des BRODERIES : l'espace Vecteur doit
+    // cacher les mêmes formes, au dessin comme à la sélection, puis les rendre.
+    void shapesHiddenInStitchesAreHiddenAndNotSelectableInVectors() {
+        auto project = shapesProject();
+        for (const auto& shape : project.vector_objects) {
+            document::EmbroideryObject embroidery;
+            embroidery.id = project.object_ids.next();
+            embroidery.source_vector = shape.id;
+            embroidery.rgb = shape.rgb;
+            embroidery.params = document::RunningStitchParams{};
+            project.embroidery_objects.push_back(std::move(embroidery));
+        }
+        Rig rig;
+        open(rig, false);
+        rig.session.replaceProject(std::move(project), false);
+        enterSpace(rig);
+        const auto redShape = rig.session.project().vector_objects[0].id.value;
+        const auto blueShape = rig.session.project().vector_objects[1].id.value;
+        const auto blueEmbroidery = rig.session.project().embroidery_objects[1].id.value;
+        QTRY_COMPARE(rig.canvas->vectorLayer()->shapes().size(), std::size_t{2});
+
+        QVERIFY(setColourVisible(rig.session, {200, 30, 30}, false).ok);
+        QTRY_COMPARE(rig.canvas->vectorLayer()->shapes().size(), std::size_t{1});
+        QCOMPARE(rig.canvas->vectorLayer()->shapes().front().id, blueShape);
+        QVERIFY(rig.stage.pickAt(-2.5, 0.0, 0.2, false, false).isEmpty());
+        QCOMPARE(rig.editor.selectAllShapes(), 1);
+        QCOMPARE(rig.session.selection().targets().size(), std::size_t{1});
+        QCOMPARE(rig.session.selection().targets().front().id, blueEmbroidery);
+        QCOMPARE(rig.editor.selectShapesRect(-20.0, -20.0, 20.0, 20.0, true, false), 1);
+        QCOMPARE(rig.session.selection().targets().front().id, blueEmbroidery);
+
+        QVERIFY(showAllObjects(rig.session).ok);
+        QTRY_COMPARE(rig.canvas->vectorLayer()->shapes().size(), std::size_t{2});
+        QCOMPARE(rig.stage.pickAt(-2.5, 0.0, 0.2, false, false), QString::number(redShape));
+        QCOMPARE(rig.editor.selectAllShapes(), 2);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 
     void spaceDrawsTheShapesFromTheRegions() {
@@ -821,8 +860,8 @@ private slots:
         open(rig);
         enterSpace(rig);
         QSignalSpy options(&rig.stage, &VectorSpaceController::optionsChanged);
-        QCOMPARE(rig.stage.precisionMm(), 0.0); // défaut : contour exact
-        QVERIFY(!rig.stage.curves());
+        QCOMPARE(rig.stage.precisionMm(), 0.0);
+        QVERIFY(rig.stage.curves()); // défaut : courbes dès la première vectorisation
         rig.stage.setPrecisionMm(0.05);
         QCOMPARE(rig.stage.precisionMm(), 0.05);
         rig.stage.setPrecisionMm(0.05); // inchangé : aucun signal
@@ -836,6 +875,8 @@ private slots:
         auto* slider = deepItem(rig.window->contentItem(), QStringLiteral("vectorPrecisionSlider"));
         auto* box = deepItem(rig.window->contentItem(), QStringLiteral("vectorCurvesBox"));
         QVERIFY(slider && box);
+        QVERIFY(QMetaObject::invokeMethod(box, "click"));
+        QVERIFY(!rig.stage.curves());
         QTRY_VERIFY_WITH_TIMEOUT(slider->isVisible(), 3'000);
         QVERIFY(QMetaObject::invokeMethod(box, "click"));
         QVERIFY(rig.stage.curves());

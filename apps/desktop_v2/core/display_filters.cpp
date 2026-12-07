@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 
 #include "document_session.hpp"
 #include "inspector_model.hpp"
@@ -218,6 +219,44 @@ std::size_t hiddenObjectCount(const document::Project& project) {
     return static_cast<std::size_t>(
         std::count_if(project.embroidery_objects.begin(), project.embroidery_objects.end(),
                       [](const document::EmbroideryObject& o) { return !o.visible; }));
+}
+
+std::vector<bool> shapesHiddenByDisplay(const document::Project& project) {
+    std::map<ObjectId, bool> sewn; // forme brodée -> au moins une broderie visible
+    for (const auto& o : project.embroidery_objects) {
+        bool& anyVisible = sewn[o.source_vector];
+        anyVisible = anyVisible || o.visible;
+    }
+    std::vector<bool> hidden;
+    hidden.reserve(project.vector_objects.size());
+    for (const auto& shape : project.vector_objects) {
+        // Même repli que `Project::calqueOfShape`, sans recherche linéaire de la forme.
+        const auto* calque = project.findCalque(shape.calque);
+        if (calque == nullptr && !project.calques.empty()) {
+            calque = &project.calques.front();
+        }
+        const auto it = sewn.find(shape.id);
+        hidden.push_back((calque != nullptr && !calque->visible) ||
+                         (it != sewn.end() && !it->second));
+    }
+    return hidden;
+}
+
+const document::EmbroideryObject* embroideryOfShape(const document::Project& project,
+                                                    ObjectId shape) {
+    const document::EmbroideryObject* first = nullptr;
+    for (const auto& o : project.embroidery_objects) {
+        if (o.source_vector != shape) {
+            continue;
+        }
+        if (o.visible) {
+            return &o;
+        }
+        if (first == nullptr) {
+            first = &o;
+        }
+    }
+    return first;
 }
 
 } // namespace openstitch::desktop_v2

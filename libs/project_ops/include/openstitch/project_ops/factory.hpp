@@ -79,6 +79,7 @@ struct DigitizeSettings {
     double detail{0.5};             // contours
     std::string technique{"auto"};  // contours : auto | running | legacy-satin
     double curve_tolerance_mm{0.0}; // shapes
+    double curve_tolerance_px{0.0}; // shapes : en pixels de l'image, si la valeur en mm est nulle
     bool satin_bands{false};        // shapes
     bool satin_compare{false};      // shapes, avec satin_bands : AUTO-SATIN-01 (expérimental)
     // HP-AUTO-024 : réglages avancés du satin (absents : valeurs du moteur).

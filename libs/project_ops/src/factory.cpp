@@ -388,7 +388,8 @@ autodigitize::AutoOptions make_auto_options(const DigitizeSettings& s, Millimete
     if (s.satin_compare_max_stitch_mm) {
         opts.satin_compare_max_stitch = mm_to_um(*s.satin_compare_max_stitch_mm);
     }
-    opts.curve_tolerance = mm_to_um(s.curve_tolerance_mm);
+    opts.curve_tolerance = mm_to_um(
+        s.curve_tolerance_mm > 0.0 ? s.curve_tolerance_mm : s.curve_tolerance_px * mm_per_px.value);
     if (s.simplify_tolerance_um) {
         opts.simplify_tolerance = Micrometers{*s.simplify_tolerance_um};
     }
