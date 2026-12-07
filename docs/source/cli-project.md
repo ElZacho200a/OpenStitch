@@ -154,6 +154,32 @@ Le `.osp` contient l'image source, la segmentation, les objets vectoriels
 (contours éditables) et les objets de broderie dans l'ordre de couture. Rien
 n'est écrit si aucun objet ou aucun point n'est produit (`E_NOTHING_TO_DO`).
 
+### `project digitize-layers <calques.ora | images.png…> -o <projet.osp>`
+
+Numérisation **par calques** (SEG-ENTITY-01 L7) : l'image arrive découpée en grands ensembles
+(un objet détouré par calque, transparent ailleurs ; le reste de l'image dans le calque du fond),
+par exemple les objets cliqués avec SAM (`scripts/ai_bench/click_layers.py`). Chaque calque devient
+un calque du document qui porte **sa propre image** ; il est segmenté et numérisé **seul**, avec sa
+palette, ses satins et ses remplissages, comme le ferait `project digitize` sur cette partie. L'ordre
+des calques (du fond vers le dessus) est l'ordre de couture. Entrée : un fichier OpenRaster (`.ora`,
+même lecteur que l'import de calques de Studio) ou plusieurs images de même taille, du fond vers le
+dessus. Mêmes options de numérisation que `project digitize`, avec trois règles :
+
+- le fond (`--skip-background`) n'est cherché que dans le **calque du fond** ; quand il est laissé en
+  tissu, les pixels de sa couleur (écart RGB ≤ 24) deviennent aussi transparents dans les calques du
+  dessus (ciel entre les feuilles, trait noir sur tissu noir) ;
+- un nom de calque terminé par `[contours]` (ou `[traits]`) le coud en traits, `[formes]` en aplats ;
+  l'étiquette est retirée du nom du calque ;
+- modes `shapes` et `contours` seulement ; `--coherent-lines` refusé.
+
+Rapport `openstitch.digitize-layers-report/1` : par calque, mode, régions, objets, fond ignoré,
+pixels rendus au tissu, raison s'il n'a pas été numérisé (calque entièrement transparent), puis
+points, changements de fil et coupes du projet. `--dst` exporte aussi le DST. Studio ouvre le projet
+avec un calque par objet ; chaque calque garde son image et sa segmentation, re-numérisables à part.
+Limite connue : chaque calque a sa palette et la couture suit les calques, d'où plus de changements
+de fil qu'une numérisation de l'image entière (pas de jeu de fils commun ni de regroupement par
+couleur entre calques).
+
 ### `project digitize-batch <images…> --out-dir <dossier>` *(initiative)*
 
 Un `.osp` par image (`<nom>.osp`), mêmes options de numérisation. Rapport agrégé

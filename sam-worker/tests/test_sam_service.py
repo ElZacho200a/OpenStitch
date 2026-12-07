@@ -66,3 +66,27 @@ def test_load_image_array_missing_file_raises_model_error(tmp_path):
     with pytest.raises(ModelError) as excinfo:
         load_image_array(tmp_path / "nope.png")
     assert excinfo.value.code == "IMAGE_LOAD_FAILED"
+
+
+def test_predict_points_without_loaded_model_raises_model_not_installed():
+    service = SamService(".", device_preference="cpu")
+    with pytest.raises(ModelError) as excinfo:
+        service.predict_points(np.zeros((5, 5, 3), dtype=np.uint8), [{"points": [[1, 1]], "labels": [1]}])
+    assert excinfo.value.code == "MODEL_NOT_INSTALLED"
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        {"points": [[9, 1]], "labels": [1]},  # hors image
+        {"points": [[1, 1]], "labels": [0]},  # rien a inclure
+        {"points": [[1, 1]], "labels": [1, 0]},  # longueurs differentes
+        {"points": [[1, 1]], "labels": [2]},  # etiquette inconnue
+    ],
+)
+def test_predict_points_rejects_invalid_prompts(prompt):
+    service = SamService(".", device_preference="cpu")
+    service._sam_model = object()  # modele factice : la validation precede toute inference
+    with pytest.raises(ModelError) as excinfo:
+        service.predict_points(np.zeros((5, 5, 3), dtype=np.uint8), [prompt])
+    assert excinfo.value.code == "INVALID_PROMPT"

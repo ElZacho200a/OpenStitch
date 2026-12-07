@@ -121,3 +121,105 @@ TEST_CASE("real backend end to end (opt-in)", "[.integration]") {
     CHECK(out->mask_count > 0);
     CHECK(out->segmentation.region_count() >= 1);
 }
+
+// --- Objet cliqué (SEG-ENTITY-01 L7) ---------------------------------------------------------
+
+#include "document_session.hpp"
+#include "fake_point_backend.hpp"
+#include "region_edit.hpp"
+
+TEST_CASE("a click gives the backend candidates, smallest first, best confidence suggested",
+          "[desktop_v2][ai][layers]") {
+    ObjectPickRequest request;
+    request.settings_file =
+        test_support::writeFakePointSettings(std::filesystem::temp_directory_path());
+    request.points = {{30, 20}};
+    request.labels = {1};
+    const auto out =
+        pickObjectWithAi(threeBands(), request, TaskContext{}, test_support::fakePointBackend());
+    REQUIRE(out.has_value());
+    REQUIRE(out->candidates.size() == 3);
+    CHECK(out->candidates[0].area < out->candidates[1].area);
+    CHECK(out->candidates[1].area < out->candidates[2].area);
+    CHECK(out->suggested == 1); // confiance 0,95
+    CHECK(out->candidates[0].mask[20 * 60 + 30] == 1);
+    CHECK(out->width == 60);
+}
+
+TEST_CASE("a click without a declared AI model is refused with what to install",
+          "[desktop_v2][ai][layers]") {
+    ObjectPickRequest request;
+    request.settings_file = writeSettings("os_no_point_backend.json",
+                                          R"({"schema":"openstitch.ai.backends/1","backends":[]})");
+    request.points = {{1, 1}};
+    request.labels = {1};
+    const auto out =
+        pickObjectWithAi(threeBands(), request, TaskContext{}, test_support::fakePointBackend());
+    REQUIRE_FALSE(out.has_value());
+    CHECK(has(out.error().detail, "SAM 2")); // quoi installer, affiché avec le message
+    request.labels = {0};                    // rien à inclure
+    CHECK_FALSE(
+        pickObjectWithAi(threeBands(), request, TaskContext{}, test_support::fakePointBackend())
+            .has_value());
+}
+
+TEST_CASE("detaching a clicked object moves its pixels into a new calque, in one undo step",
+          "[desktop_v2][ai][layers]") {
+    DocumentSession session;
+    document::Project project;
+    static_cast<document::ImageSource&>(project) = threeBands();
+    session.replaceProject(std::move(project), true);
+    std::vector<std::uint8_t> mask(60 * 40, 0);
+    for (int y = 10; y < 30; ++y) {
+        for (int x = 25; x < 35; ++x) {
+            mask[static_cast<std::size_t>(y * 60 + x)] = 1;
+        }
+    }
+    const auto depth = session.undoNames().size();
+    REQUIRE(detachObjectToLayer(session, mask, 60, 40, "").ok);
+    CHECK(session.undoNames().size() == depth + 1);
+    const auto& p = session.project();
+    REQUIRE(p.calques.size() == 2); // « Calque 1 » matérialisé pour l'image d'origine
+    CHECK(p.calques[1].name == "Objet 1");
+    const auto* object = p.findImageSource(p.calques[1].id);
+    REQUIRE(object != nullptr);
+    const auto at = [](const image::Image& img, int x, int y) {
+        return img.rgba[static_cast<std::size_t>((y * img.width + x) * 4 + 3)];
+    };
+    CHECK(at(object->original, 30, 20) == 255); // dans l'objet
+    CHECK(at(object->original, 5, 5) == 0);     // hors de l'objet
+    CHECK(at(p.original, 30, 20) == 0);         // le reste perd l'objet
+    CHECK(at(p.original, 5, 5) == 255);
+    // Le même objet ne se détache pas deux fois.
+    CHECK_FALSE(detachObjectToLayer(session, mask, 60, 40, "").ok);
+    REQUIRE(session.undo());
+    CHECK(session.project().calques.empty());
+    CHECK(at(session.project().original, 30, 20) == 255);
+}
+
+TEST_CASE("the object pick session keeps its worker between clicks and restarts a crashed one",
+          "[desktop_v2][ai][layers]") {
+    auto crashes = std::make_shared<int>(0);
+    ObjectPickSession session(test_support::fakePointBackend(crashes));
+    ObjectPickRequest request;
+    request.settings_file =
+        test_support::writeFakePointSettings(std::filesystem::temp_directory_path());
+    request.points = {{30, 20}};
+    request.labels = {1};
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value());
+    request.points = {{10, 10}};
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value());
+    CHECK(session.starts() == 1); // second clic : même worker, modèle déjà chargé
+    CHECK(session.isOpen());
+
+    *crashes = 1; // le worker tombe pendant le clic suivant
+    const auto crashed = session.pick(threeBands(), request, TaskContext{});
+    REQUIRE_FALSE(crashed.has_value());
+    CHECK(has(crashed.error().message, "Recliquez"));
+    CHECK_FALSE(session.isOpen());
+    REQUIRE(session.pick(threeBands(), request, TaskContext{}).has_value()); // relancé
+    CHECK(session.starts() == 2);
+
+    session.close();
+    CHECK_FALSE(session.isOpen());
+}

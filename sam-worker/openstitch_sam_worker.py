@@ -5,7 +5,8 @@
 Processus long-vivant, distinct du desktop C++, qui communique
 EXCLUSIVEMENT en JSON Lines sur stdin/stdout : stdout ne recoit jamais autre
 chose qu'une ligne JSON du protocole, les logs humains vont sur stderr.
-Charge au plus un modele a la fois ; `segment_image` tourne dans un thread
+Charge au plus un modele a la fois ; `segment_image` (masques automatiques) et
+`segment_points` (masques invites par des clics) tournent dans un thread
 dedie pour que le worker reste capable de repondre a `ping`/`cancel`/
 `shutdown` pendant l'inference.
 """
@@ -142,6 +143,82 @@ class Worker:
                 if self._active_task_id == request_id:
                     self._active_task_id = None
 
+    def handle_segment_points(self, req: dict) -> None:
+        request_id = req.get("id")
+        with self._task_lock:
+            self._cancel_event.clear()
+            self._active_task_id = request_id
+        threading.Thread(target=self._run_point_segmentation, args=(req,), daemon=True).start()
+
+    def _run_point_segmentation(self, req: dict) -> None:
+        """`segment_points` : masques invites par des clics. Reponse `points_result` : `masks.json` habituel
+        (candidats dans l'ordre des invites) et, par invite, les identifiants de ses masques candidats.
+        Ni nettoyage ni dedoublonnage : chaque candidat reste rattache a son invite."""
+        request_id = req.get("id")
+        job_dir = Path(req["job_dir"])
+        image_file = req.get("image_file", "input.png")
+        try:
+            prompts = req.get("prompts") or []
+            if not prompts:
+                raise ModelError("INVALID_PROMPT", "Aucune invite")
+            self.progress(request_id, "preparing_image")
+            image = load_image_array(job_dir / image_file)  # pleine resolution : clics en pixels source
+            if self._check_cancelled(request_id):
+                return
+            self.progress(request_id, "running_inference")
+            candidates = self._service.predict_points(image, prompts)
+            if self._check_cancelled(request_id):
+                return
+            self.progress(request_id, "writing_results")
+            masks, per_prompt = [], []
+            for prompt, cands in zip(prompts, candidates):
+                ids = []
+                for cand in cands:
+                    seg = cand["segmentation"].astype(bool)
+                    ys, xs = seg.nonzero()
+                    if len(xs):
+                        bbox = [int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)]
+                    else:
+                        bbox = [0, 0, 0, 0]
+                    components = count_components(seg.astype("uint8"))
+                    ids.append(len(masks))
+                    masks.append(
+                        {
+                            "segmentation": seg,
+                            "area_pixels": int(seg.sum()),
+                            "bbox_xywh": bbox,
+                            "predicted_iou": cand.get("predicted_iou", 0.0),
+                            "component_count_before": components,
+                            "component_count_after_cleanup": components,
+                        }
+                    )
+                per_prompt.append({"id": prompt.get("id"), "mask_ids": ids})
+            height, width = image.shape[:2]
+            masks_json = write_job_results(
+                job_dir, width, height, image_file, self._service.loaded_model_id or "", masks
+            )
+            self.send(
+                {
+                    "id": request_id,
+                    "type": "points_result",
+                    "job_dir": str(job_dir),
+                    "masks_file": masks_json.name,
+                    "prompts": per_prompt,
+                }
+            )
+        except ModelError as exc:
+            self.send(error_payload(request_id, exc.code, exc.message, exc.details))
+        except FileNotFoundError as exc:
+            self.send(error_payload(request_id, "IMAGE_LOAD_FAILED", "Image introuvable", str(exc)))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("echec de la segmentation par clics")
+            code = "CUDA_OUT_OF_MEMORY" if "out of memory" in str(exc).lower() else "INFERENCE_FAILED"
+            self.send(error_payload(request_id, code, "L'analyse par le modele IA a echoue", str(exc)))
+        finally:
+            with self._task_lock:
+                if self._active_task_id == request_id:
+                    self._active_task_id = None
+
     def _clean_masks(self, raw_masks: list[dict], req: dict) -> list[dict]:
         island_threshold = int(req.get("remove_island_area_threshold", 0) or 0)
         hole_threshold = int(req.get("fill_hole_area_threshold", 0) or 0)
@@ -201,6 +278,7 @@ class Worker:
             "ping": self.handle_ping,
             "load_model": self.handle_load_model,
             "segment_image": self.handle_segment_image,
+            "segment_points": self.handle_segment_points,
             "cancel": self.handle_cancel,
             "shutdown": self.handle_shutdown,
         }

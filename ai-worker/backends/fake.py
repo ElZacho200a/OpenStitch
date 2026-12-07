@@ -15,7 +15,7 @@ import time
 import zlib
 from pathlib import Path
 
-from backend import Backend, BackendError, Context, PredictRequest
+from backend import Backend, BackendError, Context, PredictRequest, point_prompt
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -59,7 +59,7 @@ class FakeGrid(Backend):
 
     def capabilities(self) -> dict:
         return {"backend_id": self.backend_id, "backend_revision": "test-1", "display_name": "Fake grid (tests)",
-                "model_id": "none", "model_hash": None, "prompts": ["automatic", "box"], "devices": ["cpu"],
+                "model_id": "none", "model_hash": None, "prompts": ["automatic", "box", "point"], "devices": ["cpu"],
                 "license_code": "Apache-2.0", "license_weights": "n/a", "experimental": True}
 
     def predict(self, request: PredictRequest, ctx: Context) -> dict:
@@ -75,6 +75,14 @@ class FakeGrid(Backend):
                 hw, hh = w // 2, h // 2
                 boxes += [(idx, (0, 0, hw, hh)), (idx, (hw, 0, w - hw, hh)),
                           (idx, (0, hh, hw, h - hh)), (idx, (hw, hh, w - hw, h - hh))]
+            elif p["kind"] == "point":
+                # Trois candidats emboites centres sur le premier clic a inclure, comme SAM 2.
+                points, labels = point_prompt(p, w, h)
+                cx, cy = next(pt for pt, lab in zip(points, labels) if lab == 1)
+                for frac in (0.08, 0.2, 0.4):
+                    r = max(1, int(min(w, h) * frac))
+                    x0, y0 = max(0, cx - r), max(0, cy - r)
+                    boxes.append((idx, (x0, y0, min(w, cx + r + 1) - x0, min(h, cy + r + 1) - y0)))
             else:
                 bx = p.get("box_xywh")
                 if not (isinstance(bx, list) and len(bx) == 4):
