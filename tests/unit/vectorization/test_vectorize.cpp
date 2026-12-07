@@ -194,6 +194,28 @@ TEST_CASE("courbes : un disque tient en 3 fois moins de noeuds, aire conservee")
     }
 }
 
+TEST_CASE("tolerance polygonale : sur demande, moins de noeuds, forme conservee") {
+    const auto seg =
+        segmentation::segment(disc_image(240, 100, 50), {.max_colors = 2, .min_region_px = 1});
+    REQUIRE(seg.has_value());
+    const auto red = segmentation::region_at(*seg, 120, 20);
+    REQUIRE(red.has_value());
+
+    VectorizeOptions options{.mm_per_px = Millimeters{0.2646},
+                             .simplify_tolerance = Micrometers{400}};
+    const auto exact = vectorize_region(*seg, *red, options);
+    options.simplify_polygons = true;
+    const auto reduced = vectorize_region(*seg, *red, options);
+    REQUIRE(exact.has_value());
+    REQUIRE(reduced.has_value());
+    REQUIRE(reduced->size() == 1);
+    CHECK((*reduced)[0].holes.size() == 1);
+    CHECK_FALSE(has_curve(*reduced));
+    CHECK(total_nodes(*reduced) * 3 <= total_nodes(*exact));
+    const double area = geometry::path_set_area_um2((*exact)[0]);
+    CHECK(std::abs(geometry::path_set_area_um2((*reduced)[0]) - area) <= 0.08 * area);
+}
+
 TEST_CASE("courbes : un trait d'un pixel reste exact") {
     segmentation::Segmentation seg;
     seg.width = 40;
@@ -213,7 +235,15 @@ TEST_CASE("courbes : un trait d'un pixel reste exact") {
     curved.curve_tolerance = Micrometers{3000};
     const auto a = vectorize_region(seg, RegionId{1}, exact);
     const auto b = vectorize_region(seg, RegionId{1}, curved);
+    auto reduced = exact;
+    reduced.simplify_polygons = true;
+    reduced.simplify_tolerance = Micrometers{2000};
+    const auto c = vectorize_region(seg, RegionId{1}, reduced);
+    REQUIRE(c.has_value());
     REQUIRE(a.has_value());
+    REQUIRE(c->size() == a->size());
+    CHECK(std::abs(geometry::path_set_area_um2((*c)[0]) - geometry::path_set_area_um2((*a)[0])) <=
+          0.08 * geometry::path_set_area_um2((*a)[0]));
     REQUIRE(b.has_value());
     const double area = geometry::path_set_area_um2((*a)[0]);
     REQUIRE(b->size() == a->size());

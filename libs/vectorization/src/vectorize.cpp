@@ -117,8 +117,18 @@ double total_area_um2(const std::vector<geometry::PathSet>& sets) {
 // rapporté au périmètre) et part de surface déplacée. Un escalier lissé reste sous 0,25 px.
 constexpr double kMaxMeanDeviationPx = 0.4;
 constexpr double kMaxAreaShare = 0.08;
+// Au-delà de 0,4 px, l'écart moyen admis suit la tolérance demandée.
+constexpr double kMeanDeviationShare = 0.25;
+constexpr double kToleranceStep = 0.7;
+
+// Tolérance suivante à essayer : par pas, le plancher toujours essayé en dernier, puis 0.
+double next_tolerance(double tolerance, double floor) {
+    return tolerance > floor ? std::max(floor, tolerance * kToleranceStep) : 0.0;
+}
 // Sous cette tolérance, les courbes ne font que suivre les marches : on garde l'exact.
 constexpr double kMinCurveTolerancePx = 0.75;
+// Sous un demi-pixel, la simplification ne retire plus aucune marche.
+constexpr double kMinSimplifyTolerancePx = 0.5;
 
 geometry::PathSet fit_set(const geometry::PathSet& exact, double toleranceUm, double pixelUm) {
     const auto length = [](const geometry::Path& path) {
@@ -128,12 +138,14 @@ geometry::PathSet fit_set(const geometry::PathSet& exact, double toleranceUm, do
     for (const auto& hole : exact.holes) {
         perimeter += length(hole);
     }
-    const double budget = std::min(kMaxMeanDeviationPx * pixelUm * perimeter,
-                                   kMaxAreaShare * geometry::path_set_area_um2(exact));
-    // Tolérance trop forte pour cette forme (trait fin, petit détail) : la diviser plutôt que de
-    // renoncer tout de suite aux courbes.
+    const double maxArea = kMaxAreaShare * geometry::path_set_area_um2(exact);
+    // Tolérance trop forte pour cette forme (trait fin, petit détail) : la réduire par petits pas,
+    // pour que demander plus de lissage ne redonne jamais un contour plus chargé.
     for (double tolerance = toleranceUm; tolerance >= kMinCurveTolerancePx * pixelUm;
-         tolerance /= 2.0) {
+         tolerance = next_tolerance(tolerance, kMinCurveTolerancePx * pixelUm)) {
+        const double budget = std::min(
+            std::max(kMaxMeanDeviationPx * pixelUm, kMeanDeviationShare * tolerance) * perimeter,
+            maxArea);
         const auto fit = [&](const geometry::Path& path) {
             const auto bounded =
                 static_cast<std::int32_t>(std::max(1.0, std::min(tolerance, length(path) / 16.0)));
@@ -153,7 +165,47 @@ geometry::PathSet fit_set(const geometry::PathSet& exact, double toleranceUm, do
     return exact;
 }
 
+// Douglas-Peucker borné par `toleranceUm`. La tolérance demandée est un écart voulu : le
+// garde-fou ne protège que la forme elle-même (surface, morceaux, trous).
+geometry::PathSet simplify_set(const geometry::PathSet& exact, double toleranceUm, double pixelUm) {
+    const double budget = kMaxAreaShare * geometry::path_set_area_um2(exact);
+    for (double tolerance = toleranceUm; tolerance >= kMinSimplifyTolerancePx * pixelUm;
+         tolerance = next_tolerance(tolerance, kMinSimplifyTolerancePx * pixelUm)) {
+        const auto reduce = [&](const geometry::Path& path) {
+            const double length = geometry::path_length_um(path, Micrometers{100});
+            return geometry::simplify(
+                path, Micrometers{static_cast<std::int32_t>(std::min(tolerance, length / 16.0))});
+        };
+        geometry::PathSet reduced;
+        reduced.outer = reduce(exact.outer);
+        for (const auto& hole : exact.holes) {
+            reduced.holes.push_back(reduce(hole));
+        }
+        // Nettoyage : une simplification qui coupe la forme ou perd un trou est refusée.
+        const auto clean = geometry::union_polygons({reduced});
+        if (!clean || clean->size() != 1 || clean->front().holes.size() != exact.holes.size()) {
+            continue;
+        }
+        const auto grown = geometry::difference_polygons(*clean, {exact});
+        const auto lost = geometry::difference_polygons({exact}, *clean);
+        if (grown && lost && total_area_um2(*grown) + total_area_um2(*lost) <= budget) {
+            return clean->front();
+        }
+    }
+    return exact;
+}
+
 } // namespace
+
+void simplify_pixel_contours(std::vector<geometry::PathSet>& sets, Micrometers tolerance,
+                             Millimeters mm_per_px) {
+    if (tolerance.value <= 0) {
+        return;
+    }
+    for (auto& set : sets) {
+        set = simplify_set(set, static_cast<double>(tolerance.value), mm_per_px.value * 1000.0);
+    }
+}
 
 void fit_pixel_curves(std::vector<geometry::PathSet>& sets, Micrometers tolerance,
                       Millimeters mm_per_px) {
@@ -357,7 +409,8 @@ vectorize_impl(const segmentation::Segmentation& seg, RegionId id, const Vectori
     if (task.cancelled()) {
         return cancelled_error();
     }
-    if (options.curve_tolerance.value > 0) {
+    const bool curves = options.curve_tolerance.value > 0;
+    if (curves || (options.simplify_polygons && options.simplify_tolerance.value > 0)) {
         // Région « de détail » (zones peintes) : tolérance réduite.
         double factor = 1.0;
         if (options.detail_mask != nullptr && options.detail_mask->matches(seg.width, seg.height)) {
@@ -377,9 +430,14 @@ vectorize_impl(const segmentation::Segmentation& seg, RegionId id, const Vectori
                 factor = std::clamp(options.detail_tolerance_factor, 0.05, 1.0);
             }
         }
-        const auto tolerance = static_cast<std::int32_t>(
-            std::lround(static_cast<double>(options.curve_tolerance.value) * factor));
-        fit_pixel_curves(*sets, Micrometers{tolerance}, options.mm_per_px);
+        const auto base = curves ? options.curve_tolerance : options.simplify_tolerance;
+        const Micrometers tolerance{
+            static_cast<std::int32_t>(std::lround(static_cast<double>(base.value) * factor))};
+        if (curves) {
+            fit_pixel_curves(*sets, tolerance, options.mm_per_px);
+        } else {
+            simplify_pixel_contours(*sets, tolerance, options.mm_per_px);
+        }
     }
     return sets;
 }

@@ -15,12 +15,14 @@ namespace openstitch::vectorization {
 
 struct VectorizeOptions {
     Millimeters mm_per_px{25.4 / 96.0}; // résolution de travail de l'image
-    // Conservé pour les appelants : les polygones suivent les frontières exactes des pixels.
+    // Appliquée seulement si `simplify_polygons` : par défaut les polygones suivent les
+    // frontières exactes des pixels.
     Micrometers simplify_tolerance{200};
     // > 0 : contours ajustés en courbes de Bézier (voir `fit_pixel_curves`). 0 : polygones exacts.
     Micrometers curve_tolerance{0};
     const segmentation::DetailMask* detail_mask{nullptr};
     double detail_tolerance_factor{0.5};
+    bool simplify_polygons{false}; // voir `simplify_pixel_contours` ; sans effet avec les courbes
 };
 
 // Index des pixels de chaque région, construit en UNE passe sur `labels` (tri par comptage ;
@@ -79,6 +81,12 @@ vectorize_regions(const segmentation::Segmentation& seg, const std::vector<Regio
 // plus faible, puis laissée exacte. `tolerance` <= 0 : sans effet.
 void fit_pixel_curves(std::vector<geometry::PathSet>& sets, Micrometers tolerance,
                       Millimeters mm_per_px);
+
+// Réduit les nœuds de chaque contour de pixels (Douglas-Peucker, écart au plus `tolerance`). Une
+// forme que cela couperait ou déformerait est essayée avec une tolérance plus faible, puis
+// laissée exacte. `tolerance` <= 0 : sans effet.
+void simplify_pixel_contours(std::vector<geometry::PathSet>& sets, Micrometers tolerance,
+                             Millimeters mm_per_px);
 
 // Géométrie temporaire pour le calcul de lignes médianes uniquement. Le contour
 // passe par les centres des cellules, avec une simplification bornée, afin de

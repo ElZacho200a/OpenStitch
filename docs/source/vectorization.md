@@ -20,8 +20,11 @@ La vectorisation renvoie l'union des cellules entières, aux arrondis en µm pr�
 Un pixel de bord n'entraîne aucun retrait d'un demi-pixel ; deux régions voisines
 partagent la même frontière. Les segments horizontaux sont regroupés en rectangles,
 unis avec Clipper2, puis seuls les nœuds strictement colinéaires sont retirés.
-La tolérance polygonale (`simplify_tolerance`) reste acceptée par l'API et Studio, mais
-ne modifie pas les contours ; la simplification décrite plus bas est celle d'avant #496.
+La simplification polygonale est désormais **sur demande** (`simplify_polygons`) : c'est le
+curseur « Tolérance (mm) » de Studio et `precision_mm` de `vectorize_segmentation`, à 0 par
+défaut (contour exact). `simplify_pixel_contours` refuse un résultat qui coupe la forme, perd un
+trou ou déplace plus de 8 % de sa surface, et réessaie avec une tolérance plus faible. L'auto-
+numérisation et `digitize` gardent les contours exacts. Les étapes plus bas sont celles d'avant #496.
 
 ### Courbes de Bézier sur ces contours (rétablies le 2026-12-07)
 

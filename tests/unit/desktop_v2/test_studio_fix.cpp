@@ -229,9 +229,9 @@ private slots:
         QVERIFY(!rig.fix.reductionReady());
         QCOMPARE(rig.session.undoNames().size(), depth);
     }
-    // La tolérance polygonale ne déforme pas les contours exacts (#496) ; la case « Courbes de
-    // Bézier » doit en revanche agir, en une étape annulable, et se défaire en la décochant.
-    void vectorizationCurvesBoxReshapesAndRestoresContours() {
+    // La tolérance et la case « Courbes de Bézier » agissent chacune en une étape annulable ;
+    // tolérance à 0 et case décochée redonnent les contours exacts des pixels.
+    void vectorizationPrecisionSettingsReshapeAndRestoreContours() {
         Rig rig;
         rig.load();
         VectorSpaceController vec(rig.studio);
@@ -254,21 +254,35 @@ private slots:
             }
             return false;
         };
-        vec.setPrecisionMm(0.05);
+        const auto nodes = [&] {
+            std::size_t count = 0;
+            for (const auto& shape : paths()) {
+                for (const auto& set : shape) {
+                    count += set.outer.nodes.size();
+                }
+            }
+            return count;
+        };
+        vec.setPrecisionMm(0.0);
         (void)vec.updateFromSegmentation();
         const auto fine = paths();
+        const auto fineNodes = nodes();
         const auto steps = rig.session.historySize();
         QVERIFY(!fine.empty());
         QVERIFY(!curved());
         vec.setPrecisionMm(1.0);
-        QVERIFY(!vec.updateFromSegmentation());
+        QVERIFY(vec.updateFromSegmentation());
+        QVERIFY(nodes() < fineNodes);
+        QVERIFY(!curved());
+        QCOMPARE(rig.session.historySize(), steps + 1);
+        vec.setPrecisionMm(0.0);
+        QVERIFY(vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
-        QCOMPARE(rig.session.historySize(), steps);
         vec.setCurves(true);
         vec.setCurveTolerancePx(1.5);
         QVERIFY(vec.updateFromSegmentation());
         QVERIFY(curved());
-        QCOMPARE(rig.session.historySize(), steps + 1);
+        QCOMPARE(rig.session.historySize(), steps + 3);
         vec.setCurves(false);
         QVERIFY(vec.updateFromSegmentation());
         QVERIFY(paths() == fine);
