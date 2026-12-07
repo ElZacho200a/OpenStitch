@@ -18,6 +18,10 @@ des libs touchées ; rapporter les échecs tels quels (sortie à l'appui).
 - Sinon, si le dépôt principal a un `build/msvc/CMakeCache.txt` compatible et
   compilé, lancer dans le worktree `pwsh scripts/worktree-seed-build.ps1 -IfNeeded -Preset msvc`.
   La source est le premier worktree, ou `-Source "C:\chemin\repo"` explicitement.
+- Si `pwsh` n'existe pas (Windows PowerShell 5.1 seul) :
+  `powershell -File scripts/worktree-seed-build.ps1 -IfNeeded -Preset msvc`.
+  La copie peut durer plusieurs minutes (taille de la source affichée avant) :
+  la lancer en arrière-plan.
 - `worktree-seed-build.ps1` ne couvre que `msvc` (MSBuild). Ne jamais l'employer
   comme seed d'un preset Ninja `dev-debug`, `dev-notests` ou `dev-relwithdebinfo`.
   Sans build source compatible, le signaler ; ne pas lancer le build global à froid
