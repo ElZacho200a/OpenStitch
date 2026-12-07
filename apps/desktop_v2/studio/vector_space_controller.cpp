@@ -475,8 +475,10 @@ void VectorSpaceController::setPrecisionMm(double mm) {
 }
 
 void VectorSpaceController::setCurves(bool on) {
-    if (on != curves_) {
-        curves_ = on;
+    if (on != curves()) {
+        auto options = studio_.satinOptions();
+        options.insert(QStringLiteral("curves"), on);
+        studio_.setSatinOptions(options);
         emit optionsChanged();
     }
 }
@@ -484,15 +486,17 @@ void VectorSpaceController::setCurves(bool on) {
 void VectorSpaceController::setCurveTolerancePx(double px) {
     const double clamped =
         std::clamp(px, project_ops::kCurveToleranceMinPx, project_ops::kCurveToleranceMaxPx);
-    if (clamped != curveTolerancePx_) {
-        curveTolerancePx_ = clamped;
+    if (clamped != curveTolerancePx()) {
+        auto options = studio_.satinOptions();
+        options.insert(QStringLiteral("curve_tolerance_px"), clamped);
+        studio_.setSatinOptions(options);
         emit optionsChanged();
     }
 }
 
 QVariantMap VectorSpaceController::updatePlan() const {
     const auto fresh =
-        revectorize(studio_.session().project(), precisionMm_, curves_, curveTolerancePx_);
+        revectorize(studio_.session().project(), precisionMm_, curves(), curveTolerancePx());
     return {{QStringLiteral("replace"), static_cast<int>(fresh.replace.size())},
             {QStringLiteral("add"), static_cast<int>(fresh.add.size())},
             {QStringLiteral("keep"), fresh.keep},
@@ -505,7 +509,7 @@ bool VectorSpaceController::updateFromSegmentation() {
         say(tr("Aucune segmentation : rien à vectoriser."));
         return false;
     }
-    auto fresh = revectorize(session.project(), precisionMm_, curves_, curveTolerancePx_);
+    auto fresh = revectorize(session.project(), precisionMm_, curves(), curveTolerancePx());
     if (fresh.replace.empty() && fresh.add.empty() && fresh.absorbed.empty()) {
         say(tr("Les formes suivent déjà la segmentation."));
         return false;
@@ -561,8 +565,8 @@ bool VectorSpaceController::updateAllLayersFromSegmentation() {
     for (const auto source : sources) {
         auto fresh =
             project_ops::revectorize(session.project(), {.precision_mm = precisionMm_,
-                                                         .curves = curves_,
-                                                         .curve_tolerance_px = curveTolerancePx_,
+                                                         .curves = curves(),
+                                                         .curve_tolerance_px = curveTolerancePx(),
                                                          .image_source = source});
         replaced += fresh.replace.size() + fresh.absorbed.size();
         added += fresh.add.size();

@@ -717,3 +717,26 @@ TEST_CASE("a zone selects the regions it encloses or touches", "[desktop_v2][reg
     CHECK(regionsInZone(project, all, ZoneSelectMode::Touching) ==
           regionsInZone(project, all, ZoneSelectMode::Touching));
 }
+
+TEST_CASE("regeneration from segmentation fits bezier curves when asked", "[desktop_v2][regions]") {
+    Digitized d;
+    const auto curved = [&](double tolerancePx) {
+        auto settings = d.settings;
+        settings.curve_tolerance_px = tolerancePx;
+        const auto out = regenerateObjects(d.session.snapshot(), d.session.revision(), d.working,
+                                           settings, TaskContext{});
+        REQUIRE(out.has_value());
+        for (const auto& shape : out->after->vector_objects) {
+            for (const auto& set : shape.paths) {
+                for (const auto& node : set.outer.nodes) {
+                    if (node.tan_out) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+    CHECK_FALSE(curved(0.0));
+    CHECK(curved(1.5));
+}

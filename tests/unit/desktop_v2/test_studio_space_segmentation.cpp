@@ -635,6 +635,10 @@ private slots:
         QVERIFY(!none.satin_min_coverage.has_value());
         QVERIFY(!none.satin_compact_max_mm.has_value());
         QVERIFY(!none.satin_compare_max_stitch_mm.has_value());
+        // Courbes de Bézier par défaut dès la génération depuis la segmentation.
+        QCOMPARE(none.curve_tolerance_px, 1.5);
+        QCOMPARE(objectDigitizeSettingsFrom({{"curves", false}}).curve_tolerance_px, 0.0);
+        QCOMPARE(objectDigitizeSettingsFrom({{"curve_tolerance_px", 3.0}}).curve_tolerance_px, 3.0);
         // Sans satin : la case « meilleur satin » et les réglages avancés ne passent pas.
         const auto alone = objectDigitizeSettingsFrom({{"satin_compare", true},
                                                        {"satin_min_coverage", 0.5},
@@ -742,6 +746,7 @@ private slots:
         QCOMPARE(sent.satin_min_coverage.value_or(-1.0), 0.85);
         QCOMPARE(sent.satin_compact_max_mm.value_or(-1.0), 9.5);
         QCOMPARE(sent.satin_compare_max_stitch_mm.value_or(-1.0), 7.25);
+        QCOMPARE(sent.curve_tolerance_px, 1.5);
         // Le panneau a figé la même demande (réglages de segmentation compris).
         const auto pending = tools->property("pendingOptions").toMap();
         QCOMPARE(pending.value("satin_bands").toBool(), true);

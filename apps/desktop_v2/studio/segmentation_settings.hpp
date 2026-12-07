@@ -99,6 +99,11 @@ objectDigitizeSettingsFrom(const QVariantMap& map) {
         digitize.mode = "blend";
         digitize.blend_threads = chosen.blend_threads;
     }
+    // Courbes de Bézier : actives par défaut dans Studio (même état que l'onglet Vecteurs).
+    if (map.value(QLatin1String("curves"), true).toBool()) {
+        digitize.curve_tolerance_px =
+            map.value(QLatin1String("curve_tolerance_px"), 1.5).toDouble();
+    }
     digitize.satin_bands = map.value(QLatin1String("satin_bands"), false).toBool();
     // « Meilleur satin » n'existe qu'avec le satin : jamais transmis seul.
     digitize.satin_compare =

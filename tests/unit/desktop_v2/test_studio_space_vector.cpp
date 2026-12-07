@@ -821,8 +821,8 @@ private slots:
         open(rig);
         enterSpace(rig);
         QSignalSpy options(&rig.stage, &VectorSpaceController::optionsChanged);
-        QCOMPARE(rig.stage.precisionMm(), 0.0); // défaut : contour exact
-        QVERIFY(!rig.stage.curves());
+        QCOMPARE(rig.stage.precisionMm(), 0.0);
+        QVERIFY(rig.stage.curves()); // défaut : courbes dès la première vectorisation
         rig.stage.setPrecisionMm(0.05);
         QCOMPARE(rig.stage.precisionMm(), 0.05);
         rig.stage.setPrecisionMm(0.05); // inchangé : aucun signal
@@ -836,6 +836,8 @@ private slots:
         auto* slider = deepItem(rig.window->contentItem(), QStringLiteral("vectorPrecisionSlider"));
         auto* box = deepItem(rig.window->contentItem(), QStringLiteral("vectorCurvesBox"));
         QVERIFY(slider && box);
+        QVERIFY(QMetaObject::invokeMethod(box, "click"));
+        QVERIFY(!rig.stage.curves());
         QTRY_VERIFY_WITH_TIMEOUT(slider->isVisible(), 3'000);
         QVERIFY(QMetaObject::invokeMethod(box, "click"));
         QVERIFY(rig.stage.curves());
