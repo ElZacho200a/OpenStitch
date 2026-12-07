@@ -1,0 +1,34 @@
+{
+  "paths": [
+    {
+      "globs": ["apps/desktop_v2/*.qml"],
+      "skills": ["openstitch-studio-ux", "openstitch-build-test", "qt-development-skills:qt-qml"]
+    },
+    {
+      "globs": ["apps/desktop_v2/*", "apps/desktop/*", "resources/themes/*"],
+      "skills": ["openstitch-studio-ux", "openstitch-build-test"]
+    },
+    {
+      "globs": ["libs/stitch*", "libs/auto_satin/*"],
+      "skills": ["openstitch-cli-debug", "openstitch-build-test"]
+    },
+    {
+      "globs": ["libs/document/*"],
+      "skills": ["openstitch-stitch-param", "openstitch-build-test"]
+    },
+    {
+      "globs": ["libs/*", "apps/cli/*", "tests/*", "CMakeLists.txt", "CMakePresets.json"],
+      "skills": ["openstitch-build-test"]
+    },
+    {
+      "globs": ["docs/source/*"],
+      "skills": ["openstitch-docs"]
+    }
+  ],
+  "commands": [
+    {
+      "regex": "\\bgit\\b[^|;&]*\\bcommit\\b|\\bgh(\\.exe)?\\s+pr\\s+create\\b",
+      "skills": ["openstitch-commit"]
+    }
+  ]
+}

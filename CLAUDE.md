@@ -40,11 +40,20 @@ Avant tout nouveau lot autonome : inspecter les tâches existantes, propriétair
 - Jamais de commit sur `main` ; jamais de merge de PR ; PR contre `main`.
 
 
-## UX Gate — critère d'acceptation des modifications Studio
+## Skill Gate — skills obligatoires
 
-**Toute nouvelle fonctionnalité qui affecte l'interface** doit être conçue depuis un parcours novice, puis examinée dans la vraie fenêtre Qt, et relue indépendamment. Un QTest vert ou une capture non inspectée ne suffit pas à prouver l'ergonomie. Lire le skill `openstitch-studio-ux` et [docs/agents/ux-gate.md](docs/agents/ux-gate.md) **avant le premier changement**. Le relecteur est `os-ux-reviewer`, distinct de l'implémenteur, en lecture seule.
+Un hook (`.claude/hooks/skill-gate.py`) refuse une édition, un `git commit` ou un
+`gh pr create` tant que les skills liés n'ont pas été chargés dans la session (chaque
+sous-agent charge les siens). Correspondance chemins → skills :
+`.claude/skill-routing.json`. Au refus : charger les skills nommés, puis relancer ; ne pas
+contourner par une écriture via le shell.
 
-Exécuter des captures des quatre espaces à 1440×900 et 1000×640 avec `scripts/ux/verify.py capture`, inspecter les PNG et mesurer les clics d'au moins un parcours débutant. Consigner le résultat d'un second agent avec `review`, puis `check-report --require-review`. Un hook Claude Code SessionStart/Stop rappelle ces preuves lors d'un changement UI au cours de la session. La CI Windows produit les images et la CI rapide refuse une PR UI dépourvue d'un compte rendu UX substantiel. **Ne pas falsifier une validation** : si Studio ou la revue sont indisponibles, signaler BLOCKED, et ne pas présenter la PR comme validée.
+
+## Interface Studio
+
+Pas de recette UX obligatoire. Pour une modification d'interface : suivre
+`openstitch-studio-ux` et lancer les QTest ciblés. Captures (`scripts/ux/verify.py
+capture`) et relecture par `os-ux-reviewer` : seulement sur demande.
 
 
 ## Build & tests
@@ -106,6 +115,13 @@ Chargés à la demande selon leur description : `openstitch-docs`, `-build-test`
   `/loop`), *audit* (examiner et corriger la configuration, sans partir sur une feature).
 - Sous-agents : la délégation doit être rentable (`openstitch-multi-agent` : agents
   `os-explorer` haiku, `os-dev` sonnet, `os-architect` opus).
+
+### Skills Qt (plugin officiel `qt-development-skills`, activé dans `.claude/settings.json`)
+
+`qt-qml` : exigé par le Skill Gate sur les `.qml` du Studio. Sur demande selon le besoin :
+`qt-qml-profiler` (lenteur de l'interface), `qt-qml-test` / `-test-run` (Qt Quick Test),
+`qt-ui-design`. `qt-qml-review` et `qt-cpp-review` lancent des sous-agents : seulement si
+l'utilisateur les demande. Les conventions du dépôt priment (Qt 6.8.3, QTest C++).
 
 ## Tests
 
