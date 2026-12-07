@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "openstitch/autodigitize/autodigitize.hpp"
+#include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/autodigitize/quality_metrics.hpp"
 #include "openstitch/core/parallel.hpp"
 #include "openstitch/document/shape_kind.hpp"
@@ -398,19 +399,13 @@ double normalize_row_angle(double a) {
     return a < 0.0 ? a + std::numbers::pi : a;
 }
 
-// Écart entre deux orientations de rangées, modulo pi (dans [0, pi/2]).
-double row_angle_gap(double a, double b) {
-    const double d = std::fmod(std::abs(a - b), std::numbers::pi);
-    return std::min(d, std::numbers::pi - d);
-}
-
 // Lot B (audit marine plein cadre, 2026-09-22) : angle et sous-couche de
 // chaque tatami créé par l'auto-numérisation, plutôt que `TatamiParams{}`
 // (tout à 0°, sans sous-couche). Post-passe sur le résultat complet :
 // l'angle d'un tatami dépend de ses VOISINS, qui ne sont connus qu'une fois
 // toutes les régions classées (tatami/contour).
-// `adjacency` absent (import SVG direct, aucune segmentation) : orientation
-// naturelle seule, sans règle de voisinage.
+// `adjacency` absent (formes vectorielles, aucune segmentation) : voisinage
+// lu dans la géométrie (`shapes_touch`).
 void configure_tatami_fills(AutoResult& result, const std::vector<document::VectorObject>& inputs,
                             const RegionPairs* adjacency, const AutoOptions& options) {
     const auto findVector = [&](ObjectId id) -> const document::VectorObject* {
@@ -485,16 +480,18 @@ void configure_tatami_fills(AutoResult& result, const std::vector<document::Vect
                result.embroideries[fills[b].index].id.value;
     });
     const auto neighbours = [&](const Fill& a, const Fill& b) {
-        if (adjacency == nullptr || !a.region || !b.region) {
+        if (adjacency == nullptr) {
+            const auto* va = findVector(result.embroideries[a.index].source_vector);
+            const auto* vb = findVector(result.embroideries[b.index].source_vector);
+            return va != nullptr && vb != nullptr && shapes_touch(va->paths, vb->paths);
+        }
+        if (!a.region || !b.region) {
             return false;
         }
         const std::uint64_t x = a.region->value;
         const std::uint64_t y = b.region->value;
         return x == y || adjacency->contains({std::min(x, y), std::max(x, y)});
     };
-    const double gap = options.min_neighbor_fill_angle_gap.radians;
-    const double step = std::max(1e-3, options.fill_angle_search_step.radians);
-    const int maxK = static_cast<int>(std::ceil(std::numbers::pi / 2.0 / step));
     for (const std::size_t k : order) {
         Fill& f = fills[k];
         std::vector<double> placed;
@@ -503,31 +500,7 @@ void configure_tatami_fills(AutoResult& result, const std::vector<document::Vect
                 placed.push_back(g.angle);
             }
         }
-        const auto minGap = [&](double a) {
-            double m = std::numbers::pi;
-            for (const double p : placed) {
-                m = std::min(m, row_angle_gap(a, p));
-            }
-            return m;
-        };
-        // Candidats du plus proche au plus éloigné de l'angle naturel
-        // (+pas avant -pas) ; le premier qui respecte l'écart gagne, sinon
-        // celui qui maximise l'écart minimal.
-        double best = f.natural;
-        double bestGap = -1.0;
-        for (int i = 0; i <= 2 * maxK; ++i) {
-            const int m = (i + 1) / 2 * (i % 2 == 1 ? 1 : -1);
-            const double cand = normalize_row_angle(f.natural + m * step);
-            const double g = minGap(cand);
-            if (g >= gap - 1e-9) {
-                best = cand;
-                break;
-            }
-            if (g > bestGap + 1e-12) {
-                bestGap = g;
-                best = cand;
-            }
-        }
+        const double best = separate_fill_angle(f.natural, placed, options);
         f.angle = best;
         f.assigned = true;
         std::get<document::TatamiParams>(result.embroideries[f.index].params).angle = Angle{best};

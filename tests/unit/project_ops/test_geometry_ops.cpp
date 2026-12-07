@@ -786,3 +786,23 @@ TEST_CASE("fill_block_holes comble la fente entre deux zones d'un bloc",
                   json{{"objects", json::array({left.value})}, {"closing_gap_mm", -1.0}})
               .error.code == "E_OUT_OF_RANGE");
 }
+
+TEST_CASE("auto_satin best garde la mieux notee et les reglages de l'objet",
+          "[project_ops][geometry][auto_satin]") {
+    Env env;
+    const auto shape =
+        env.run("add_shape", json{{"shape", "rect"}, {"width_mm", 30.0}, {"height_mm", 5.0}});
+    REQUIRE(shape.ok);
+    const std::uint64_t id = shape.result["id"].get<std::uint64_t>();
+
+    const auto r = env.run("auto_satin", json{{"object", id}, {"strategy", "best"}});
+    REQUIRE(r.ok);
+    CHECK(r.result["coverage_ratio"].get<double>() > 0.8);
+    CHECK(r.result["max_crossing_mm"].get<double>() < 8.0);
+
+    std::get<document::AutoSatinParams>(env.project.findEmbroidery(ObjectId{id})->params).spacing =
+        Micrometers{550};
+    REQUIRE(env.run("auto_satin", json{{"object", id}, {"strategy", "best"}}).ok);
+    CHECK(std::get<document::AutoSatinParams>(env.project.findEmbroidery(ObjectId{id})->params)
+              .spacing == Micrometers{550});
+}

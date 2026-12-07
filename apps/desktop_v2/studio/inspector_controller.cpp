@@ -2,6 +2,8 @@
 #include "inspector_controller.hpp"
 
 #include <QColor>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlEngine>
 #include <algorithm>
 #include <array>
@@ -44,6 +46,67 @@ QString typeLabelOf(std::string_view typeId) {
         return QStringLiteral("Satin (colonnes)");
     }
     return u8(typeId);
+}
+
+std::vector<std::uint64_t>
+idsOfType(const std::vector<std::pair<std::string, std::vector<std::uint64_t>>>& groups,
+          std::string_view type) {
+    for (const auto& [groupType, ids] : groups) {
+        if (groupType == type) {
+            return ids;
+        }
+    }
+    return {};
+}
+
+QString strategyLabel(const QString& id) {
+    if (id == QLatin1String("parallel_sweep")) {
+        return QStringLiteral("balayage parallèle");
+    }
+    if (id == QLatin1String("medial_axis")) {
+        return QStringLiteral("axe médian");
+    }
+    if (id == QLatin1String("guided_satin")) {
+        return QStringLiteral("satin guidé");
+    }
+    return QStringLiteral("squelette");
+}
+
+// Ce que « meilleur satin » a obtenu : méthode (une forme) ou nombre de formes, la couverture la
+// plus faible et le point le plus long.
+QString satinSummary(const project_ops::BatchReport& report) {
+    int count = 0;
+    double coverage = 1.0;
+    bool measured = false;
+    double longest = 0.0;
+    QString strategy;
+    for (const auto& outcome : report.outcomes) {
+        const auto result =
+            QJsonDocument::fromJson(QByteArray::fromStdString(outcome.result_json)).object();
+        if (!result.contains(QStringLiteral("strategy"))) {
+            continue;
+        }
+        ++count;
+        strategy = strategyLabel(result.value(QStringLiteral("strategy")).toString());
+        if (result.contains(QStringLiteral("coverage_ratio"))) {
+            measured = true;
+            coverage =
+                std::min(coverage, result.value(QStringLiteral("coverage_ratio")).toDouble());
+        }
+        longest = std::max(longest, result.value(QStringLiteral("max_crossing_mm")).toDouble());
+    }
+    if (count == 0) {
+        return {};
+    }
+    QString text = count == 1 ? QStringLiteral("Satin « %1 »").arg(strategy)
+                              : QStringLiteral("%1 satins").arg(count);
+    if (measured) {
+        text += (count == 1 ? QStringLiteral(" · couverture %1 %")
+                            : QStringLiteral(" · couverture au moins %1 %"))
+                    .arg(static_cast<int>(std::floor(coverage * 100.0)));
+    }
+    return text + QStringLiteral(" · point le plus long %1 mm")
+                      .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
 }
 
 // Parameters of a freshly created object of this type: the "default" of the reset button.
@@ -903,23 +966,7 @@ QString InspectorController::setStitchType(const QString& id) {
         }
     }
     if (type == "auto_satin") {
-        // As in the Widgets inspector: the first method that builds columns wins; a refused
-        // attempt leaves the document intact. Only the last refusal is reported.
-        const auto last = satinAttemptCount() - 1;
-        const auto converted = [this](const project_ops::BatchReport& report) {
-            if (const int micro = microSatinCount(report); micro > 0) {
-                emit notice(microSatinNotice(micro));
-            }
-            return finish({}, QStringLiteral("Converti en satin"));
-        };
-        for (std::size_t attempt = 0; attempt < last; ++attempt) {
-            const auto tried = session_.applyBatch(batchAutoSatin(s.ids, attempt), "Type : satin");
-            if (tried.committed) {
-                return converted(tried.report);
-            }
-        }
-        const auto result = session_.applyBatch(batchAutoSatin(s.ids, last), "Type : satin");
-        return result.committed ? converted(result.report) : finish(refusalOf(result.report), {});
+        return applyBestSatin(s.ids, QStringLiteral("Converti en satin"));
     }
     if (type == "multicolor_gradient") {
         // Comme le satin, le fondu multicolore porte sa propre géométrie (palette, N couches
@@ -955,6 +1002,48 @@ QString InspectorController::setStitchType(const QString& id) {
     const auto result = session_.applyBatch(json, "Type de points");
     return finish(result.committed ? QString() : refusalOf(result.report),
                   QStringLiteral("Type de points modifié"));
+}
+
+QString InspectorController::applyBestSatin(const std::vector<std::uint64_t>& ids,
+                                            const QString& done) {
+    const auto result = session_.applyBatch(batchAutoSatin(ids), "Type : satin");
+    if (!result.committed && !result.report.ok) {
+        return finish(refusalOf(result.report), {});
+    }
+    QString message = satinSummary(result.report);
+    if (const int micro = microSatinCount(result.report); micro > 0) {
+        message += QStringLiteral(" — ") + microSatinNotice(micro);
+    }
+    if (!message.isEmpty()) {
+        emit notice(message);
+    }
+    return finish({}, done);
+}
+
+bool InspectorController::canAutoAngle() const {
+    return !idsOfType(selection().groups, "tatami").empty();
+}
+
+bool InspectorController::canBestSatin() const {
+    return !idsOfType(selection().groups, "auto_satin").empty();
+}
+
+QString InspectorController::autoFillAngle() {
+    const auto ids = idsOfType(selection().groups, "tatami");
+    if (ids.empty()) {
+        return finish(QStringLiteral("Sélectionnez au moins un tatami."));
+    }
+    const auto result = session_.applyBatch(batchAutoFillAngle(ids), "Angle automatique");
+    return finish(result.report.ok ? QString() : refusalOf(result.report),
+                  QStringLiteral("Angle choisi selon la forme et ses voisines"));
+}
+
+QString InspectorController::bestSatin() {
+    const auto ids = idsOfType(selection().groups, "auto_satin");
+    if (ids.empty()) {
+        return finish(QStringLiteral("Sélectionnez au moins un satin."));
+    }
+    return applyBestSatin(ids, QStringLiteral("Méthode de satin choisie"));
 }
 
 QString InspectorController::savePreset(const QString& name) {

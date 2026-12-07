@@ -37,6 +37,8 @@ struct AutoSatinPlan {
     std::size_t columns{0};
     double coverage_ratio{0.0}; // 0 si non mesurée
     bool coverage_measured{false};
+    double max_crossing_mm{0.0};       // plus longue traversée de fil
+    std::size_t crossing_pairs{0};     // paires de traversées qui se croisent
     std::vector<std::string> messages; // refus et avertissements nommés du moteur
     std::string refusal;               // phrase de refus (vide si accepté)
 
@@ -61,6 +63,18 @@ struct AutoSatinPlan {
 [[nodiscard]] Result<AutoSatinPlan> plan_auto_satin(const document::Project& project,
                                                     ObjectId vector_object,
                                                     const AutoSatinPlanRequest& request = {});
+
+// Essaie toutes les méthodes (et l'axe compact) sur la forme et rend la mieux notée : couverture
+// d'abord, puis pénalité par colonne en plus, par millimètre de traversée au-delà de 7 mm et par
+// croisement. `strategy` et `compact_axis` de la demande sont ignorés. Aucune méthode ne
+// construit de colonne : le refus de la première (squelette). Déterministe : à moins d'un point
+// d'écart, la première méthode essayée est gardée.
+[[nodiscard]] Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project,
+                                                         ObjectId vector_object,
+                                                         const AutoSatinPlanRequest& request = {});
+
+// Note d'un plan accepté (plus haut = mieux).
+[[nodiscard]] double auto_satin_score(const AutoSatinPlan& plan);
 
 // Largeur de colonne d'une forme vectorielle (son plus grand morceau, celui qui décide de
 // l'allure du satin), mesurée sur le squelette comme le moteur. Absent si la forme est inconnue

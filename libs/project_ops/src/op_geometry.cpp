@@ -17,6 +17,7 @@
 
 #include "op_registry.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
+#include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/commands/transform_ops.hpp"
@@ -599,7 +600,9 @@ OpStatus op_add_shape(OpContext& ctx) {
         emb.params = stitch_generation::directional_from_tatami(
             document::TatamiParams{}, vec.paths, static_cast<std::uint32_t>(emb.id.value));
     } else {
-        emb.params = document::TatamiParams{};
+        document::TatamiParams tatami;
+        tatami.angle = autodigitize::fill_angle_for(ctx.project, vec.paths, vec.id);
+        emb.params = tatami;
     }
 
     const ObjectId vec_id = vec.id;
@@ -1105,13 +1108,18 @@ OpStatus op_auto_satin(OpContext& ctx) {
         }
         request.compact_axis = it->get<bool>();
     }
+    bool best = false;
     if (const auto it = ctx.args.find("strategy"); it != ctx.args.end() && !it->is_null()) {
+        best = it->is_string() && it->get<std::string>() == "best";
+    }
+    if (const auto it = ctx.args.find("strategy");
+        !best && it != ctx.args.end() && !it->is_null()) {
         const auto parsed = it->is_string()
                                 ? document::parse_auto_satin_strategy(it->get<std::string>())
                                 : std::nullopt;
         if (!parsed) {
             return usage("argument « strategy » : « skeleton », « parallel_sweep » ou "
-                         "« medial_axis » ou « guided_satin » attendu");
+                         "« medial_axis », « guided_satin » ou « best » attendu");
         }
         request.strategy = *parsed;
     }
@@ -1129,7 +1137,28 @@ OpStatus op_auto_satin(OpContext& ctx) {
         return st;
     }
 
-    const auto plan = plan_auto_satin(ctx.project, target.vector, request);
+    // « best » sur un satin existant ne change que la méthode : espacement, sous-couches,
+    // compensation et guides réglés par l'utilisateur sont gardés.
+    std::optional<document::AutoSatinParams> current;
+    if (best) {
+        if (const auto* emb = ctx.project.findEmbroidery(target.embroidery)) {
+            if (const auto* satin = std::get_if<document::AutoSatinParams>(&emb->params)) {
+                current = *satin;
+                if (!request.spacing) {
+                    request.spacing = satin->spacing;
+                }
+                if (!request.sweep_angle) {
+                    request.sweep_angle = satin->sweep_angle;
+                }
+                if (request.guides.empty()) {
+                    request.guides = satin->guides;
+                }
+            }
+        }
+    }
+
+    const auto plan = best ? plan_best_auto_satin(ctx.project, target.vector, request)
+                           : plan_auto_satin(ctx.project, target.vector, request);
     if (!plan) {
         return OpStatus::failure(code::kInternal, plan.error().message);
     }
@@ -1143,9 +1172,17 @@ OpStatus op_auto_satin(OpContext& ctx) {
 
     // Même construction que le bureau (`setStitchType`, type satin) : conversion du groupe de
     // sections, avec le contour brut de la région quand il existe (un seul pas d'annulation).
-    auto convert = std::make_unique<commands::ConvertFillGroupCommand>(
-        target.embroidery, plan->params, "Type : satin");
-    if (plan->restored_contour) {
+    document::AutoSatinParams chosen = plan->params;
+    if (current) {
+        chosen = *current;
+        chosen.strategy = plan->params.strategy;
+        chosen.compact_axis = plan->params.compact_axis;
+    }
+    auto convert = std::make_unique<commands::ConvertFillGroupCommand>(target.embroidery, chosen,
+                                                                       "Type : satin");
+    if (current && chosen == *current) {
+        // Déjà la meilleure méthode : rien à enregistrer.
+    } else if (plan->restored_contour) {
         auto group = std::make_unique<commands::CompositeCommand>("Type : satin");
         group->add(std::make_unique<commands::SetVectorPathsCommand>(
             target.vector, *plan->restored_contour, "Contour brut de la région"));
@@ -1160,6 +1197,9 @@ OpStatus op_auto_satin(OpContext& ctx) {
                 {"columns", plan->columns},
                 {"satinability", plan->satinability_status},
                 {"contour_restored", plan->restored_contour.has_value()},
+                {"strategy", std::string(document::auto_satin_strategy_id(chosen.strategy))},
+                {"compact_axis", chosen.compact_axis},
+                {"max_crossing_mm", plan->max_crossing_mm},
                 {"messages", plan->messages}};
     if (std::find(plan->messages.begin(), plan->messages.end(), auto_satin::kMicroSatinMessage) !=
         plan->messages.end()) {
@@ -1338,8 +1378,9 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
           false, ""},
          {"strategy", "string", "",
           "méthode : parallel_sweep (balayage parallèle, défaut), skeleton, medial_axis "
-          "(axe médian vectoriel) ou guided_satin (guide courbe)",
-          false, "skeleton | parallel_sweep | medial_axis | guided_satin"},
+          "(axe médian vectoriel), guided_satin (guide courbe) ou best (essaie tout et garde "
+          "la mieux couverte ; sur un satin existant, seuls la méthode et l'axe changent)",
+          false, "skeleton | parallel_sweep | medial_axis | guided_satin | best"},
          {"sweep_angle_deg", "number", "°",
           "balayage parallèle : angle des traversées (défaut : automatique)", false,
           "[-360 ; 360]"},

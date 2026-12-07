@@ -58,12 +58,12 @@ struct SettableType {
 [[nodiscard]] std::string batchApplyRecipe(const std::vector<std::uint64_t>& ids,
                                            std::string_view recipeId);
 // Satin « comme un remplissage » : choisi dans la liste des types, il passe par l'opération
-// `auto_satin` (id `auto_satin`, celui de `stitchTypeId`). Comme dans la V1, plusieurs méthodes
-// sont essayées à la suite (squelette, balayage parallèle, axe médian, puis axe compact) : la
-// première qui construit des colonnes est retenue. `attempt` indexe `satinAttemptCount()`.
-[[nodiscard]] std::size_t satinAttemptCount();
-[[nodiscard]] std::string batchAutoSatin(const std::vector<std::uint64_t>& ids,
-                                         std::size_t attempt);
+// `auto_satin` (id `auto_satin`, celui de `stitchTypeId`) avec la stratégie `best` : chaque forme
+// essaie toutes les méthodes et garde la mieux couverte.
+[[nodiscard]] std::string batchAutoSatin(const std::vector<std::uint64_t>& ids);
+// Réoriente les tatamis de la sélection (opération `auto_fill_angle`, un lot unique pour que
+// les voisins se départagent entre eux).
+[[nodiscard]] std::string batchAutoFillAngle(const std::vector<std::uint64_t>& ids);
 [[nodiscard]] std::string batchSetVisible(const std::vector<std::uint64_t>& ids, bool visible);
 [[nodiscard]] std::string batchSetLocked(const std::vector<std::uint64_t>& ids, bool locked);
 

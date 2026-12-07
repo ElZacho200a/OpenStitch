@@ -136,6 +136,24 @@ Item {
                 }
             }
 
+            // Réglages calculés par le moteur, pour ne pas les reprendre un à un.
+            StudioButton {
+                objectName: "autoFillAngle"
+                Layout.fillWidth: true
+                visible: root.ctl !== null && root.ctl.canAutoAngle
+                text: qsTr("Angle automatique")
+                tooltip: qsTr("Oriente chaque tatami selon sa forme, différemment de ses voisins")
+                onClicked: root.ctl.autoFillAngle()
+            }
+            StudioButton {
+                objectName: "bestSatin"
+                Layout.fillWidth: true
+                visible: root.ctl !== null && root.ctl.canBestSatin
+                text: qsTr("Meilleure méthode de satin")
+                tooltip: qsTr("Essaie toutes les méthodes et garde la mieux couverte ; les autres réglages ne changent pas")
+                onClicked: root.ctl.bestSatin()
+            }
+
             Text {
                 objectName: "inspectorTypesNote"
                 Layout.fillWidth: true
