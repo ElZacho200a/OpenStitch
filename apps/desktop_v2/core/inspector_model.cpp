@@ -118,7 +118,7 @@ std::string batchSetStitchType(const std::vector<std::uint64_t>& ids, std::strin
         return {};
     }
     if (type == "auto_satin") {
-        return batchAutoSatin(ids, 0);
+        return batchAutoSatin(ids);
     }
     return batchOf(ids,
                    R"({"op":"set_stitch_type","object":#,"type":")" + std::string(type) + R"("})");
@@ -135,33 +135,20 @@ std::string batchApplyRecipe(const std::vector<std::uint64_t>& ids, std::string_
                             R"("})");
 }
 
-namespace {
-struct SatinAttempt {
-    const char* strategy;
-    bool compactAxis;
-};
-constexpr std::array<SatinAttempt, 5> kSatinAttempts = [] {
-    std::array<SatinAttempt, 5> attempts{};
-    attempts[0] = {"skeleton", false};
-    attempts[1] = {"parallel_sweep", false};
-    attempts[2] = {"medial_axis", false};
-    attempts[3] = {"guided_satin", false};
-    attempts[4] = {"skeleton", true};
-    return attempts;
-}();
-} // namespace
-
-std::size_t satinAttemptCount() {
-    return kSatinAttempts.size();
+std::string batchAutoSatin(const std::vector<std::uint64_t>& ids) {
+    return batchOf(ids, R"({"op":"auto_satin","object":#,"strategy":"best"})");
 }
 
-std::string batchAutoSatin(const std::vector<std::uint64_t>& ids, std::size_t attempt) {
-    if (attempt >= kSatinAttempts.size()) {
+std::string batchAutoFillAngle(const std::vector<std::uint64_t>& ids) {
+    if (ids.empty()) {
         return {};
     }
-    const auto& a = kSatinAttempts[attempt];
-    return batchOf(ids, std::string(R"({"op":"auto_satin","object":#,"strategy":")") + a.strategy +
-                            R"(","compact_axis":)" + (a.compactAxis ? "true" : "false") + "}");
+    std::string out =
+        R"({"schema":"openstitch.batch/1","operations":[{"op":"auto_fill_angle","objects":[)";
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        out += (i == 0 ? "" : ",") + std::to_string(ids[i]);
+    }
+    return out + "]}]}";
 }
 
 std::string batchSetVisible(const std::vector<std::uint64_t>& ids, bool visible) {

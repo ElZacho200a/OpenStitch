@@ -329,7 +329,8 @@ std::vector<ActionDef> makeCatalog() {
         a.needsSelection = true;
         a.fields = {numberField("spacing_mm", "Écart des points", 0.1, 1.5, "0.4", "mm"),
                     choiceField("strategy", "Stratégie",
-                                {{"skeleton", "Squelette"},
+                                {{"best", "Meilleure (essaie tout)"},
+                                 {"skeleton", "Squelette"},
                                  {"parallel_sweep", "Balayage parallèle"},
                                  {"medial_axis", "Axe médian"},
                                  {"guided_satin", "Satin guidé"}})};

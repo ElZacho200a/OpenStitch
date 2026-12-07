@@ -21,6 +21,7 @@
 #include <nlohmann/json.hpp>
 
 #include "op_registry.hpp"
+#include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/finishing_commands.hpp"
 #include "openstitch/commands/machine_commands.hpp"
@@ -1664,13 +1665,15 @@ OpSpec op_set_connector() {
 OpSpec op_set_stitch_type() {
     OpSpec s;
     s.name = "set_stitch_type";
-    s.summary = "Change le type de points : running, tatami, directional, spiral_fill "
-                "(spirale d'Archimède centrable par set_params.center_mm) ou cross_stitch "
-                "(point de croix, grille réglable par set_params) ou applique "
-                "(placement, arrêt, maintien, arrêt, satin de couverture ; HP-SPEC-001), "
-                "ainsi que blanket (boutonnière), contour_fill (concentrique), radial_fill, "
-                "crosshatch_fill (croisé), motif_run (motif le long du contour) et motif_fill "
-                "(remplissage à motif), réglages par défaut. Le satin passe par auto_satin.";
+    s.summary =
+        "Change le type de points : running, tatami, directional, spiral_fill "
+        "(spirale d'Archimède centrable par set_params.center_mm) ou cross_stitch "
+        "(point de croix, grille réglable par set_params) ou applique "
+        "(placement, arrêt, maintien, arrêt, satin de couverture ; HP-SPEC-001), "
+        "ainsi que blanket (boutonnière), contour_fill (concentrique), radial_fill, "
+        "crosshatch_fill (croisé), motif_run (motif le long du contour) et motif_fill "
+        "(remplissage à motif), réglages par défaut (tatami : angle choisi selon la forme et ses "
+        "voisines). Le satin passe par auto_satin.";
     s.args = {arg("object", "object_id", "objet de broderie", true),
               arg("type", "string",
                   "running | tatami | directional | spiral_fill | cross_stitch | applique | "
@@ -1714,7 +1717,13 @@ OpSpec op_set_stitch_type() {
             params = rp;
             label = "Type : contour";
         } else if (type == "tatami") {
-            params = document::TatamiParams{};
+            document::TatamiParams tatami;
+            const auto* source = ctx.project.findObject(emb.source_vector);
+            if (source != nullptr && !source->paths.empty()) {
+                // Angle selon la forme et ses voisines, jamais 0° partout (lignes visibles).
+                tatami.angle = autodigitize::fill_angle_for(ctx.project, source->paths, source->id);
+            }
+            params = tatami;
             label = "Type : tatami";
         } else if (type == "blanket") {
             params = document::BlanketStitchParams{};
@@ -1786,6 +1795,57 @@ OpSpec op_set_stitch_type() {
              {"to", type},
              {"changed", true},
              {"removed_sections", before - ctx.project.embroidery_objects.size()}});
+    });
+    return s;
+}
+
+OpSpec op_auto_fill_angle() {
+    OpSpec s;
+    s.name = "auto_fill_angle";
+    s.summary = "Réoriente des tatamis : chacun suit l'axe de sa forme (45° si ronde ou carrée), "
+                "écarté d'au moins 20° des tatamis qui le touchent. Les objets d'un autre type "
+                "sont ignorés. Déterministe.";
+    s.args = {arg("objects", "array", "objets de broderie à réorienter", true)};
+    s.example = R"({"op":"auto_fill_angle","objects":[2,4]})";
+    s.apply = guarded([](OpContext& ctx) {
+        const auto it = ctx.args.find("objects");
+        if (it == ctx.args.end() || !it->is_array() || it->empty()) {
+            refuse(code::kUsage, "argument « objects » obligatoire (identifiants)");
+        }
+        std::vector<ObjectId> targets;
+        for (const auto& item : *it) {
+            if (!item.is_number_unsigned()) {
+                refuse(code::kUsage, "« objects » : identifiants entiers >= 1");
+            }
+            const ObjectId id{item.get<std::uint64_t>()};
+            const auto* emb = ctx.project.findEmbroidery(id);
+            if (emb == nullptr) {
+                refuse(code::kUnknownObject,
+                       "objet de broderie " + std::to_string(id.value) + " inconnu");
+            }
+            if (emb->is_tatami() &&
+                std::find(targets.begin(), targets.end(), id) == targets.end()) {
+                targets.push_back(id);
+            }
+        }
+        if (targets.empty()) {
+            refuse(code::kRefused, "aucun tatami parmi les objets visés");
+        }
+        auto group = std::make_unique<commands::CompositeCommand>("Angle automatique");
+        for (const auto& [id, angle] : autodigitize::plan_fill_angles(ctx.project, targets)) {
+            auto params = ctx.project.findEmbroidery(id)->params;
+            auto& tatami = std::get<document::TatamiParams>(params);
+            if (tatami.angle == angle) {
+                continue;
+            }
+            tatami.angle = angle;
+            group->add(std::make_unique<commands::SetStitchParamsCommand>(id, std::move(params)));
+        }
+        const bool changed = !group->empty();
+        if (changed) {
+            ctx.stack.execute(std::move(group), ctx.project);
+        }
+        return OpStatus::success({{"objects", targets.size()}, {"changed", changed}});
     });
     return s;
 }
@@ -2533,6 +2593,7 @@ void register_param_ops(std::vector<OpSpec>& out) {
     out.push_back(op_set_join());
     out.push_back(op_set_connector());
     out.push_back(op_set_stitch_type());
+    out.push_back(op_auto_fill_angle());
     out.push_back(op_apply_recipe());
     out.push_back(op_directional_guides());
     out.push_back(op_set_params());

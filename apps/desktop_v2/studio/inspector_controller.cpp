@@ -2,6 +2,10 @@
 #include "inspector_controller.hpp"
 
 #include <QColor>
+#include <QCursor>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlEngine>
 #include <algorithm>
 #include <array>
@@ -44,6 +48,75 @@ QString typeLabelOf(std::string_view typeId) {
         return QStringLiteral("Satin (colonnes)");
     }
     return u8(typeId);
+}
+
+std::vector<std::uint64_t>
+idsOfType(const std::vector<std::pair<std::string, std::vector<std::uint64_t>>>& groups,
+          std::string_view type) {
+    for (const auto& [groupType, ids] : groups) {
+        if (groupType == type) {
+            return ids;
+        }
+    }
+    return {};
+}
+
+// Sablier pendant un calcul court mais sensible sur le fil d'interface.
+struct WaitCursor {
+    WaitCursor() { QGuiApplication::setOverrideCursor(Qt::WaitCursor); }
+    ~WaitCursor() { QGuiApplication::restoreOverrideCursor(); }
+    WaitCursor(const WaitCursor&) = delete;
+    WaitCursor& operator=(const WaitCursor&) = delete;
+};
+
+QString strategyLabel(const QString& id) {
+    if (id == QLatin1String("parallel_sweep")) {
+        return QStringLiteral("balayage parallèle");
+    }
+    if (id == QLatin1String("medial_axis")) {
+        return QStringLiteral("axe médian");
+    }
+    if (id == QLatin1String("guided_satin")) {
+        return QStringLiteral("satin guidé");
+    }
+    return QStringLiteral("squelette");
+}
+
+// Ce que « meilleur satin » a obtenu : méthode (une forme) ou nombre de formes, la couverture la
+// plus faible et le point le plus long.
+QString satinSummary(const project_ops::BatchReport& report) {
+    int count = 0;
+    double coverage = 1.0;
+    bool measured = false;
+    double longest = 0.0;
+    QString strategy;
+    for (const auto& outcome : report.outcomes) {
+        const auto result =
+            QJsonDocument::fromJson(QByteArray::fromStdString(outcome.result_json)).object();
+        if (!result.contains(QStringLiteral("strategy"))) {
+            continue;
+        }
+        ++count;
+        strategy = strategyLabel(result.value(QStringLiteral("strategy")).toString());
+        if (result.contains(QStringLiteral("coverage_ratio"))) {
+            measured = true;
+            coverage =
+                std::min(coverage, result.value(QStringLiteral("coverage_ratio")).toDouble());
+        }
+        longest = std::max(longest, result.value(QStringLiteral("max_crossing_mm")).toDouble());
+    }
+    if (count == 0) {
+        return {};
+    }
+    QString text = count == 1 ? QStringLiteral("Satin « %1 »").arg(strategy)
+                              : QStringLiteral("%1 satins").arg(count);
+    if (measured) {
+        text += (count == 1 ? QStringLiteral(" · couverture %1 %")
+                            : QStringLiteral(" · couverture au moins %1 %"))
+                    .arg(static_cast<int>(std::floor(coverage * 100.0)));
+    }
+    return text + QStringLiteral(" · point le plus long %1 mm")
+                      .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
 }
 
 // Parameters of a freshly created object of this type: the "default" of the reset button.
@@ -903,23 +976,7 @@ QString InspectorController::setStitchType(const QString& id) {
         }
     }
     if (type == "auto_satin") {
-        // As in the Widgets inspector: the first method that builds columns wins; a refused
-        // attempt leaves the document intact. Only the last refusal is reported.
-        const auto last = satinAttemptCount() - 1;
-        const auto converted = [this](const project_ops::BatchReport& report) {
-            if (const int micro = microSatinCount(report); micro > 0) {
-                emit notice(microSatinNotice(micro));
-            }
-            return finish({}, QStringLiteral("Converti en satin"));
-        };
-        for (std::size_t attempt = 0; attempt < last; ++attempt) {
-            const auto tried = session_.applyBatch(batchAutoSatin(s.ids, attempt), "Type : satin");
-            if (tried.committed) {
-                return converted(tried.report);
-            }
-        }
-        const auto result = session_.applyBatch(batchAutoSatin(s.ids, last), "Type : satin");
-        return result.committed ? converted(result.report) : finish(refusalOf(result.report), {});
+        return applyBestSatin(s.ids, false);
     }
     if (type == "multicolor_gradient") {
         // Comme le satin, le fondu multicolore porte sa propre géométrie (palette, N couches
@@ -955,6 +1012,120 @@ QString InspectorController::setStitchType(const QString& id) {
     const auto result = session_.applyBatch(json, "Type de points");
     return finish(result.committed ? QString() : refusalOf(result.report),
                   QStringLiteral("Type de points modifié"));
+}
+
+QString InspectorController::applyBestSatin(std::vector<std::uint64_t> ids, bool existing) {
+    const WaitCursor wait; // cinq méthodes essayées par forme
+    const QString done =
+        existing ? QStringLiteral("Méthode de satin choisie") : QStringLiteral("Converti en satin");
+    document::Project scratch;
+    // Un satin existant ne change que de réglages : essayé sur une copie, puis seules les
+    // différences sont enregistrées (rien à annuler si la méthode était déjà la bonne).
+    const auto attempt = [&]() -> project_ops::BatchReport {
+        if (!existing) {
+            return session_.applyBatch(batchAutoSatin(ids), "Type : satin").report;
+        }
+        scratch = session_.project();
+        return project_ops::apply_batch(scratch, batchAutoSatin(ids));
+    };
+
+    auto report = attempt();
+    std::size_t skipped = 0;
+    if (!report.ok && ids.size() > 1) {
+        // Une forme impossible ne doit pas bloquer les autres : elle reste telle quelle.
+        const auto before = ids.size();
+        std::erase_if(ids, [this](std::uint64_t id) {
+            return !session_.previewBatch(batchAutoSatin({id})).report.ok;
+        });
+        skipped = before - ids.size();
+        if (!ids.empty()) {
+            report = attempt();
+        }
+    }
+    if (!report.ok || ids.empty()) {
+        emit notice(QStringLiteral("Satin impossible : rien n'a été changé (détail en bas des "
+                                   "réglages)."));
+        return finish(refusalOf(report), {});
+    }
+
+    bool unchanged = false;
+    if (existing) {
+        auto composite = std::make_unique<commands::CompositeCommand>("Meilleure méthode de satin");
+        for (const auto id : ids) {
+            const auto* before = findObject(session_.project(), id);
+            const auto* after = findObject(scratch, id);
+            if (before != nullptr && after != nullptr && before->params != after->params) {
+                composite->add(std::make_unique<commands::SetStitchParamsCommand>(ObjectId{id},
+                                                                                  after->params));
+            }
+        }
+        unchanged = composite->empty();
+        if (!unchanged) {
+            session_.execute(std::move(composite));
+        }
+    }
+
+    QString message = satinSummary(report);
+    if (unchanged) {
+        message = QStringLiteral("Déjà la meilleure méthode — ") + message;
+    }
+    if (const int micro = microSatinCount(report); micro > 0) {
+        message += QStringLiteral(" — ") + microSatinNotice(micro);
+    }
+    if (skipped > 0) {
+        message +=
+            QStringLiteral(" — %1 forme(s) impossible(s) en satin, inchangée(s)").arg(skipped);
+    }
+    emit notice(message);
+    return finish({}, done);
+}
+
+bool InspectorController::canAutoAngle() const {
+    return !idsOfType(selection().groups, "tatami").empty();
+}
+
+bool InspectorController::canBestSatin() const {
+    return !idsOfType(selection().groups, "auto_satin").empty();
+}
+
+QString InspectorController::autoFillAngle() {
+    const auto ids = idsOfType(selection().groups, "tatami");
+    if (ids.empty()) {
+        return finish(QStringLiteral("Sélectionnez au moins un tatami."));
+    }
+    const WaitCursor wait;
+    document::Project scratch = session_.project();
+    const auto report = project_ops::apply_batch(scratch, batchAutoFillAngle(ids));
+    if (!report.ok) {
+        return finish(refusalOf(report), {});
+    }
+    auto composite = std::make_unique<commands::CompositeCommand>("Angle automatique");
+    int changed = 0;
+    for (const auto id : ids) {
+        const auto* before = findObject(session_.project(), id);
+        const auto* after = findObject(scratch, id);
+        if (before != nullptr && after != nullptr && before->params != after->params) {
+            composite->add(
+                std::make_unique<commands::SetStitchParamsCommand>(ObjectId{id}, after->params));
+            ++changed;
+        }
+    }
+    const QString message =
+        changed == 0 ? QStringLiteral("Angles déjà bien orientés")
+                     : QStringLiteral("%1 angle(s) changé(s) sur %2").arg(changed).arg(ids.size());
+    if (changed > 0) {
+        session_.execute(std::move(composite));
+    }
+    emit notice(message);
+    return finish({}, message);
+}
+
+QString InspectorController::bestSatin() {
+    const auto ids = idsOfType(selection().groups, "auto_satin");
+    if (ids.empty()) {
+        return finish(QStringLiteral("Sélectionnez au moins un satin."));
+    }
+    return applyBestSatin(ids, true);
 }
 
 QString InspectorController::savePreset(const QString& name) {

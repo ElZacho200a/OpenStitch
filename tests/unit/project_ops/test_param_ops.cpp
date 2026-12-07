@@ -211,12 +211,14 @@ TEST_CASE("param ops set_stitch_type follows the desktop rules", "[project_ops][
         CHECK(j["to"] == "running");
         CHECK(j["changed"] == true);
     }
-    SECTION("running to tatami uses default tatami parameters") {
+    SECTION("running to tatami picks the angle from the shape, other settings default") {
         REQUIRE(run(p, R"({"op":"set_stitch_type","object":4,"type":"tatami"})").ok);
         const auto* tatami =
             std::get_if<document::TatamiParams>(&p.findEmbroidery(ObjectId{4})->params);
         REQUIRE(tatami != nullptr);
-        CHECK(*tatami == document::TatamiParams{});
+        document::TatamiParams expected;
+        expected.angle = Angle{std::numbers::pi / 4.0}; // carré isolé
+        CHECK(*tatami == expected);
     }
     SECTION("directional keeps the tatami settings") {
         REQUIRE(run(p, R"({"op":"set_params","object":2,"params":{"row_spacing_mm":0.55}})").ok);
