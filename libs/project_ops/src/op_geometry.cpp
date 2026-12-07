@@ -1153,6 +1153,8 @@ OpStatus op_auto_satin(OpContext& ctx) {
                 if (request.guides.empty()) {
                     request.guides = satin->guides;
                 }
+                // Rechoisir la méthode ne retouche jamais la forme d'un satin déjà posé.
+                request.use_pristine_contour = false;
             }
         }
     }

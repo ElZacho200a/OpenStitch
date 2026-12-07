@@ -155,8 +155,9 @@ private:
     QString applyPairs(const Selection& selection,
                        const std::vector<std::pair<std::string, double>>& pairs,
                        const QString& label, const std::string& mergeKey);
-    // Applique « meilleur satin » à ces objets, en un pas d'annulation.
-    QString applyBestSatin(const std::vector<std::uint64_t>& ids, const QString& done);
+    // « Meilleur satin » en un pas d'annulation, les formes impossibles laissées telles quelles.
+    // `existing` : les objets sont déjà des satins (seule la méthode change).
+    QString applyBestSatin(std::vector<std::uint64_t> ids, bool existing);
     QString commitBatches(const Selection& selection, const std::vector<std::string>& batches,
                           const QString& label, const std::string& mergeKey);
     void bump();

@@ -569,7 +569,15 @@ void StudioInspectorTest::autoAngleAndBestSatinButtons() {
     QVERIFY(inspector.canBestSatin());
     QCOMPARE(notices.size(), 1);
     QVERIFY(notices.front().front().toString().contains(QStringLiteral("couverture")));
+    // Rien à changer au second passage : aucun pas d'annulation ajouté, mais un bilan affiché.
+    const auto after = session.undoNames().size();
     QVERIFY(inspector.bestSatin().isEmpty());
+    QCOMPARE(session.undoNames().size(), after);
+    QCOMPARE(notices.size(), 2);
+    select(session, {a});
+    QVERIFY(inspector.autoFillAngle().isEmpty());
+    QCOMPARE(session.undoNames().size(), after);
+    QCOMPARE(notices.size(), 3);
 }
 
 void StudioInspectorTest::resetToDefaults() {
