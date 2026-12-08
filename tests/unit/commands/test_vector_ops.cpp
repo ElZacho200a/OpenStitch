@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "openstitch/commands/color_blend_commands.hpp"
@@ -787,6 +790,48 @@ TEST_CASE("vector ops: split cuts a directional fill carrying guides and break l
     CHECK(project.embroidery_objects.size() == 2);
     REQUIRE(stack.undo(project));
     CHECK(project.embroidery_objects.size() == 1);
+}
+
+TEST_CASE("vector ops: split keeps a directional satin bar only where both ends fall",
+          "[vector_ops]") {
+    // SATIN-DIR-01 : un barreau n'est jamais cloné à cheval sur deux morceaux. Coupe à x = 10 mm ;
+    // le barreau 2 part de x = 9,5 mm (dans la marge des deux morceaux) et finit à 13 mm.
+    document::Project project;
+    const ObjectId id = add_object(project, rect(0, 0, 20'000, 10'000), false);
+    document::EmbroideryObject emb;
+    emb.id = project.object_ids.next();
+    emb.source_vector = id;
+    document::AutoSatinParams params;
+    document::AutoSatinGuide left;
+    left.anchor = pt(5'000, 0);
+    left.bar_end = pt(5'000, 10'000);
+    left.angle = Angle{std::numbers::pi / 2.0};
+    left.absolute = true;
+    left.id = 1U;
+    document::AutoSatinGuide straddling = left;
+    straddling.anchor = pt(9'500, 0);
+    straddling.bar_end = pt(13'000, 10'000);
+    straddling.angle = Angle{std::atan2(10'000.0, 3'500.0)};
+    straddling.id = 2U;
+    params.guides = {left, straddling};
+    emb.params = params;
+    project.embroidery_objects.push_back(emb);
+
+    UndoStack stack;
+    auto result = make_split_command(project, {id}, pt(10'000, -5'000), pt(10'000, 15'000));
+    REQUIRE(result.command);
+    stack.execute(std::move(result.command), project);
+    REQUIRE(project.embroidery_objects.size() == 2);
+    int copies = 0;
+    for (const auto& e : project.embroidery_objects) {
+        for (const auto& g : std::get<document::AutoSatinParams>(e.params).guides) {
+            if (g.id == std::optional<std::uint32_t>{2U}) {
+                ++copies;
+                CHECK(g.bar_end == straddling.bar_end);
+            }
+        }
+    }
+    CHECK(copies == 1);
 }
 
 TEST_CASE("vector ops: fill gap creates one undoable object between shapes") {

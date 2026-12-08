@@ -340,10 +340,31 @@ json params_json(const document::StitchParams& params, bool full) {
                 j["strategy"] = std::string(document::auto_satin_strategy_id(p.strategy));
                 j["sweep_angle_deg"] = p.sweep_angle ? json(deg(*p.sweep_angle)) : json(nullptr);
                 json guides = json::array();
+                // Mêmes clés que le champ « guides » de set_params : republier l'inspection
+                // ne perd ni courbe ni barreau directionnel (SATIN-DIR-01).
                 for (const auto& g : p.guides) {
-                    guides.push_back(json{{"anchor_mm", point_mm(g.anchor)},
-                                          {"angle_deg", deg(g.angle)},
-                                          {"absolute", g.absolute}});
+                    json item{{"anchor_mm", point_mm(g.anchor)},
+                              {"angle_deg", deg(g.angle)},
+                              {"absolute", g.absolute}};
+                    if (!g.path.empty()) {
+                        item["path_mm"] = json::array();
+                        for (const Vec2um pt : g.path) {
+                            item["path_mm"].push_back(point_mm(pt));
+                        }
+                    }
+                    if (g.bar_end) {
+                        item["bar_end_mm"] = point_mm(*g.bar_end);
+                    }
+                    if (g.id) {
+                        item["id"] = *g.id;
+                    }
+                    if (g.origin == document::GuideOrigin::Automatic) {
+                        item["origin"] = "automatic";
+                    }
+                    if (g.terminal) {
+                        item["terminal"] = true;
+                    }
+                    guides.push_back(std::move(item));
                 }
                 j["guides"] = guides;
             }

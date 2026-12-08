@@ -395,6 +395,10 @@ struct SatinParams {
     bool operator==(const SatinParams&) const = default;
 };
 
+// Provenance d'un guide d'auto-satin (SATIN-DIR-01) : un guide manuel est une contrainte, un
+// guide automatique une préférence.
+enum class GuideOrigin : std::uint8_t { Manual, Automatic };
+
 // Guide d'orientation d'un auto-satin. Ancré GÉOMÉTRIQUEMENT (point du repère
 // du modèle, comme les guides du remplissage directionnel) : il est projeté sur
 // l'axe de la forme à la génération et suit la forme quand elle est déplacée ou
@@ -411,6 +415,29 @@ struct AutoSatinGuide {
     // satin), pour le BALAYAGE PARALLÈLE. Vide = guide droit (comportement historique : le trait
     // est la direction des fils) ; le squelette n'utilise que `anchor` et `angle`.
     std::vector<Vec2um> path;
+
+    // --- Satin directionnel à guides manuels (SATIN-DIR-01, lot L1) -------------------------
+    // Tous ces champs ont un défaut qui reproduit exactement le guide historique : un .osp sans
+    // ces clés se relit à l'identique et son rendu ne change pas.
+    //
+    // Barreau transversal bord à bord. Présent : `anchor` est l'extrémité posée sur le bord A,
+    // `bar_end` celle posée sur le bord B ; le SENS du guide est A → B. `angle` vaut alors la
+    // direction du barreau (modulo π) et `absolute` est vrai, de sorte que les moteurs
+    // historiques (squelette, balayage, guidé) le lisent comme un guide de direction absolu au
+    // point d'ancrage. Absent : guide historique ancre + angle (ou courbe `path`). L'ORDRE des
+    // barreaux le long de la colonne n'est pas persisté : il est déduit de la géométrie à la
+    // génération (projection sur les bords), l'ordre du vecteur restant seulement déterministe.
+    std::optional<Vec2um> bar_end;
+    // Identité stable du guide dans son objet, attribuée à la création d'un barreau (plus grand
+    // identifiant présent + 1) ; absente pour les guides historiques.
+    std::optional<std::uint32_t> id;
+    // Manuel : posé par l'utilisateur, contrainte prioritaire jamais déplacée en silence.
+    // Automatique : proposé par le moteur, simple préférence qu'un recalcul peut remplacer.
+    // Les guides historiques étaient tous posés à la main : défaut Manual.
+    GuideOrigin origin{GuideOrigin::Manual};
+    // Barreau terminal (début ou fin de colonne, biseau) : borne la colonne au lieu de la
+    // traverser. Sans effet sur un guide historique.
+    bool terminal{false};
 
     bool operator==(const AutoSatinGuide&) const = default;
 };

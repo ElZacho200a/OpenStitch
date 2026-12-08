@@ -36,6 +36,7 @@
 #include "openstitch/optimization/order.hpp"
 #include "openstitch/project_ops/boundary_blend.hpp"
 #include "openstitch/project_ops/boundary_blend_proposals.hpp"
+#include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -710,7 +711,8 @@ template <class P> Field<P> auto_satin_guides_field(std::string name) {
     f.name = name;
     f.type = "array";
     f.unit = "mm / deg";
-    f.range = "au plus 64 guides {anchor_mm:[x,y], angle_deg, absolute?}, [] pour effacer";
+    f.range = "au plus 64 guides {anchor_mm:[x,y], angle_deg, absolute?, bar_end_mm?, id?, "
+              "origin?, terminal?}, [] pour effacer";
     f.set = [=](P& p, const json& v) {
         if (!v.is_array() || v.size() > 64) {
             refuse(code::kUsage, "champ « " + name + " » : liste de guides (64 au plus)");
@@ -739,7 +741,7 @@ template <class P> Field<P> auto_satin_guides_field(std::string name) {
             if (!g.contains("anchor_mm") && guide.path.empty()) {
                 refuse(code::kUsage, "champ « " + name + " » : anchor_mm ou path_mm requis");
             }
-            if (guide.path.empty() && !g.contains("angle_deg")) {
+            if (guide.path.empty() && !g.contains("angle_deg") && !g.contains("bar_end_mm")) {
                 refuse(code::kUsage, "champ « " + name + " » : angle_deg requis sans path_mm");
             }
             guide.anchor = g.contains("anchor_mm") ? point_from_json(name, g["anchor_mm"])
@@ -749,7 +751,39 @@ template <class P> Field<P> auto_satin_guides_field(std::string name) {
                                  : 0.0;
             guide.angle = Angle{a * std::numbers::pi / 180.0};
             guide.absolute = g.value("absolute", !guide.path.empty());
+            // SATIN-DIR-01 : barreau bord à bord, provenance, terminalité, identité stable.
+            if (g.contains("id")) {
+                if (!g["id"].is_number_unsigned()) {
+                    refuse(code::kUsage, "champ « " + name + " » : id entier positif attendu");
+                }
+                guide.id = g["id"].get<std::uint32_t>();
+            }
+            const std::string origin = g.value("origin", std::string{"manual"});
+            if (origin != "manual" && origin != "automatic") {
+                refuse(code::kUsage,
+                       "champ « " + name + " » : origin « manual » ou « automatic » attendu");
+            }
+            guide.origin = origin == "automatic" ? document::GuideOrigin::Automatic
+                                                 : document::GuideOrigin::Manual;
+            guide.terminal = g.value("terminal", false);
+            if (g.contains("bar_end_mm")) {
+                if (!g.contains("anchor_mm") || g.contains("path_mm")) {
+                    refuse(code::kUsage,
+                           "champ « " + name + " » : bar_end_mm exige anchor_mm et exclut path_mm");
+                }
+                auto bar = make_satin_dir_bar(guide.anchor, point_from_json(name, g["bar_end_mm"]),
+                                              0U, guide.origin, guide.terminal);
+                if (!bar) {
+                    refuse(code::kUsage, "champ « " + name + " » : " + bar.error().message);
+                }
+                bar->id = guide.id;
+                guide = std::move(*bar);
+            }
             out.push_back(std::move(guide));
+        }
+        // Identités : uniques ; un barreau sans id reçoit le suivant libre, dans l'ordre.
+        if (auto ids = assign_satin_dir_guide_ids(out); !ids) {
+            refuse(code::kUsage, "champ « " + name + " » : " + ids.error().message);
         }
         p.guides = std::move(out);
     };
@@ -764,6 +798,18 @@ template <class P> Field<P> auto_satin_guides_field(std::string name) {
                 for (const Vec2um pt : g.path) {
                     item["path_mm"].push_back(point_json(pt));
                 }
+            }
+            if (g.bar_end) {
+                item["bar_end_mm"] = point_json(*g.bar_end);
+            }
+            if (g.id) {
+                item["id"] = *g.id;
+            }
+            if (g.origin == document::GuideOrigin::Automatic) {
+                item["origin"] = "automatic";
+            }
+            if (g.terminal) {
+                item["terminal"] = true;
             }
             out.push_back(std::move(item));
         }

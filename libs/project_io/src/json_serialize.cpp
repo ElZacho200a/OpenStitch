@@ -594,6 +594,20 @@ json params_to_json(const document::StitchParams& params) {
                         }
                         guide["path"] = std::move(path);
                     }
+                    // SATIN-DIR-01 : clés écrites seulement hors défaut (guide historique
+                    // inchangé octet pour octet).
+                    if (g.bar_end) {
+                        guide["barEnd"] = json::array({g.bar_end->x.value, g.bar_end->y.value});
+                    }
+                    if (g.id) {
+                        guide["id"] = *g.id;
+                    }
+                    if (g.origin == document::GuideOrigin::Automatic) {
+                        guide["origin"] = "automatic";
+                    }
+                    if (g.terminal) {
+                        guide["terminal"] = true;
+                    }
                     guides.push_back(std::move(guide));
                 }
                 j = {{"type", "autoSatin"},
@@ -1190,6 +1204,17 @@ Result<document::StitchParams> params_from_json(const json& j) {
                             Vec2um{Micrometers{point.at(0)}, Micrometers{point.at(1)}});
                     }
                 }
+                if (g.contains("barEnd")) {
+                    const auto& end = g.at("barEnd");
+                    guide.bar_end = Vec2um{Micrometers{end.at(0)}, Micrometers{end.at(1)}};
+                }
+                if (g.contains("id")) {
+                    guide.id = g.at("id").get<std::uint32_t>();
+                }
+                guide.origin = g.value("origin", std::string{"manual"}) == "automatic"
+                                   ? document::GuideOrigin::Automatic
+                                   : document::GuideOrigin::Manual;
+                guide.terminal = g.value("terminal", false);
                 p.guides.push_back(guide);
             }
         }

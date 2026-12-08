@@ -27,6 +27,7 @@
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/auto_satin_service.hpp"
+#include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch_analysis/uncovered_pockets.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -1035,7 +1036,8 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
         }
         for (const auto& [key, value] : g.items()) {
             (void)value;
-            if (key != "anchor_mm" && key != "angle_deg" && key != "absolute" && key != "path_mm") {
+            if (key != "anchor_mm" && key != "angle_deg" && key != "absolute" && key != "path_mm" &&
+                key != "bar_end_mm" && key != "id" && key != "origin" && key != "terminal") {
                 return usage(where + " : clé inconnue « " + key + " »");
             }
         }
@@ -1054,8 +1056,10 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
             guide.angle = Angle{wrap_half_pi(std::atan2(end.y.value - guide.anchor.y.value,
                                                         end.x.value - guide.anchor.x.value))};
             guide.absolute = true;
-        } else if (!g.contains("anchor_mm") || !g.contains("angle_deg")) {
-            return usage(where + " : « path_mm » ou « anchor_mm » et « angle_deg » requis");
+        } else if (!g.contains("anchor_mm") ||
+                   (!g.contains("angle_deg") && !g.contains("bar_end_mm"))) {
+            return usage(where + " : « path_mm », « anchor_mm » et « angle_deg », ou « anchor_mm » "
+                                 "et « bar_end_mm » requis");
         }
         if (const auto anchor = g.find("anchor_mm"); anchor != g.end()) {
             if (auto st = point_from(*anchor, where + ".anchor_mm", guide.anchor); !st.ok) {
@@ -1078,7 +1082,45 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
             }
             guide.absolute = g["absolute"].get<bool>();
         }
+        // SATIN-DIR-01 : mêmes clés que le champ « guides » de set_params et qu'inspect.
+        if (const auto id = g.find("id"); id != g.end()) {
+            if (!id->is_number_unsigned()) {
+                return usage(where + ".id : entier positif attendu");
+            }
+            guide.id = id->get<std::uint32_t>();
+        }
+        if (const auto origin = g.find("origin"); origin != g.end()) {
+            if (!origin->is_string() || (*origin != "manual" && *origin != "automatic")) {
+                return usage(where + ".origin : « manual » ou « automatic » attendu");
+            }
+            guide.origin = *origin == "automatic" ? document::GuideOrigin::Automatic
+                                                  : document::GuideOrigin::Manual;
+        }
+        if (const auto terminal = g.find("terminal"); terminal != g.end()) {
+            if (!terminal->is_boolean()) {
+                return usage(where + ".terminal : booléen attendu");
+            }
+            guide.terminal = terminal->get<bool>();
+        }
+        if (const auto end = g.find("bar_end_mm"); end != g.end()) {
+            if (g.contains("path_mm")) {
+                return usage(where + " : « bar_end_mm » exclut « path_mm »");
+            }
+            Vec2um b{};
+            if (auto st = point_from(*end, where + ".bar_end_mm", b); !st.ok) {
+                return st;
+            }
+            auto bar = make_satin_dir_bar(guide.anchor, b, 0U, guide.origin, guide.terminal);
+            if (!bar) {
+                return usage(where + " : " + bar.error().message);
+            }
+            bar->id = guide.id;
+            guide = std::move(*bar);
+        }
         out.push_back(guide);
+    }
+    if (auto ids = assign_satin_dir_guide_ids(out); !ids) {
+        return usage("argument « guides » : " + ids.error().message);
     }
     return OpStatus::success();
 }

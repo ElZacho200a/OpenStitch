@@ -675,6 +675,36 @@ TEST_CASE("auto_satin valide ses arguments", "[project_ops][geometry][auto_satin
     CHECK(params.guides[0].absolute);
 }
 
+TEST_CASE("auto_satin accepts directional bar guides with the set_params keys",
+          "[project_ops][geometry][auto_satin][satin_dir]") {
+    Env env;
+    const ObjectId obj = add_rect(env, 0, 0, 30, 4);
+    const auto bar = json{{"anchor_mm", json::array({0, -2})},
+                          {"bar_end_mm", json::array({1, 2})},
+                          {"origin", "automatic"},
+                          {"terminal", true}};
+    REQUIRE(env.run("auto_satin", json{{"object", obj.value}, {"guides", json::array({bar})}}).ok);
+    const auto& params =
+        std::get<document::AutoSatinParams>(env.project.findEmbroidery(obj)->params);
+    REQUIRE(params.guides.size() == 1);
+    const auto& g = params.guides[0];
+    REQUIRE(g.bar_end.has_value());
+    CHECK(*g.bar_end == Vec2um{Micrometers{1'000}, Micrometers{2'000}});
+    CHECK(g.absolute);
+    CHECK(g.id == std::optional<std::uint32_t>{1U});
+    CHECK(g.origin == document::GuideOrigin::Automatic);
+    CHECK(g.terminal);
+    // Barreau avec courbe ou id en double : refus d'usage.
+    auto curved = bar;
+    curved["path_mm"] = json::array({json::array({0, 0}), json::array({1, 1})});
+    CHECK(env.run("auto_satin", json{{"object", obj.value}, {"guides", json::array({curved})}})
+              .error.code == "E_USAGE");
+    auto a = bar;
+    a["id"] = 3;
+    CHECK(env.run("auto_satin", json{{"object", obj.value}, {"guides", json::array({a, a})}})
+              .error.code == "E_USAGE");
+}
+
 TEST_CASE("auto_satin accepts a central guide during conversion",
           "[project_ops][geometry][auto_satin]") {
     Env env;

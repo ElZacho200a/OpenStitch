@@ -42,7 +42,13 @@ Compression (2026-10) : l'image PNG, déjà compressée, est stockée telle quel
   `params` (variant `running` | `tatami` | `satin` | `directional` | `autoSatin`). Le variant
   `autoSatin` (schéma v5) ne stocke **aucun rail** : colonnes et traversées sont dérivées du
   contour source ; il porte espacement, seuil `Lmax` et longueur `y`, réglages de finition,
-  entrée/sortie et la liste de **guides** (`anchor` en µm, `angle`, `absolute`). Le `satin` porte ses deux
+  entrée/sortie et la liste de **guides** (`anchor` en µm, `angle`, `absolute`, `path` optionnel). Depuis
+  SATIN-DIR-01 (lot L1), un guide peut être un **barreau directionnel bord à bord** : `barEnd`
+  (`[x, y]` en µm, extrémité sur le bord B ; `anchor` est alors l'extrémité sur le bord A, sens A → B,
+  `angle` = direction du barreau, `absolute` vrai), `id` (identité stable du guide dans l'objet),
+  `origin` (`"automatic"` ; absent = manuel) et `terminal` (`true` ; absent = faux). Ces quatre clés
+  sont **optionnelles** et écrites seulement hors défaut : un guide historique reste identique
+  octet pour octet, sans changement de schéma. Aucune migration automatique à la lecture. Le `satin` porte ses deux
   rails et, depuis le schéma v2, ses **barreaux** (`rungs` : liste de segments
   `{ax, ay, bx, by}` en µm), ses réglages de finition (points courts, split,
   terminaisons), de sous-couche/compensation, et de **fixation/entrée-sortie**

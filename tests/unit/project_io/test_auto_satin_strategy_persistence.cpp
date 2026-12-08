@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -165,4 +166,75 @@ TEST_CASE("auto-satin : le presse-papiers transporte la methode") {
     }
     REQUIRE(back->embroideries.size() == 1);
     CHECK(std::get<document::AutoSatinParams>(back->embroideries[0].params) == p);
+}
+
+// --- SATIN-DIR-01 L1 : guides directionnels bord à bord ------------------------------------
+
+namespace {
+
+std::string fragment_text(const document::AutoSatinParams& p) {
+    document::ObjectFragment fragment;
+    document::VectorObject vec;
+    vec.id = ObjectId{9};
+    vec.name = "v";
+    fragment.vectors.push_back(vec);
+    fragment.embroideries = project_with(p).embroidery_objects;
+    fragment.embroideries[0].source_vector = vec.id;
+    return project_io::fragment_to_json(fragment);
+}
+
+} // namespace
+
+TEST_CASE("satin-dir : un barreau directionnel fait l'aller-retour sans perte") {
+    const auto pt = [](std::int32_t x, std::int32_t y) {
+        return Vec2um{Micrometers{x}, Micrometers{y}};
+    };
+    document::AutoSatinParams p;
+    p.guides.push_back({pt(1'000, 2'000), Angle{0.4}, false, {}}); // guide historique
+    document::AutoSatinGuide bar;
+    bar.anchor = pt(3'000, 0);
+    bar.bar_end = pt(3'500, 4'000);
+    bar.angle = Angle{std::atan2(4'000.0, 500.0)};
+    bar.absolute = true;
+    bar.id = 42U;
+    bar.origin = document::GuideOrigin::Automatic;
+    bar.terminal = true;
+    p.guides.push_back(bar);
+    const auto path = unique_path("openstitch_satin_dir_rt_");
+    REQUIRE(project_io::save_project(path, project_with(p)).has_value());
+    const auto loaded = project_io::load_project(path);
+    fs::remove(path);
+    REQUIRE(loaded.has_value());
+    CHECK(std::get<document::AutoSatinParams>(loaded->embroidery_objects[0].params) == p);
+
+    // Presse-papiers : même transport.
+    const auto back = project_io::fragment_from_json(fragment_text(p));
+    REQUIRE(back.has_value());
+    CHECK(std::get<document::AutoSatinParams>(back->embroideries[0].params) == p);
+}
+
+TEST_CASE("satin-dir : un guide historique n'ecrit aucune des nouvelles cles") {
+    document::AutoSatinParams p;
+    p.guides.push_back({Vec2um{Micrometers{1'000}, Micrometers{2'000}}, Angle{0.4}, true, {}});
+    const std::string text = fragment_text(p);
+    for (const char* key : {"barEnd", "origin", "terminal"}) {
+        INFO(key);
+        CHECK(text.find(key) == std::string::npos);
+    }
+}
+
+TEST_CASE("satin-dir : un ancien fichier se relit avec les defauts du guide historique") {
+    const auto loaded = load_json(
+        project_io::kSchemaVersion,
+        R"({"type":"autoSatin","guides":[{"x":1000,"y":2000,"angle":0.4,"absolute":true}]})");
+    REQUIRE(loaded.has_value());
+    const auto& p = std::get<document::AutoSatinParams>(loaded->embroidery_objects[0].params);
+    REQUIRE(p.guides.size() == 1);
+    const auto& g = p.guides[0];
+    CHECK_FALSE(g.bar_end.has_value());
+    CHECK_FALSE(g.id.has_value());
+    CHECK(g.origin == document::GuideOrigin::Manual);
+    CHECK_FALSE(g.terminal);
+    CHECK(g == document::AutoSatinGuide{
+                   Vec2um{Micrometers{1'000}, Micrometers{2'000}}, Angle{0.4}, true, {}});
 }

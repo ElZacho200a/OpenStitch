@@ -137,11 +137,16 @@ void sort_pieces(std::vector<PathSet>& pieces) {
 void keep_guides_inside(document::AutoSatinParams& params, const PathSet& piece) {
     constexpr double margin = 1'000.0;
     const Box box = box_of(piece);
-    std::erase_if(params.guides, [&](const document::AutoSatinGuide& guide) {
-        const double x = static_cast<double>(guide.anchor.x.value);
-        const double y = static_cast<double>(guide.anchor.y.value);
+    const auto outside = [&](Vec2um p) {
+        const double x = static_cast<double>(p.x.value);
+        const double y = static_cast<double>(p.y.value);
         return x < box.x0 - margin || x > box.x1 + margin || y < box.y0 - margin ||
                y > box.y1 + margin;
+    };
+    // Barreau directionnel (SATIN-DIR-01) : gardé seulement si ses DEUX extrémités tombent dans
+    // le morceau, jamais à cheval sur deux clones.
+    std::erase_if(params.guides, [&](const document::AutoSatinGuide& guide) {
+        return outside(guide.anchor) || (guide.bar_end && outside(*guide.bar_end));
     });
 }
 
@@ -162,6 +167,30 @@ void add_piece_commands(document::Project& project, CompositeCommand& group,
         }
         return found;
     }();
+    // L'objet d'origine garde le premier morceau. Historiquement il conserve tous ses guides
+    // (comportement inchangé pour les guides ancre + angle) ; un barreau directionnel
+    // (SATIN-DIR-01) qui n'y tient plus entièrement lui est retiré, pour ne jamais rester à
+    // cheval sur deux morceaux.
+    if (pieces.size() > 1) {
+        for (const auto& emb : embroideries) {
+            const auto* autoSatin = std::get_if<document::AutoSatinParams>(&emb.params);
+            if (autoSatin == nullptr) {
+                continue;
+            }
+            document::AutoSatinParams bars = *autoSatin;
+            std::erase_if(bars.guides,
+                          [](const document::AutoSatinGuide& g) { return !g.bar_end.has_value(); });
+            keep_guides_inside(bars, pieces.front());
+            document::AutoSatinParams kept = *autoSatin;
+            std::erase_if(kept.guides, [&](const document::AutoSatinGuide& g) {
+                return g.bar_end &&
+                       std::find(bars.guides.begin(), bars.guides.end(), g) == bars.guides.end();
+            });
+            if (kept.guides.size() != autoSatin->guides.size()) {
+                group.add(std::make_unique<EditAutoSatinCommand>(emb.id, std::move(kept), label));
+            }
+        }
+    }
     for (std::size_t i = 1; i < pieces.size(); ++i) {
         document::VectorObject clone = original;
         clone.id = project.object_ids.next();
