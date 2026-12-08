@@ -51,7 +51,7 @@ struct HandleItem {
 
 class DigitizeGestures : public QObject {
     Q_OBJECT
-    // "", "points", "fade", "satin", "guide", "guided", "break", "rungs".
+    // "", "points", "fade", "satin", "guide", "guided", "break", "rungs", "bars".
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(bool capturesMouse READ capturesMouse NOTIFY modeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY overlayChanged)
@@ -96,12 +96,24 @@ signals:
     void overlayChanged();
 
 private:
-    enum class Drag { None, Points, Rect, Fade, RailNode, RungEnd, GuideNode, Stroke, NewRung };
+    enum class Drag {
+        None,
+        Points,
+        Rect,
+        Fade,
+        RailNode,
+        RungEnd,
+        GuideNode,
+        Stroke,
+        NewRung,
+        BarEnd,
+        NewBar
+    };
     struct Grip {
-        enum class Type { RailNode, RungEnd, GuideNode, FillGuideNode };
+        enum class Type { RailNode, RungEnd, GuideNode, FillGuideNode, BarEnd };
         Type type{Type::RailNode};
-        int side{0};  // rail: 0=A, 1=B ; guide: indice de la courbe
-        int index{0}; // nœud ou barreau
+        int side{0}; // rail: 0=A, 1=B ; guide: indice de la courbe ; barreau directionnel: 0=A, 1=B
+        int index{0}; // nœud ou barreau (barreau directionnel : son identifiant)
         PointMm pos;
     };
     [[nodiscard]] static PointMm toModel(double x, double y) { return screenToModel(x, y); }
@@ -122,6 +134,7 @@ private:
     void rebuildStatic();
     void rebuildDynamic();
     void note(const QString& text, bool ok = true);
+    void noteBarResult(bool ok);
     void finishDrag();
 
     StudioController& studio_;

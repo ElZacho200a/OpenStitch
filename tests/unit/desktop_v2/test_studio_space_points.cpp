@@ -521,7 +521,7 @@ private slots:
         QVERIFY(named(rig.window, "pointsToolRail"));
         for (const char* name :
              {"gesture_satin", "gesture_guide", "gesture_break", "gesture_points", "gesture_rungs",
-              "selectToolButton", "panToolButton", "fitToolButton"}) {
+              "gesture_bars", "selectToolButton", "panToolButton", "fitToolButton"}) {
             QVERIFY2(named(rig.window, name), name);
         }
         // L'axe du fondu se règle depuis l'inspecteur (« Ajuster l'axe au canevas »).
@@ -531,6 +531,9 @@ private slots:
                                  "tool_node.edit", "tool_knife"}) {
             QVERIFY2(!named(rig.window, name), name);
         }
+        // Barreaux directionnels (SATIN-DIR-01) : un outil du rail, mode « bars ».
+        QVERIFY(press(rig.window, "gesture_bars"));
+        QCOMPARE(rig.digitizer.mode(), QStringLiteral("bars"));
         QVERIFY(press(rig.window, "gesture_guide"));
         QCOMPARE(rig.digitizer.mode(), QStringLiteral("guide"));
         QVERIFY(press(rig.window, "selectToolButton"));

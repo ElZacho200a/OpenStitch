@@ -7,6 +7,7 @@
 #include "direction_guides.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/document/shape_kind.hpp"
+#include "satin_dir_bars.hpp"
 
 namespace openstitch::desktop_v2::studio {
 namespace {
@@ -51,6 +52,7 @@ void SatinController::refresh() {
     railA_ = railB_ = rungs_ = 0;
     guides_ = breaks_ = -1;
     canGuideFill_ = false;
+    dirBars_ = 0;
     autoStrategy_.reset();
     hasGuidedPath_ = false;
     diagnosis_ = SatinDiagnosis{};
@@ -63,6 +65,7 @@ void SatinController::refresh() {
         guides_ = directionGuideCount(project, id_);
         breaks_ = desktop_v2::breakLineCount(project, id_);
         canGuideFill_ = canDirectionGuide(project, id_);
+        dirBars_ = static_cast<int>(desktop_v2::directionalBars(project, id_).size());
         if (const auto* object = project.findEmbroidery(ObjectId{id_})) {
             if (const auto* params = std::get_if<document::AutoSatinParams>(&object->params)) {
                 autoStrategy_ = params->strategy;
@@ -297,6 +300,96 @@ bool SatinController::moveAutoSatinGuidePoint(int guide, int node, double xMm, d
         desktop_v2::moveAutoSatinGuideNode(studio_.session(), id_, static_cast<std::size_t>(guide),
                                            static_cast<std::size_t>(node), PointMm{xMm, yMm}),
         QStringLiteral("Nœud du guide satin déplacé."));
+}
+
+namespace {
+QVariantMap pointMap(PointMm p) {
+    return QVariantMap{{QStringLiteral("x"), p.x}, {QStringLiteral("y"), p.y}};
+}
+} // namespace
+
+QVariantList SatinController::directionalBars() const {
+    QVariantList result;
+    if (id_ == 0) {
+        return result;
+    }
+    for (const auto& bar : desktop_v2::directionalBars(studio_.session().project(), id_)) {
+        result.push_back(QVariantMap{{QStringLiteral("id"), static_cast<int>(bar.id)},
+                                     {QStringLiteral("a"), pointMap(bar.a)},
+                                     {QStringLiteral("b"), pointMap(bar.b)},
+                                     {QStringLiteral("automatic"), bar.automatic},
+                                     {QStringLiteral("terminal"), bar.terminal}});
+    }
+    return result;
+}
+
+QVariantList SatinController::directionalBarIssues() const {
+    QVariantList result;
+    if (id_ == 0) {
+        return result;
+    }
+    for (const auto& issue : desktop_v2::directionalBarIssues(studio_.session().project(), id_)) {
+        result.push_back(
+            QVariantMap{{QStringLiteral("id"), static_cast<int>(issue.id)},
+                        {QStringLiteral("code"), QString::fromStdString(issue.code)},
+                        {QStringLiteral("message"), QString::fromStdString(issue.message)},
+                        {QStringLiteral("where"), pointMap(issue.where)}});
+    }
+    return result;
+}
+
+int SatinController::directionalBarAt(double xMm, double yMm, double toleranceMm) const {
+    if (id_ == 0) {
+        return 0;
+    }
+    return static_cast<int>(desktop_v2::directionalBarAt(studio_.session().project(), id_,
+                                                         PointMm{xMm, yMm}, toleranceMm));
+}
+
+bool SatinController::addDirectionalBar(double ax, double ay, double bx, double by) {
+    if (id_ == 0) {
+        return refuse(QStringLiteral("Sélectionnez un satin automatique."));
+    }
+    return report(
+        desktop_v2::addDirectionalBar(studio_.session(), id_, PointMm{ax, ay}, PointMm{bx, by}),
+        QStringLiteral("Barreau directionnel tracé."));
+}
+
+bool SatinController::moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm) {
+    if (id_ == 0 || id <= 0) {
+        return refuse(QStringLiteral("Sélectionnez une extrémité de barreau."));
+    }
+    return report(desktop_v2::moveDirectionalBarEnd(studio_.session(), id_,
+                                                    static_cast<std::uint32_t>(id), sideB,
+                                                    PointMm{xMm, yMm}),
+                  QStringLiteral("Barreau directionnel déplacé."));
+}
+
+bool SatinController::reverseDirectionalBar(int id) {
+    if (id_ == 0 || id <= 0) {
+        return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
+    }
+    return report(
+        desktop_v2::reverseDirectionalBar(studio_.session(), id_, static_cast<std::uint32_t>(id)),
+        QStringLiteral("Sens du barreau inversé."));
+}
+
+bool SatinController::toggleDirectionalBarTerminal(int id) {
+    if (id_ == 0 || id <= 0) {
+        return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
+    }
+    return report(desktop_v2::toggleDirectionalBarTerminal(studio_.session(), id_,
+                                                           static_cast<std::uint32_t>(id)),
+                  QStringLiteral("Barreau terminal modifié."));
+}
+
+bool SatinController::removeDirectionalBar(int id) {
+    if (id_ == 0 || id <= 0) {
+        return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
+    }
+    return report(
+        desktop_v2::removeDirectionalBar(studio_.session(), id_, static_cast<std::uint32_t>(id)),
+        QStringLiteral("Barreau directionnel retiré."));
 }
 
 bool SatinController::clearGuides(bool breakLines) {

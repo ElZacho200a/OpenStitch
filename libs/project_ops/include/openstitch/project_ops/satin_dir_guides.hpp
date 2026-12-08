@@ -137,6 +137,13 @@ reassociate_satin_dir_guides(const document::AutoSatinParams& params,
                              const std::vector<geometry::PathSet>& region,
                              Micrometers tolerance = kGuideReassociationTolerance);
 
+// Aimantation d'une extrémité tracée à la main : point du bord de la région (tous morceaux,
+// trous compris) le plus proche de `p` s'il en est à moins de `tolerance`, sinon absent (l'appelant
+// garde alors le point tel quel et la validation le signale `OffEdge`).
+[[nodiscard]] std::optional<Vec2um>
+snap_to_satin_dir_edge(const std::vector<geometry::PathSet>& region, Vec2um p,
+                       Micrometers tolerance);
+
 // Migration EXPLICITE d'un guide historique (ancre + angle absolu, droit) en barreau : la droite
 // passant par l'ancre selon l'angle est coupée par le bord de la région, et les deux
 // intersections les plus proches de part et d'autre de l'ancre deviennent les extrémités A et

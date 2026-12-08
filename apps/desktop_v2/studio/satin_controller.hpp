@@ -101,6 +101,24 @@ public:
     // Retire le dernier guide tracé (ou la dernière rupture).
     Q_INVOKABLE bool removeLastFillGuide(bool breakLines);
     Q_INVOKABLE bool autoFillGuides();
+
+    // Barreaux directionnels d'un auto-satin (SATIN-DIR-01) : tracés bord à bord, désignés par
+    // leur identifiant stable. Coordonnées en mm modèle ; chaque geste = une étape d'annulation.
+    Q_PROPERTY(int directionalBarCount READ directionalBarCount NOTIFY changed)
+public:
+    [[nodiscard]] int directionalBarCount() const { return dirBars_; }
+    // [{id, a:{x,y}, b:{x,y}, automatic, terminal}]
+    Q_INVOKABLE [[nodiscard]] QVariantList directionalBars() const;
+    // [{id, code, message, where:{x,y}}] : défauts localisés contre la forme source.
+    Q_INVOKABLE [[nodiscard]] QVariantList directionalBarIssues() const;
+    // Identifiant du barreau sous (x, y) à `toleranceMm` près, 0 si aucun.
+    Q_INVOKABLE [[nodiscard]] int directionalBarAt(double xMm, double yMm,
+                                                   double toleranceMm) const;
+    Q_INVOKABLE bool addDirectionalBar(double ax, double ay, double bx, double by);
+    Q_INVOKABLE bool moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm);
+    Q_INVOKABLE bool reverseDirectionalBar(int id);
+    Q_INVOKABLE bool toggleDirectionalBarTerminal(int id);
+    Q_INVOKABLE bool removeDirectionalBar(int id);
 signals:
     void changed();
     void messageChanged();
@@ -121,6 +139,7 @@ private:
     int guides_{-1};
     int breaks_{-1};
     bool canGuideFill_{false};
+    int dirBars_{0};
     std::optional<document::AutoSatinStrategy> autoStrategy_;
     bool hasGuidedPath_{false};
     SatinDiagnosis diagnosis_;

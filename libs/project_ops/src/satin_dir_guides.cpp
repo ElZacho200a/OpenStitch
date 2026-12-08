@@ -509,6 +509,15 @@ SatinDirReassociation reassociate_satin_dir_guides(const AutoSatinParams& params
     return out;
 }
 
+std::optional<Vec2um> snap_to_satin_dir_edge(const std::vector<geometry::PathSet>& region, Vec2um p,
+                                             Micrometers tolerance) {
+    const Nearest n = nearest_on_edge(flatten_region(region), p);
+    if (n.distance > static_cast<double>(tolerance.value)) {
+        return std::nullopt;
+    }
+    return n.point;
+}
+
 Result<AutoSatinParams> migrate_satin_dir_guide(const AutoSatinParams& params,
                                                 std::size_t guide_index,
                                                 const std::vector<geometry::PathSet>& region) {

@@ -37,6 +37,7 @@ case "plus": return "M4 10 L16 10 M10 4 L10 16";
         case "guide": return "M3 16 L16 4 M16 4 L11 5 M16 4 L15 9 M3 10 L7 10 M3 14 L5 14";
         case "break": return "M3 6 L8 6 M12 6 L17 6 M3 14 L17 14 M10 2 L8 18";
         case "rungs": return "M4 3 L4 17 M16 3 L16 17 M4 6 L16 6 M4 10 L16 10 M4 14 L16 14";
+        case "dirbars": return "M3 4 C7 8 7 12 3 16 M17 4 C13 8 13 12 17 16 M5 6 L15 4 M6 10 L14 10 M5 14 L15 16";
         case "stitches": return "M3 14 L7 6 L11 14 L15 6 L17 10 M3 14 L3 14 M5 17 L7 17 M12 17 L14 17";
         case "text": return "M4 5 L4 3.5 L16 3.5 L16 5 M10 3.5 L10 16.5 M7.5 16.5 L12.5 16.5";
         case "eyedropper": return "M13 3 L17 7 M12 4 L16 8 L8 16 L4 16 L4 12 Z M4 16 L2.5 17.5";

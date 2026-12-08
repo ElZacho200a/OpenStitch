@@ -138,6 +138,7 @@ private slots:
     void satinHandlesAndRungsByMouse();
     void guideStrokeByMouse();
     void fillGuideEditingByMouse();
+    void directionalBarsByMouse();
     void guidedSatinStartsFromPanelAndTracesOnCanvas();
     void pullAndCalibration();
     void appliqueConvertAndCut();
@@ -441,6 +442,74 @@ void StudioDigitize2Test::guideStrokeByMouse() {
     drag(rig, at(rig, 0, -8), at(rig, 0, 8));
     QCOMPARE(rig.steps(), depth + 1);
     QTRY_VERIFY(rig.satin.breakLineCount() >= 1);
+}
+
+// SATIN-DIR-01 L3 : barreaux directionnels d'un auto-satin, à la souris dans la vraie fenêtre.
+void StudioDigitize2Test::directionalBarsByMouse() {
+    Rig rig;
+    open(rig, false);
+    QVERIFY(rig.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande").committed);
+    rig.id = rig.session.project().embroidery_objects.front().id.value;
+    rig.studio.selectObject(QString::number(rig.id));
+    QCOMPARE(rig.actions.run(QStringLiteral("satin.auto"),
+                             {{"spacing_mm", "0.4"}, {"strategy", "parallel_sweep"}}),
+             QString());
+    QTRY_VERIFY(rig.satin.isAutoSatin());
+    QTRY_VERIFY_WITH_TIMEOUT(!rig.studio.busy() && rig.studio.scene() &&
+                                 rig.studio.scene()->revision == rig.session.revision(),
+                             15'000);
+    rig.canvas->fitDesign();
+    const auto base = dstBytes(rig.session);
+
+    rig.digitizer.setMode(QStringLiteral("bars"));
+    QCOMPARE(rig.digitizer.mode(), QStringLiteral("bars"));
+    QVERIFY(!rig.digitizer.hint().isEmpty());
+    const auto depth = rig.steps();
+    // Tracé d'un bord à l'autre, un peu en retrait : aimanté sur les bords (y = -3 et 3 mm).
+    drag(rig, at(rig, -5, -2.6), at(rig, -5, 2.6));
+    QCOMPARE(rig.steps(), depth + 1);
+    QTRY_COMPARE(rig.satin.directionalBarCount(), 1);
+    auto bars = rig.satin.directionalBars();
+    auto bar = bars.front().toMap();
+    QVERIFY(std::abs(bar.value("a").toMap().value("y").toDouble() + 3.0) < 0.05);
+    QVERIFY(std::abs(bar.value("b").toMap().value("y").toDouble() - 3.0) < 0.05);
+    QVERIFY(rig.satin.directionalBarIssues().isEmpty());
+    const int barId = bar.value("id").toInt();
+    // Les barreaux et leurs extrémités sont dessinés dans la surcouche statique.
+    bool drawn = false;
+    for (const auto& item : rig.digitizer.staticItems()) {
+        drawn = drawn || item.kind == HandleItem::Kind::Guide;
+    }
+    QVERIFY(drawn);
+
+    // Glisser l'extrémité B : un pas, aimantée sur le bord.
+    drag(rig, at(rig, -5, 3), at(rig, 0, 2.7));
+    QCOMPARE(rig.steps(), depth + 2);
+    bar = rig.satin.directionalBars().front().toMap();
+    QVERIFY(std::abs(bar.value("b").toMap().value("x").toDouble()) < 0.3);
+    QVERIFY(std::abs(bar.value("b").toMap().value("y").toDouble() - 3.0) < 0.05);
+
+    // Alt+clic : inverse le sens ; Maj+clic : retire. Une étape chacun.
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::AltModifier, at(rig, -2.5, 0));
+    QCOMPARE(rig.steps(), depth + 3);
+    bar = rig.satin.directionalBars().front().toMap();
+    QVERIFY(std::abs(bar.value("a").toMap().value("y").toDouble() - 3.0) < 0.05);
+    QCOMPARE(bar.value("id").toInt(), barId);
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, -2.5, 0));
+    QCOMPARE(rig.steps(), depth + 4);
+    QTRY_COMPARE(rig.satin.directionalBarCount(), 0);
+
+    // Maj+clic dans le vide : refus lisible, aucune mutation.
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 15, 0));
+    QCOMPARE(rig.steps(), depth + 4);
+    QVERIFY(!rig.digitizer.message().isEmpty());
+
+    // Tout annuler revient au motif d'origine, octet pour octet.
+    for (int i = 0; i < 4; ++i) {
+        QVERIFY(rig.session.undo());
+    }
+    QVERIFY(dstBytes(rig.session) == base);
+    QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 
 void StudioDigitize2Test::fillGuideEditingByMouse() {
