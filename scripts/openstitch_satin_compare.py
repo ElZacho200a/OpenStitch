@@ -89,6 +89,8 @@ def compare(cli: str, project: Path, object_id: int, output: Path,
             entry.update({'status': 'ok', 'project': str(osp), 'stitches': stats.get('total', 0),
                           'jumps': stats.get('jumps', 0), 'coverage': measured.get('covered_ratio'),
                           'overflow': measured.get('overflow_ratio'),
+                          # Orientation des fils reellement emis (SATIN-RECETTE-01).
+                          'orientation': stats.get('orientation'),
                           'quality': quality.get('summary', {}),
                           'findings': [x for x in quality.get('findings', []) if x.get('object') == object_id]})
             if entry['stitches'] <= 0:

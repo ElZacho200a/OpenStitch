@@ -5,12 +5,18 @@ on:
     paths:
       - 'scripts/openstitch_satin_compare.py'
       - 'tests/scripts/test_openstitch_satin_compare.py'
+      - 'scripts/satin_recette.py'
+      - 'tests/scripts/test_satin_recette.py'
+      - 'tests/fixtures/satin-recette/**'
       - '.github/workflows/agent-satin.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/openstitch_satin_compare.py'
       - 'tests/scripts/test_openstitch_satin_compare.py'
+      - 'scripts/satin_recette.py'
+      - 'tests/scripts/test_satin_recette.py'
+      - 'tests/fixtures/satin-recette/**'
       - '.github/workflows/agent-satin.yml'
 
 permissions:
@@ -26,3 +32,5 @@ jobs:
           python-version: '3.11'
       - name: Test comparison contract without OpenStitch binary
         run: python3 -m unittest discover -s tests/scripts -p 'test_openstitch_satin_compare.py' -v
+      - name: Test satin recette contract (corpus, baseline, comparison)
+        run: python3 -m unittest discover -s tests/scripts -p 'test_satin_recette.py' -v
