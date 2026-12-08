@@ -238,7 +238,7 @@ Item {
                     }
                 }
             }
-            ColorDialog {
+            ThreadColorDialog {
                 id: colourDialog
                 objectName: "inspectorColourDialog"
                 title: qsTr("Couleur de la sélection")

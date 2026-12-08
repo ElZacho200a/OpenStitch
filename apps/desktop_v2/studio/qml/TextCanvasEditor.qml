@@ -163,7 +163,7 @@ FocusScope {
         }
         onVisibleChanged: if (!visible && root.visible) input.forceActiveFocus()
     }
-    ColorDialog {
+    ThreadColorDialog {
         id: colorPicker
         title: qsTr("Choisir la couleur du fil")
         onAccepted: root.setValue("rgb", selectedColor.toString())

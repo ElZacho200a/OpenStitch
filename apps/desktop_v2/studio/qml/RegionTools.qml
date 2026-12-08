@@ -374,8 +374,9 @@ ColumnLayout {
         font.pixelSize: Theme.smallSize
         font.family: Theme.fontFamily
     }
-    ColorDialog {
+    ThreadColorDialog {
         id: paletteColourPicker
+        choices: section.colorClasses.map(c => c.color)
         objectName: "paletteColorDialog"
         title: qsTr("Nouvelle couleur de cette teinte")
         property string recolorTarget: ""
@@ -462,8 +463,9 @@ ColumnLayout {
     }
 
     SectionLabel { text: qsTr("RETOUCHES") }
-    ColorDialog {
+    ThreadColorDialog {
         id: regionColourPicker
+        choices: section.colorClasses.map(c => c.color)
         objectName: "regionColorDialog"
         title: qsTr("Couleur de la région")
         onAccepted: colorField.text = selectedColor.toString()
