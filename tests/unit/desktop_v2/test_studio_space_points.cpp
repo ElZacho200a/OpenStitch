@@ -273,6 +273,26 @@ private slots:
         QVERIFY(rig.session.undo());
         QVERIFY(rig.session.redo());
 
+        // Un clic sur un fil déjà présent dans le sélecteur l'applique, en un seul pas
+        // d'historique.
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(named(rig.window, "pointsThreadSwatch1"));
+        QTest::mouseClick(rig.window, Qt::RightButton, Qt::NoModifier,
+                          center("pointsThreadSwatch1"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(named(rig.window, "threadChoice0"));
+        const auto existing =
+            rig.threads.entries()[0].toMap().value(QStringLiteral("color")).value<QColor>();
+        const auto threadsBefore = rig.threads.entries().size();
+        const auto beforeChoice = rig.session.historyPosition();
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier, center("threadChoice0"));
+        QTRY_COMPARE(rig.session.historyPosition(), beforeChoice + 1);
+        QCOMPARE(rig.threads.entries().size(), threadsBefore - 1);
+        QCOMPARE(rig.threads.entries()[0].toMap().value(QStringLiteral("color")).value<QColor>(),
+                 existing);
+        QVERIFY(rig.session.undo());
+        QCOMPARE(rig.threads.entries().size(), threadsBefore);
+
         const auto saved = rig.cfg / "thread-strip.osp";
         QVERIFY(project_io::save_project(saved, rig.session.project()).has_value());
         const auto reopened = project_io::load_project(saved);
