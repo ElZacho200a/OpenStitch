@@ -248,6 +248,7 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
                                      : "aucun barreau ; tracez au moins un barreau d'un bord "
                                        "à l'autre");
     }
+    // total-order-ok: (abscisse, barreau, cote) unique par extremite
     std::sort(ends.begin(), ends.end(), [](const Endpoint& l, const Endpoint& r) {
         return std::tie(l.s, l.bar, l.side) < std::tie(r.s, r.bar, r.side);
     });
