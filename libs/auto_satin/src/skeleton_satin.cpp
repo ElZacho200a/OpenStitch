@@ -24,6 +24,7 @@
 #include "coverage.hpp"
 #include "geometry_detail.hpp"
 #include "medial_axis.hpp"
+#include "openstitch/auto_satin/directional_satin.hpp"
 #include "openstitch/auto_satin/graph_cleanup.hpp"
 #include "openstitch/auto_satin/guided_satin.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
@@ -992,6 +993,11 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonSatinParameters
             key.insert(key.end(), {pt.x.value, pt.y.value});
         }
     }
+    key.push_back(static_cast<std::int64_t>(p.bars.size()));
+    for (const auto& bar : p.bars) {
+        key.insert(key.end(), {bar.a.x.value, bar.a.y.value, bar.b.x.value, bar.b.y.value,
+                               bar.terminal ? 1 : 0});
+    }
     return key;
 }
 
@@ -1127,6 +1133,8 @@ Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& regio
             return generate_medial_axis_satin(region, params);
         case SatinStrategy::Guided:
             return generate_guided_satin(region, params);
+        case SatinStrategy::Directional:
+            return generate_directional_satin(region, params);
         case SatinStrategy::Skeleton:
             return generate_skeleton_satin_uncached(region, params);
         }

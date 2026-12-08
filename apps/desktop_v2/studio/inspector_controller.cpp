@@ -79,6 +79,9 @@ QString strategyLabel(const QString& id) {
     if (id == QLatin1String("guided_satin")) {
         return QStringLiteral("satin guidé");
     }
+    if (id == QLatin1String("directional_satin")) {
+        return QStringLiteral("satin directionnel");
+    }
     return QStringLiteral("squelette");
 }
 

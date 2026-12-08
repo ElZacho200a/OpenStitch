@@ -1160,8 +1160,9 @@ OpStatus op_auto_satin(OpContext& ctx) {
                                 ? document::parse_auto_satin_strategy(it->get<std::string>())
                                 : std::nullopt;
         if (!parsed) {
-            return usage("argument « strategy » : « skeleton », « parallel_sweep » ou "
-                         "« medial_axis », « guided_satin » ou « best » attendu");
+            return usage("argument « strategy » : « skeleton », « parallel_sweep », "
+                         "« medial_axis », « guided_satin », « directional_satin » ou « best » "
+                         "attendu");
         }
         request.strategy = *parsed;
     }
@@ -1422,9 +1423,12 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
           false, ""},
          {"strategy", "string", "",
           "méthode : parallel_sweep (balayage parallèle, défaut), skeleton, medial_axis "
-          "(axe médian vectoriel), guided_satin (guide courbe) ou best (essaie tout et garde "
-          "la mieux couverte ; sur un satin existant, seuls la méthode et l'axe changent)",
-          false, "skeleton | parallel_sweep | medial_axis | guided_satin | best"},
+          "(axe médian vectoriel), guided_satin (guide courbe), directional_satin (barreaux "
+          "bord à bord imposés, `guides` avec `bar_end_mm`) ou best (essaie tout sauf le "
+          "directionnel et garde la mieux couverte ; sur un satin existant, seuls la méthode "
+          "et l'axe changent)",
+          false,
+          "skeleton | parallel_sweep | medial_axis | guided_satin | directional_satin | best"},
          {"sweep_angle_deg", "number", "°",
           "balayage parallèle : angle des traversées (défaut : automatique)", false,
           "[-360 ; 360]"},

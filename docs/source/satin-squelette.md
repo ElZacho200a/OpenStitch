@@ -682,3 +682,34 @@ Remplacer la direction sur deux demi-largeurs à chaque bout : jusqu'à 4 % de c
 contour très découpé, le squelette reste fragmenté en branches et la couverture estimée peut
 baisser de quelques points (96,1 à 92,8 % sur la bande crantée de repro) ; l'axe médian y est
 préférable.
+
+## Satin directionnel à barreaux imposés (SATIN-DIR-01 L2, 2026-12-08)
+
+Cinquième méthode, `directional_satin` (`SatinStrategy::Directional`), opt-in : elle ne
+figure ni dans `best` ni dans `available_strategies()` (banc `satin-compare`), car elle exige
+des **barreaux** (`AutoSatinGuide::bar_end`, tracés dans Studio ou passés par `guides` avec
+`bar_end_mm`). Chaque barreau est une traversée **imposée** et cousue telle quelle.
+
+1. **Topologie admissible** : une pièce sans trou, au moins un barreau, chaque extrémité à
+   moins de 0,5 mm du contour. Sinon : refus nommé, aucune colonne.
+2. **Rails déduits** : autour du contour (sens trigonométrique), les extrémités doivent se
+   lire a₁…aₙ bₙ…b₁ (échelle sans croisement) ; ce motif fixe l'ordre des barreaux et les
+   deux bords. Le sens donné par l'utilisateur ne change pas la géométrie ; le bord A est
+   celui qui porte la majorité des extrémités `a`. Sinon : « barreaux croisés ou dans un
+   ordre incompatible avec une seule colonne ».
+3. **Embouts** : au-delà d'un barreau d'extrémité non terminal, les rails se rejoignent au
+   milieu de l'arc d'embout ; les fils qui longent le contour (embout plat) sont écartés
+   comme trop courts. Un barreau **terminal** borne la colonne et la zone au-delà est
+   annoncée non cousue.
+4. **Correspondance monotone** : entre deux contraintes, les abscisses curvilignes avancent
+   linéairement sur les deux rails ; pas = `spacing` sur le bord le plus long de
+   l'intervalle. Pas d'interpolation d'angle indépendante de la géométrie ni de lissage
+   propre : la régularisation commune relève de SATIN-ORIENT-01.
+5. **Contrôle** : traversées voisines qui se croisent et traversées hors de la forme sont
+   comptées et nommées dans les messages ; jamais de correction silencieuse.
+
+Finitions, sous-couches, compensation, fractionnement et arrêts sont ceux de tous les
+auto-satins (en aval). Essais réels (CLI) : rectangle 30 × 4 mm à trois barreaux
+(oblique, droit, oblique) couvert à 99,9 % ; U de 4 mm à trois barreaux (deux jambages, le
+sommet) en satin tournant couvert à 99,8 %, sans message. Restes : validateur commun
+(SATIN-VALID-01), anticipation des virages (SATIN-ORIENT-01), formes trouées ou ramifiées.

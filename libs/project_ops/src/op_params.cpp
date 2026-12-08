@@ -295,7 +295,8 @@ const EnumTable<document::AutoSatinStrategy>& auto_satin_strategy_table() {
         {"skeleton", document::AutoSatinStrategy::Skeleton},
         {"parallel_sweep", document::AutoSatinStrategy::ParallelSweep},
         {"medial_axis", document::AutoSatinStrategy::MedialAxis},
-        {"guided_satin", document::AutoSatinStrategy::Guided}};
+        {"guided_satin", document::AutoSatinStrategy::Guided},
+        {"directional_satin", document::AutoSatinStrategy::Directional}};
     return t;
 }
 const EnumTable<document::GradientMethod>& gradient_method_table() {

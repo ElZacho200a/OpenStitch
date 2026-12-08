@@ -177,6 +177,8 @@ auto_satin::SatinStrategy engine_strategy(document::AutoSatinStrategy s) {
         return auto_satin::SatinStrategy::MedialAxis;
     case document::AutoSatinStrategy::Guided:
         return auto_satin::SatinStrategy::Guided;
+    case document::AutoSatinStrategy::Directional:
+        return auto_satin::SatinStrategy::Directional;
     case document::AutoSatinStrategy::Skeleton:
         break;
     }

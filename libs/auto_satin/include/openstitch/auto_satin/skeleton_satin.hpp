@@ -52,6 +52,17 @@ enum class SatinStrategy {
     ParallelSweep, // balayage parallèle : droites à angle constant, bandes continues
     MedialAxis,    // axe médian vectoriel (Voronoï des segments du contour)
     Guided,        // ligne centrale pilotée par un guide courbe
+    Directional,   // barreaux bord à bord imposés (SATIN-DIR-01), correspondance monotone
+};
+
+// Barreau directionnel (SATIN-DIR-01) : traversée imposée, extrémités sur le contour. Le moteur
+// déduit lui-même quel bord porte chaque extrémité ; `terminal` borne la colonne à ce barreau.
+struct DirectionalBar {
+    Vec2um a{};
+    Vec2um b{};
+    bool terminal{false};
+
+    bool operator==(const DirectionalBar&) const = default;
 };
 
 struct SkeletonSatinParameters {
@@ -80,6 +91,8 @@ struct SkeletonSatinParameters {
     bool compact_axis{false};
 
     std::vector<SkeletonSatinGuide> guides;
+    // Satin directionnel seulement : barreaux imposés, dans l'ordre du document.
+    std::vector<DirectionalBar> bars;
 
     // Calcule la couverture estimée (diagnostic non bloquant) : coûteux, donc à la
     // demande (aperçu, inspecteur), jamais pendant la génération de points.

@@ -1937,12 +1937,20 @@ auto_satin::SkeletonSatinParameters auto_satin_engine(const document::AutoSatinP
     case document::AutoSatinStrategy::Guided:
         engine.strategy = auto_satin::SatinStrategy::Guided;
         break;
+    case document::AutoSatinStrategy::Directional:
+        engine.strategy = auto_satin::SatinStrategy::Directional;
+        break;
     }
     if (params.sweep_angle) {
         engine.sweep_auto_angle = false;
         engine.sweep_angle_rad = params.sweep_angle->radians;
     }
     for (const auto& g : params.guides) {
+        if (params.strategy == document::AutoSatinStrategy::Directional && g.bar_end) {
+            // Satin directionnel : le barreau est une traversée imposée, pas un guide d'angle.
+            engine.bars.push_back({g.anchor, *g.bar_end, g.terminal});
+            continue;
+        }
         engine.guides.push_back({g.anchor, g.angle.radians, g.absolute, g.path});
     }
     return engine;

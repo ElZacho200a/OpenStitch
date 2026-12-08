@@ -453,6 +453,7 @@ enum class AutoSatinStrategy : std::uint8_t {
     ParallelSweep = 1, // balayage parallèle à angle constant
     MedialAxis = 2,    // axe médian vectoriel (Voronoï des segments du contour)
     Guided = 3,        // ligne centrale dessinée et traversées normales (satin guidé)
+    Directional = 4,   // barreaux bord à bord imposés (SATIN-DIR-01), correspondance monotone
 };
 
 // Identifiant stable (fichier `.osp`, CLI, API programmatique) et lecture inverse. `nullopt` pour
@@ -467,6 +468,8 @@ enum class AutoSatinStrategy : std::uint8_t {
         return "medial_axis";
     case AutoSatinStrategy::Guided:
         return "guided_satin";
+    case AutoSatinStrategy::Directional:
+        return "directional_satin";
     }
     return "skeleton";
 }
@@ -474,7 +477,8 @@ enum class AutoSatinStrategy : std::uint8_t {
 [[nodiscard]] constexpr std::optional<AutoSatinStrategy>
 parse_auto_satin_strategy(std::string_view id) {
     for (const auto s : {AutoSatinStrategy::Skeleton, AutoSatinStrategy::ParallelSweep,
-                         AutoSatinStrategy::MedialAxis, AutoSatinStrategy::Guided}) {
+                         AutoSatinStrategy::MedialAxis, AutoSatinStrategy::Guided,
+                         AutoSatinStrategy::Directional}) {
         if (id == auto_satin_strategy_id(s)) {
             return s;
         }
