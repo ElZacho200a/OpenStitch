@@ -123,6 +123,16 @@ def badge(name):
     return root
 
 
+def document_icon():
+    root = svg(320, 320, "Projet OpenStitch (.osp)")
+    element(root, "path", fill=WHITE, stroke=NIGHT, d="M66 21 H202 L265 85 V299 H66 Z",
+            **{"stroke-width": "13", "stroke-linejoin": "round"})
+    element(root, "path", fill="none", stroke=NIGHT, d="M202 21 V85 H265",
+            **{"stroke-width": "13", "stroke-linejoin": "round"})
+    place(root, mark("minimal"), "translate(71 99) scale(.56)")
+    return root
+
+
 def serialize(root):
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode") + "\n"
@@ -131,6 +141,15 @@ def serialize(root):
 def render(document, size):
     png = svg_to_bytes(svg_string=document, width=size)
     return Image.open(BytesIO(png)).convert("RGBA")
+
+
+def save_icon(document, output, png_prefix=None):
+    sizes = SIZES[:-1]
+    frames = [render(document, size) for size in sizes]
+    if png_prefix:
+        for size, frame in zip(sizes, frames):
+            frame.save(output.parent / f"{png_prefix}-{size}.png")
+    frames[-1].save(output, sizes=[(size, size) for size in sizes], append_images=frames[:-1])
 
 
 def preview(documents, output):
@@ -191,6 +210,7 @@ def generate(output):
             roots[f"signature-{layout}-{appearance}"] = signature(layout, appearance == "sombre", outlines)
     for name in THEMES:
         roots[f"icone-{name}"] = badge(name)
+    roots["icone-projet"] = document_icon()
     documents = {name: serialize(root) for name, root in roots.items()}
     for name, document in documents.items():
         (output / f"{name}.svg").write_text(document, encoding="utf-8", newline="\n")
@@ -198,14 +218,11 @@ def generate(output):
     for name in roots:
         render(documents[name], 512).save(output / f"{name}-512.png")
 
-    neo = documents["icone-neo"]
-    frames = {size: render(neo, size) for size in SIZES}
-    for size in SIZES[:-1]:
-        frames[size].save(output / f"icone-neo-{size}.png")
-    frames[256].save(
-        output / "openstitch.ico", sizes=[(size, size) for size in SIZES[:-1]],
-        append_images=[frames[size] for size in SIZES[:-2]]
-    )
+    save_icon(documents["icone-neo"], output / "openstitch.ico", png_prefix="icone-neo")
+    save_icon(documents["icone-projet"], output / "openstitch-projet.ico")
+    for theme in ("abysse", "marin", "clair"):
+        name = f"icone-{theme}"
+        render(documents[name], 64).save(output / f"{name}-64.png")
     preview(documents, output / "planche-recette.png")
 
 

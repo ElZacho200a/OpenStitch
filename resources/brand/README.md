@@ -1,6 +1,6 @@
 # Identité visuelle OpenStitch
 
-Kit BRAND-01.1 soumis à validation graphique. La [planche approuvée le 9 décembre 2026](https://app.notion.com/p/431bb207e2da8168890af882bc4d66d4) fixe les silhouettes et les déclinaisons. Les tracés de `source/` ont été redessinés en Bézier depuis cette planche. La filiation avec Tentabrode est graphique. Le fichier `tests/fixtures/tentabrode.png` du dépôt sert aux essais de numérisation et n’entre pas dans le kit. La planche de référence est conservée dans Notion.
+Kit BRAND-01.1 approuvé le 9 décembre 2026. La [fiche Notion](https://app.notion.com/p/431bb207e2da8168890af882bc4d66d4) conserve la planche de référence qui fixe les silhouettes et les déclinaisons. Les tracés de `source/` ont été redessinés en Bézier depuis cette planche. La filiation avec Tentabrode est graphique. Le fichier `tests/fixtures/tentabrode.png` du dépôt sert aux essais de numérisation.
 
 Les sources vectorielles et les exports OpenStitch relèvent de la licence Apache-2.0 du dépôt. Le mot-symbole utilise Nunito, graisse 850, converti en contours lors de l’export. La police du dépôt et sa [licence SIL OFL 1.1](../themes/bubblegum/assets/fonts/OFL.txt) restent à leur emplacement d’origine.
 
@@ -13,6 +13,7 @@ Les sources vectorielles et les exports OpenStitch relèvent de la licence Apach
 | Emblème Héritage sans mot-symbole | `heritage.svg` | 120 px de large |
 | Emblème compact ou favicon | `minimal.svg`, `minimal-sombre.svg`, `icone-neo.svg` | 24 px sans fond, 16 px avec fond |
 | Icône système | `openstitch.ico` | 16 px |
+| Projet OpenStitch dans Windows | `openstitch-projet.ico` | 16 px |
 | Impression et préparation textile | `mono-plein.svg`, `mono-contour.svg` et leurs versions sombres | selon le support |
 
 Conserver le rapport largeur/hauteur du fichier. Garder autour de la signature une marge libre d’au moins un huitième de la hauteur de l’emblème. Placer les variantes claires sur fond blanc ou crème et les variantes sombres sur fond graphite, bleu nuit ou violet profond. Sur une photo ou un fond contrasté, utiliser le fond intégré de l’icône ou une zone unie. Les zones vides à l’intérieur des ventouses et du chas doivent laisser apparaître le support.

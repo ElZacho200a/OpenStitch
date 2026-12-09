@@ -96,6 +96,7 @@ endif()
 
 set(studio_qml_files
     qml/Main.qml qml/HistoryPanel.qml qml/Theme.qml qml/StudioButton.qml qml/StudioIcon.qml
+    qml/StudioBrand.qml
     qml/StudioLabel.qml qml/StudioPanel.qml qml/StudioToolTip.qml qml/StudioTextField.qml
     qml/StudioCheckBox.qml qml/StudioSwitch.qml qml/StudioSlider.qml qml/StudioSpinBox.qml
     qml/StudioComboBox.qml qml/StudioCard.qml qml/ThemedSurface.qml qml/StudioPopupBackground.qml
@@ -127,6 +128,26 @@ add_executable(openstitch_v2_studio WIN32 main.cpp)
 # Studio est l'application par défaut : openstitch.exe (la V1 devient openstitch-v1.exe).
 set_target_properties(openstitch_v2_studio PROPERTIES OUTPUT_NAME openstitch)
 target_link_libraries(openstitch_v2_studio PRIVATE openstitch::studio_ui openstitch::warnings)
+set(studio_brand_dir "${PROJECT_SOURCE_DIR}/resources/brand/exports")
+qt_add_resources(openstitch_studio_ui studio_brand PREFIX "/studio/brand"
+    BASE "${studio_brand_dir}" FILES
+        "${studio_brand_dir}/icone-neo-16.png"
+        "${studio_brand_dir}/icone-neo-24.png"
+        "${studio_brand_dir}/icone-neo-32.png"
+        "${studio_brand_dir}/icone-neo-48.png"
+        "${studio_brand_dir}/icone-neo-64.png"
+        "${studio_brand_dir}/icone-neo-128.png"
+        "${studio_brand_dir}/icone-neo-256.png"
+        "${studio_brand_dir}/icone-abysse-64.png"
+        "${studio_brand_dir}/icone-marin-64.png"
+        "${studio_brand_dir}/icone-clair-64.png"
+        "${studio_brand_dir}/signature-horizontale-clair-512.png"
+        "${studio_brand_dir}/signature-horizontale-sombre-512.png")
+if(WIN32)
+    enable_language(RC)
+    configure_file(branding.rc.in branding.rc @ONLY)
+    target_sources(openstitch_v2_studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/branding.rc")
+endif()
 # Le serveur MCP du pont est lance depuis le build voisin (companion_launcher) : il doit etre
 # reconstruit avec le Studio, sinon un `openstitch-mcp` perime ignore les outils live recents.
 if(TARGET openstitch-mcp)

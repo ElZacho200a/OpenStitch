@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -66,6 +67,12 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("OpenStitch Studio"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1 experimental"));
+    QIcon appIcon;
+    for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+        appIcon.addFile(QStringLiteral(":/studio/brand/icone-neo-%1.png").arg(size),
+                        QSize(size, size));
+    }
+    QGuiApplication::setWindowIcon(appIcon);
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Prototype Qt Quick / canevas GPU OpenStitch"));
     parser.addHelpOption();

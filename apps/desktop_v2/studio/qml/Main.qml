@@ -641,7 +641,11 @@ Window {
                 anchors.rightMargin: 6
                 spacing: 4
 
-                StudioIcon { name: "needle"; color: Theme.accent; implicitWidth: 22; implicitHeight: 22 }
+                StudioBrand {
+                    objectName: "headerBrand"
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                }
                 Text {
                     text: "OpenStitch"
                     color: Theme.foreground

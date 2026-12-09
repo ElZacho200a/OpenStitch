@@ -304,11 +304,9 @@ Item {
                     spacing: 16
                     visible: studio.commandCount === 0 && !studio.busy
 
-                    StudioIcon {
-                        name: "needle"
-                        implicitWidth: 46
-                        implicitHeight: 46
-                        color: Theme.accent
+                    StudioBrand {
+                        Layout.preferredWidth: 46
+                        Layout.preferredHeight: 46
                         Layout.alignment: Qt.AlignHCenter
                     }
                     Text {
