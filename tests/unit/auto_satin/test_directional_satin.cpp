@@ -205,6 +205,10 @@ TEST_CASE("directional satin: inadmissible inputs are refused by name", "[direct
     // Extrémité loin du bord.
     CHECK(refusedWith(band(), {{pt(10'000, 0), pt(10'000, 2'000)}}).find("loin du bord") !=
           std::string::npos);
+    // Barreau qui traverse le vide entre les deux jambages du U.
+    CHECK(refusedWith(u_shape(),
+                      {{pt(0, 15'000), pt(4'000, 15'000)}, {pt(4'000, 10'000), pt(16'000, 10'000)}})
+              .find("traverse un vide") != std::string::npos);
     // Forme trouée.
     auto holed = band();
     holed.holes.push_back(ring({{9'000, 1'500}, {11'000, 1'500}, {11'000, 2'500}, {9'000, 2'500}}));

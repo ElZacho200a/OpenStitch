@@ -3,7 +3,7 @@
 
 Trois commandes, aucune ne modifie un fichier existant sans --force :
 
-  corpus   ecrit le corpus de 16 formes minimales (SVG en mm + manifest.json), genere de
+  corpus   ecrit le corpus de 22 formes minimales (SVG en mm + manifest.json), genere de
            facon deterministe : le corpus versionne doit etre identique octet pour octet.
   run      pour chaque forme et chaque strategie d'auto-satin reelle, cree un projet vide,
            importe la forme, applique `auto_satin` avec le moteur, puis mesure via
@@ -167,6 +167,25 @@ def corpus_shapes() -> list[dict]:
         _line(30, 20, 30, 35, 15)[1:]
     add('u', 'Bande 4 mm en U (rail long)', [_band(u_curve, hw2)], u_curve,
         [_band_bar(u_curve, hw2, i) for i in (5, 27, 50)])
+    # --- Cas du satin directionnel (SATIN-DIR-01 L5) : barreaux pieges ---------------------
+    vertical = _line(20, 5, 20, 35)
+    add('bascule_179_1', 'Bande verticale 4 mm, barreaux a 1 puis 179 degres (ecart reel 2 degres)',
+        [_band(vertical, hw2)], vertical,
+        [_bar(18, 10, 22, 10.07), _bar(18, 30.07, 22, 30)])
+    add('rotation_courte', 'Bande 30 x 6 mm, barreaux a 90 puis 47 degres en 3,3 mm (13 deg/mm)',
+        [[(5, 17), (35, 17), (35, 23), (5, 23)]], _line(5, 20, 35, 20),
+        [_bar(10, 23, 10, 17), _bar(16, 23, 10.5, 17), _bar(30, 23, 30, 17)])
+    add('u_barreau_vide', 'U de 4 mm, un barreau relie les deux jambages a travers le vide',
+        [_band(u_curve, hw2)], u_curve,
+        [_band_bar(u_curve, hw2, 5), _bar(12, 25, 28, 25), _band_bar(u_curve, hw2, 50)])
+    add('barreaux_croises', 'Bande 30 x 4 mm, deux barreaux qui se croisent',
+        [_band(straight, hw2)], straight, [_bar(10, 22, 20, 18), _bar(10, 18, 20, 22)])
+    add('barreaux_inverses', 'Bande 30 x 4 mm, barreaux donnes du bord B vers le bord A',
+        [_band(straight, hw2)], straight,
+        [(b, a, t) for a, b, t in (_band_bar(straight, hw2, 5), _band_bar(straight, hw2, 25))])
+    add('branches', 'Forme en T (trois bras), un barreau par bras',
+        [[(5, 18), (35, 18), (35, 22), (22, 22), (22, 35), (18, 35), (18, 22), (5, 22)]], None,
+        [_bar(10, 22, 10, 18), _bar(30, 22, 30, 18), _bar(18, 30, 22, 30)])
     return shapes
 
 

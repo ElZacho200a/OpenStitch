@@ -34,16 +34,16 @@ class CorpusTest(unittest.TestCase):
                 self.assertEqual(committed.read_text(encoding='utf-8'),
                                  path.read_text(encoding='utf-8'), path.name)
 
-    def test_sixteen_shapes_with_holes_and_guides(self):
+    def test_shapes_with_holes_and_guides(self):
         manifest = json.loads((CORPUS / 'manifest.json').read_text(encoding='utf-8'))
         names = [s['name'] for s in manifest['shapes']]
-        self.assertEqual(len(names), 16)
-        self.assertEqual(len(set(names)), 16)
+        self.assertEqual(len(names), 22)  # 16 formes L0 + 6 cas directionnels (SATIN-DIR-01 L5)
+        self.assertEqual(len(set(names)), 22)
         holes = {s['name']: s['holes'] for s in manifest['shapes']}
         self.assertEqual(holes['trou'], 1)
         self.assertEqual(holes['anneau'], 1)
         no_guide = {s['name'] for s in manifest['shapes'] if not s['guide_mm']}
-        self.assertEqual(no_guide, {'anneau', 'micro'})
+        self.assertEqual(no_guide, {'anneau', 'micro', 'branches'})
 
     def test_existing_different_file_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -72,3 +72,58 @@ pinceau, insérer un nœud, retirer un trou), `MoveNodeCommand`, `SetNodeHandleC
 QTest dédié), 5 non applicables avec motif, 1 restante (barreaux proposés automatiquement). Restent
 aussi à prouver : un test de bout en bout de la re-vectorisation depuis l'image, un QTest de
 simulation, et l'exécution des QTest Studio par la CI Windows.
+
+## Recette géométrique du satin directionnel (L5, partie sans tissu, 2026-12-09)
+
+*Mesures sur les points émis (`scripts/satin_recette.py run --strategy directional_satin`,
+espacement 0,4 mm, build Release Linux sans Qt, 3 exécutions identiques au point près). Ce n'est
+**pas** une recette textile : aucun essai sur tissu n'a été fait.*
+
+Le corpus SATIN-RECETTE-01 passe de 16 à 22 formes ; chaque forme porte ses barreaux
+(`bars_mm` dans `manifest.json`, conversion dans le repère modèle comme `import_svg`). Les six
+nouveaux cas sont : bascule 179° → 1°, rotation trop courte, barreau à travers un vide, barreaux
+croisés, barreaux inversés, branches. Les guides parallèles sont couverts par le rectangle (deux
+barreaux droits).
+
+| Forme (cas de la fiche) | Résultat | Couverture % | Débord. % | p95 °/mm | max °/mm | paires > 15°/mm | Points | ms |
+|---|---|---|---|---|---|---|---|---|
+| rectangle (guides parallèles) | ok | 100,0 | 11,1 | 0,0 | 0,4 | 0 | 172 | 46 |
+| barreaux_inverses | ok, mêmes points que le rectangle | 100,0 | 11,1 | 0,0 | 0,4 | 0 | 172 | 43 |
+| bascule_179_1 (179° → 1°) | ok, écart réel de 2° traité comme tel | 100,0 | 11,0 | 0,1 | 0,1 | 0 | 174 | 43 |
+| rotation_courte (0° → 90° trop court) | ok, conflit déclaré (13 °/mm requis) | 100,0 | 7,7 | 5,2 | 6,2 | 0 | 251 | 47 |
+| biseau | ok | 100,0 | 11,8 | 2,5 | 2,5 | 0 | 184 | 45 |
+| pointe | ok | 100,0 | 12,2 | 3,2 | 23,9 | 2 | 172 | 44 |
+| s | ok | 100,0 | 10,9 | 9,9 | 36,1 | 7 | 285 | 50 |
+| u | ok | 99,6 | 10,4 | 4,1 | 4,4 | 0 | 378 | 50 |
+| courbe_large | ok | 99,8 | 10,6 | 2,7 | 17,9 | 2 | 215 | 52 |
+| courbe_serree | ok | 100,0 | 11,8 | 16,1 | 21,2 | 6 | 129 | 44 |
+| coude | ok | 100,0 | 11,1 | 5,6 | 5,7 | 0 | 221 | 58 |
+| largeur_variable (changement de largeur) | ok | 100,0 | 8,3 | 0,6 | 1,0 | 0 | 200 | 45 |
+| concavite | ok | 100,0 | 8,0 | 1,5 | 2,3 | 0 | 182 | 43 |
+| dents | ok | 100,0 | 12,5 | 9,9 | 22,2 | 5 | 240 | 46 |
+| rail_bruite | ok | 99,2 | 9,9 | 0,9 | 1,4 | 0 | 176 | 48 |
+| rail_partiel | ok | 100,0 | 12,7 | 15,2 | 20,8 | 8 | 172 | 41 |
+| micro (petite région) | ok | 100,0 | 42,9 | 0,2 | 0,2 | 0 | 19 | 40 |
+| u_barreau_vide (guide traversant un vide) | refus nommé : « le barreau 2 traverse un vide » | — | — | — | — | — | — | — |
+| barreaux_croises | refus nommé : « barreaux croisés ou qui ne s'enchaînent pas » | — | — | — | — | — | — | — |
+| branches | refus nommé (`branched_shape`) | — | — | — | — | — | — | — |
+| anneau, trou | refus nommé : forme trouée (`has_holes`) | — | — | — | — | — | — | — |
+
+Lecture :
+
+- **Barreaux exacts** : chaque barreau est une traversée cousue telle quelle. Les tests Catch2
+  vérifient l'égalité au micromètre sur la bande, le U, l'arc, la bande qui s'affine et la colonne
+  large (`test_directional_satin`).
+- **Durée** : la colonne « ms » est la médiane de trois exécutions de `project apply`, processus
+  CLI complet (import SVG, génération, écriture du `.osp`). Ce n'est pas le temps du moteur seul.
+  Les allocations ne sont pas mesurées.
+- **Débordement** : il vient de la trace de mesure de 0,5 mm au bord, comme pour les autres
+  méthodes. La micro-région (1,5 × 1 mm) est dominée par cet effet.
+- **Pires orientations** : les pires p95 (courbe serrée 16,1, rail partiel 15,2 °/mm) et les pires
+  maxima (S, pointe) sont dans les embouts en éventail, que le solveur ne régularise pas (voir
+  satin-squelette.md), ou dans les courbes étroites où la borne suit la géométrie.
+- `compare` contre la baseline de main (toutes méthodes, 22 formes) : aucune régression.
+
+**Non fait** : recette textile (tissu, fil, densité, stabilisateur), projets réels transformés,
+temps p50/p95 du moteur seul, allocations, formes trouées ou ramifiées (refusées par leur nom, pas
+prises en charge).

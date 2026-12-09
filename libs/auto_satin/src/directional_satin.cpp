@@ -489,6 +489,14 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
             return refused("le barreau " + std::to_string(k + 1) +
                            " a une extrémité loin du bord (plus de 0,5 mm)");
         }
+        // Barreau qui traverse un vide (concavité, espace entre deux jambages) : il sortirait de
+        // la forme ; refus nommé plutôt qu'un échec d'enchaînement incompréhensible.
+        const double mx = (static_cast<double>(bar.a.x.value) + bar.b.x.value) / 2.0;
+        const double my = (static_cast<double>(bar.a.y.value) + bar.b.y.value) / 2.0;
+        if (leaves_ring(*ring, SkeletonSatinCrossing{bar.a, bar.b}) || !ring->contains(mx, my)) {
+            return refused("le barreau " + std::to_string(k + 1) +
+                           " traverse un vide (il sort de la forme entre ses deux extrémités)");
+        }
         const std::size_t index = bars.size();
         bars.push_back(bar);
         ends.push_back({pa.first, index, 0});
