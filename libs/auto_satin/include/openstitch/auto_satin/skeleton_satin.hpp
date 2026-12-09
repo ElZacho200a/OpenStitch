@@ -93,6 +93,11 @@ struct SkeletonSatinParameters {
     std::vector<SkeletonSatinGuide> guides;
     // Satin directionnel seulement : barreaux imposés, dans l'ordre du document.
     std::vector<DirectionalBar> bars;
+    // Satin directionnel seulement : vitesse maximale de rotation des traversées (°/mm) imposée
+    // par le solveur commun d'orientation (SATIN-ORIENT-01) entre les barreaux, qui restent des
+    // ancres exactes. Même référence que l'axe en squelette. 0 : pas de régularisation
+    // (interpolation géométrique seule, comportement du lot L2 initial).
+    double directional_max_rate_deg_per_mm{12.0};
 
     // Calcule la couverture estimée (diagnostic non bloquant) : coûteux, donc à la
     // demande (aperçu, inspecteur), jamais pendant la génération de points.
@@ -117,14 +122,18 @@ inline constexpr const char* kMicroSatinMessage =
     "micro-satin : petite région sans axe exploitable, cousue en satin court";
 
 struct SkeletonSatinDiagnostics {
-    int outside_samples{0};            // échantillons abandonnés (hors région)
-    int too_short{0};                  // traversées plus courtes que `min_thread_length`
-    int clamped_angle{0};              // orientations ramenées au plancher |sin(g-α)|
-    int fan_chords{0};                 // cordes d'éventail ajoutées aux coupes de coude
-    int trimmed_crossings{0};          // traversées raccourcies pour ne couper aucune voisine
-    int radius_guard_hits{0};          // traversées anormalement longues pour le rayon inscrit
-    int orphan_guides{0};              // guides trop loin de l'axe pour être appliqués
-    int pieces{0};                     // morceaux de colonne après coupe aux coudes
+    int outside_samples{0};   // échantillons abandonnés (hors région)
+    int too_short{0};         // traversées plus courtes que `min_thread_length`
+    int clamped_angle{0};     // orientations ramenées au plancher |sin(g-α)|
+    int fan_chords{0};        // cordes d'éventail ajoutées aux coupes de coude
+    int trimmed_crossings{0}; // traversées raccourcies pour ne couper aucune voisine
+    int radius_guard_hits{0}; // traversées anormalement longues pour le rayon inscrit
+    int orphan_guides{0};     // guides trop loin de l'axe pour être appliqués
+    int pieces{0};            // morceaux de colonne après coupe aux coudes
+    // Satin directionnel : traversées réorientées par le solveur commun puis recalculées sur les
+    // rails, dont celles dont la correction a été bornée par la traversée voisine (monotonie).
+    int orientation_adjusted{0};
+    int orientation_partial{0};
     std::vector<std::string> messages; // refus et avertissements nommés
 
     // Remplis seulement si `measure_coverage` : part de la région balayée par les fils

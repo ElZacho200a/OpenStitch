@@ -15,9 +15,16 @@
 #include "coverage.hpp"
 #include "openstitch/geometry/path.hpp"
 #include "openstitch/geometry/polyline.hpp"
+#include "orientation_solver.hpp"
 
 namespace openstitch::auto_satin {
 namespace {
+
+using detail::OrientationAnchor;
+using detail::OrientationConflict;
+using detail::OrientationSolution;
+using detail::OrientationSolverParams;
+using detail::solve_orientation;
 
 constexpr double kEdgeToleranceUm = 500.0; // extrémité de barreau admise jusqu'à 0,5 mm du bord
 constexpr double kOnEdgeUm = 100.0;        // milieu de fil à moins de 0,1 mm du bord : sur le bord
@@ -198,7 +205,251 @@ struct Constraint {
     double us{};
     double ut{};
     std::optional<SkeletonSatinCrossing> exact;
+    Vec2um pS{}; // barreau : extrémité sur le rail S
+    Vec2um pT{}; // barreau : extrémité sur le rail T
 };
+
+// Traversée candidate : abscisses sur les deux rails et extrémités correspondantes. `exact` :
+// barreau imposé, jamais déplacé.
+struct Station {
+    double us{};
+    double ut{};
+    bool exact{false};
+    Vec2um pS{};
+    Vec2um pT{};
+};
+
+constexpr double kPi = 3.14159265358979323846;
+// Demi-fenêtre d'estimation de la vitesse de rotation géométrique (comme l'axe en squelette).
+constexpr double kCurvatureWindowUm = 1000.0;
+// La borne suit la rotation géométrique là où le rayon qu'elle implique dépasse ce multiple de
+// la demi-largeur locale : les fils voisins ne s'y croisent pas avant le bord.
+constexpr double kFollowRadiusRatio = 1.5;
+// Pas de recherche de l'intersection d'une direction corrigée avec un rail.
+constexpr double kRailSearchStepUm = 25.0;
+// Écart d'orientation sous lequel une traversée garde sa géométrie (seuil `adjusted` du solveur).
+constexpr double kAdjustedRad = 0.05 * kPi / 180.0;
+
+double wrap_half_pi(double a) {
+    a = std::fmod(a, kPi);
+    if (a > kPi / 2.0) {
+        a -= kPi;
+    } else if (a <= -kPi / 2.0) {
+        a += kPi;
+    }
+    return a;
+}
+
+// Abscisse u de [lo, hi] où la droite (M, d) coupe le rail, la plus proche de `u0`. Aucune racine
+// dans la fenêtre : la borne où l'écart est le plus faible, et `clamped` est levé (correction
+// partielle, géométrie toujours portée par les deux rails).
+template <class Rail>
+double intersect_rail(const Rail& rail, double mx, double my, double dx, double dy, double u0,
+                      double lo, double hi, bool& clamped) {
+    const auto f = [&](double u) {
+        const Vec2um p = rail(u);
+        return (static_cast<double>(p.x.value) - mx) * dy -
+               (static_cast<double>(p.y.value) - my) * dx;
+    };
+    if (!(lo <= hi)) {
+        return u0;
+    }
+    u0 = std::clamp(u0, lo, hi);
+    const double f0 = f(u0);
+    if (f0 == 0.0) {
+        return u0;
+    }
+    const auto refine = [&](double a, double fa, double b) {
+        for (int it = 0; it < 24; ++it) {
+            const double mid = 0.5 * (a + b);
+            const double fm = f(mid);
+            if ((fm < 0.0) == (fa < 0.0) && fm != 0.0) {
+                a = mid;
+                fa = fm;
+            } else {
+                b = mid;
+            }
+        }
+        return 0.5 * (a + b);
+    };
+    double rightU = u0, rightF = f0, leftU = u0, leftF = f0;
+    while (rightU < hi || leftU > lo) {
+        std::optional<double> found;
+        if (rightU < hi) {
+            const double next = std::min(hi, rightU + kRailSearchStepUm);
+            const double fn = f(next);
+            if ((fn < 0.0) != (rightF < 0.0) || fn == 0.0) {
+                found = refine(rightU, rightF, next);
+            }
+            rightU = next;
+            rightF = fn;
+        }
+        if (leftU > lo) {
+            const double next = std::max(lo, leftU - kRailSearchStepUm);
+            const double fn = f(next);
+            if ((fn < 0.0) != (leftF < 0.0) || fn == 0.0) {
+                const double cand = refine(leftU, leftF, next);
+                if (!found || u0 - cand < *found - u0) {
+                    found = cand;
+                }
+            }
+            leftU = next;
+            leftF = fn;
+        }
+        if (found) {
+            return std::clamp(*found, lo, hi);
+        }
+    }
+    clamped = true;
+    return std::abs(f(lo)) <= std::abs(f(hi)) ? lo : hi;
+}
+
+struct RegularizeReport {
+    std::size_t reoriented{0};
+    std::size_t clamped{0};
+    std::size_t conflicts{0};
+    double conflict_rate_deg_per_mm{0.0};
+};
+
+// Régularisation commune de l'orientation (SATIN-ORIENT-01) : barreaux = ancres exactes, cible =
+// orientation géométrique de l'interpolation des abscisses ; chaque traversée corrigée est ensuite
+// RECALCULÉE en recoupant les deux rails par la droite de direction corrigée passant par son
+// milieu (jamais un angle sans géométrie). Fenêtre de chaque rail : de la traversée précédente
+// (déjà recalculée) à la suivante (géométrique), donc correspondance monotone conservée.
+template <class RailS, class RailT>
+RegularizeReport regularize_stations(std::vector<Station>& st, const RailS& onS, const RailT& onT,
+                                     double loS, double loT, double hiS, double hiT,
+                                     double rateDegPerMm, double minLength) {
+    RegularizeReport report;
+    // Entre le premier et le dernier barreau seulement : au-delà, l'embout converge vers sa
+    // pointe et sa géométrie (éventail) est imposée par la forme, pas par une orientation.
+    std::size_t first = st.size();
+    std::size_t last = 0;
+    for (std::size_t i = 0; i < st.size(); ++i) {
+        if (st[i].exact) {
+            first = std::min(first, i);
+            last = i;
+        }
+    }
+    std::vector<std::size_t> idx;
+    for (std::size_t i = first; i <= last && i < st.size(); ++i) {
+        if (st[i].exact || length_um(st[i].pS, st[i].pT) >= std::max(minLength, 1.0)) {
+            idx.push_back(i);
+        }
+    }
+    if (idx.size() < 3) {
+        return report;
+    }
+    const std::size_t n = idx.size();
+    std::vector<double> s(n, 0.0);
+    std::vector<double> target(n, 0.0);
+    std::vector<double> mx(n), my(n), half(n);
+    std::vector<OrientationAnchor> anchors;
+    for (std::size_t k = 0; k < n; ++k) {
+        const Station& c = st[idx[k]];
+        mx[k] = (static_cast<double>(c.pS.x.value) + c.pT.x.value) / 2.0;
+        my[k] = (static_cast<double>(c.pS.y.value) + c.pT.y.value) / 2.0;
+        half[k] = length_um(c.pS, c.pT) / 2.0;
+        const double raw = std::atan2(static_cast<double>(c.pT.y.value) - c.pS.y.value,
+                                      static_cast<double>(c.pT.x.value) - c.pS.x.value);
+        if (k == 0) {
+            target[k] = raw;
+        } else {
+            target[k] = target[k - 1] + wrap_half_pi(raw - target[k - 1]);
+            s[k] = s[k - 1] + std::hypot(mx[k] - mx[k - 1], my[k] - my[k - 1]);
+        }
+        if (c.exact) {
+            anchors.push_back({k, target[k], 0.0});
+        }
+    }
+    // Cible interpolée (abscisse bornée aux extrémités) pour estimer la rotation géométrique.
+    const auto targetAt = [&](double x) {
+        x = std::clamp(x, s.front(), s.back());
+        const auto it = std::upper_bound(s.begin(), s.end(), x);
+        const std::size_t hiK =
+            std::min<std::size_t>(static_cast<std::size_t>(it - s.begin()), n - 1);
+        const std::size_t loK = hiK == 0 ? 0 : hiK - 1;
+        const double ds = s[hiK] - s[loK];
+        const double t = ds > 0.0 ? (x - s[loK]) / ds : 0.0;
+        return target[loK] + t * (target[hiK] - target[loK]);
+    };
+    OrientationSolverParams sp;
+    sp.max_rate_rad_per_um = rateDegPerMm * kPi / 180.0 / 1000.0;
+    std::vector<double> local(n, sp.max_rate_rad_per_um);
+    bool varies = false;
+    for (std::size_t k = 0; k < n; ++k) {
+        const double a = std::max(s.front(), s[k] - kCurvatureWindowUm);
+        const double b = std::min(s.back(), s[k] + kCurvatureWindowUm);
+        if (b - a <= 0.0) {
+            continue;
+        }
+        const double omega = std::abs(targetAt(b) - targetAt(a)) / (b - a);
+        if (omega > 0.0 && 1.0 / omega > kFollowRadiusRatio * std::max(half[k], 1.0)) {
+            local[k] = std::max(local[k], omega * 1.1);
+        }
+        varies = varies || local[k] != sp.max_rate_rad_per_um;
+    }
+    if (varies) {
+        sp.step_rate_rad_per_um.resize(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            sp.step_rate_rad_per_um[k] = std::min(local[k], local[k == 0 ? 0 : k - 1]);
+        }
+    }
+    const OrientationSolution sol = solve_orientation(s, target, anchors, sp);
+    if (sol.angle.size() != n) {
+        return report;
+    }
+    report.conflicts = sol.conflicts.size();
+    for (const OrientationConflict& c : sol.conflicts) {
+        report.conflict_rate_deg_per_mm = std::max(
+            report.conflict_rate_deg_per_mm, c.required_rate_rad_per_um * 180.0 / kPi * 1000.0);
+    }
+    std::vector<std::optional<double>> corrected(st.size());
+    for (std::size_t k = 0; k < n; ++k) {
+        if (!st[idx[k]].exact && std::abs(sol.angle[k] - target[k]) > kAdjustedRad) {
+            corrected[idx[k]] = sol.angle[k];
+        }
+    }
+    // Fenêtre de chaque rail : de la traversée précédente (déjà recalculée) au prochain barreau
+    // (ou à l'embout). Une traversée non corrigée que la précédente a dépassée est recalculée à
+    // son orientation cible, dans la même fenêtre : la correspondance reste monotone.
+    std::vector<double> boundS(st.size(), hiS);
+    std::vector<double> boundT(st.size(), hiT);
+    for (std::size_t i = st.size(); i-- > 0;) {
+        if (i + 1 < st.size()) {
+            boundS[i] = st[i + 1].exact ? st[i + 1].us : boundS[i + 1];
+            boundT[i] = st[i + 1].exact ? st[i + 1].ut : boundT[i + 1];
+        }
+    }
+    for (std::size_t i = 0; i < st.size(); ++i) {
+        Station& c = st[i];
+        if (!c.exact && !corrected[i] && (c.us < loS || c.ut < loT)) {
+            // Dépassée par la précédente : son orientation géométrique, recoupée plus loin.
+            corrected[i] = std::atan2(static_cast<double>(c.pT.y.value) - c.pS.y.value,
+                                      static_cast<double>(c.pT.x.value) - c.pS.x.value);
+        }
+        if (corrected[i] && !c.exact) {
+            const double cx = (static_cast<double>(c.pS.x.value) + c.pT.x.value) / 2.0;
+            const double cy = (static_cast<double>(c.pS.y.value) + c.pT.y.value) / 2.0;
+            const double dx = std::cos(*corrected[i]);
+            const double dy = std::sin(*corrected[i]);
+            bool clamped = false;
+            const double us =
+                intersect_rail(onS, cx, cy, dx, dy, c.us, loS, std::max(loS, boundS[i]), clamped);
+            const double ut =
+                intersect_rail(onT, cx, cy, dx, dy, c.ut, loT, std::max(loT, boundT[i]), clamped);
+            c.us = us;
+            c.ut = ut;
+            c.pS = onS(us);
+            c.pT = onT(ut);
+            ++report.reoriented;
+            report.clamped += clamped ? 1 : 0;
+        }
+        loS = std::max(loS, c.us);
+        loT = std::max(loT, c.ut);
+    }
+    return report;
+}
 
 } // namespace
 
@@ -318,24 +569,60 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
 
     std::vector<Constraint> constraints;
     if (!startTerminal) {
-        constraints.push_back({0.0, 0.0, std::nullopt});
+        constraints.push_back({0.0, 0.0, std::nullopt, {}, {}});
     }
     for (std::size_t j = 0; j < n; ++j) {
         const auto& bar = bars[sEnd(j).bar];
         // Le barreau est émis tel que donné (exact) ; son extrémité côté S est celle de sEnd(j).
         const Vec2um pS = sEnd(j).side == 0 ? bar.a : bar.b;
         const Vec2um pT = sEnd(j).side == 0 ? bar.b : bar.a;
-        constraints.push_back({alongS(sEnd(j).s), alongT(tEnd(j).s), crossing(pS, pT)});
+        constraints.push_back({alongS(sEnd(j).s), alongT(tEnd(j).s), crossing(pS, pT), pS, pT});
     }
     if (!endTerminal) {
-        constraints.push_back({alongS(capEnd), alongT(capEnd), std::nullopt});
+        constraints.push_back({alongS(capEnd), alongT(capEnd), std::nullopt, {}, {}});
     }
 
     // 3. Stations : progression linéaire des abscisses sur les deux rails entre contraintes.
-    SkeletonSatinResult result;
-    auto& diagnostics = result.diagnostics;
+    std::vector<Station> stations;
     const double spacing = std::max(50.0, static_cast<double>(params.spacing.value));
     const double minLength = std::max(0.0, static_cast<double>(params.min_thread_length.value));
+    for (std::size_t i = 0; i < constraints.size(); ++i) {
+        const auto& c0 = constraints[i];
+        if (c0.exact) {
+            stations.push_back({c0.us, c0.ut, true, c0.pS, c0.pT});
+        }
+        // Pointe d'embout : les deux rails y partent du même point, fil de longueur nulle, jamais
+        // émis (par construction, pas un défaut).
+        if (i + 1 == constraints.size()) {
+            break;
+        }
+        const auto& c1 = constraints[i + 1];
+        const double dS = c1.us - c0.us;
+        const double dT = c1.ut - c0.ut;
+        const auto steps = static_cast<std::size_t>(
+            std::max(1.0, std::ceil(std::max(std::abs(dS), std::abs(dT)) / spacing)));
+        for (std::size_t k = 1; k < steps; ++k) {
+            const double t = static_cast<double>(k) / static_cast<double>(steps);
+            const double us = c0.us + t * dS;
+            const double ut = c0.ut + t * dT;
+            stations.push_back({us, ut, false, onS(us), onT(ut)});
+        }
+    }
+
+    SkeletonSatinResult result;
+    auto& diagnostics = result.diagnostics;
+    // 3 bis. Régularisation commune de l'orientation, barreaux en ancres exactes.
+    RegularizeReport regularized;
+    if (params.directional_max_rate_deg_per_mm > 0.0) {
+        regularized =
+            regularize_stations(stations, onS, onT, constraints.front().us, constraints.front().ut,
+                                constraints.back().us, constraints.back().ut,
+                                params.directional_max_rate_deg_per_mm, minLength);
+    }
+
+    diagnostics.orientation_adjusted = static_cast<int>(regularized.reoriented);
+    diagnostics.orientation_partial = static_cast<int>(regularized.clamped);
+
     SkeletonSatinColumn column;
     const auto emit = [&](const SkeletonSatinCrossing& c, bool imposed) {
         if (!imposed) {
@@ -356,25 +643,8 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
         }
         column.crossings.push_back(c);
     };
-    for (std::size_t i = 0; i < constraints.size(); ++i) {
-        const auto& c0 = constraints[i];
-        if (c0.exact) {
-            emit(*c0.exact, true);
-        }
-        // Pointe d'embout : les deux rails y partent du même point, fil de longueur nulle, jamais
-        // émis (par construction, pas un défaut).
-        if (i + 1 == constraints.size()) {
-            break;
-        }
-        const auto& c1 = constraints[i + 1];
-        const double dS = c1.us - c0.us;
-        const double dT = c1.ut - c0.ut;
-        const auto steps = static_cast<std::size_t>(
-            std::max(1.0, std::ceil(std::max(std::abs(dS), std::abs(dT)) / spacing)));
-        for (std::size_t k = 1; k < steps; ++k) {
-            const double t = static_cast<double>(k) / static_cast<double>(steps);
-            emit(crossing(onS(c0.us + t * dS), onT(c0.ut + t * dT)), false);
-        }
+    for (const Station& st : stations) {
+        emit(crossing(st.pS, st.pT), st.exact);
     }
 
     // 4. Contrôle : jamais de correction silencieuse.
@@ -403,6 +673,15 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
             "satin directionnel : " + std::to_string(diagnostics.outside_samples) +
             " traversée(s) sortent de la forme (concavité entre deux barreaux ; ajoutez un "
             "barreau)");
+    }
+    if (regularized.conflicts > 0) {
+        const double r = regularized.conflict_rate_deg_per_mm;
+        diagnostics.messages.push_back(
+            "satin directionnel : " + std::to_string(regularized.conflicts) +
+            " paire(s) de barreaux imposent une rotation plus rapide que la borne (jusqu'à " +
+            (std::isfinite(r) && r < 1000.0 ? std::to_string(static_cast<int>(std::lround(r)))
+                                            : std::string("plus de 1000")) +
+            " °/mm) : rotation répartie entre ces barreaux seulement");
     }
     if (elsewhere > 0) {
         diagnostics.messages.push_back("satin directionnel : " + std::to_string(elsewhere) +

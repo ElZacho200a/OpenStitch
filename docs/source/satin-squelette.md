@@ -704,7 +704,8 @@ des **barreaux** (`AutoSatinGuide::bar_end`, tracés dans Studio ou passés par 
 4. **Correspondance monotone** : entre deux contraintes, les abscisses curvilignes avancent
    linéairement sur les deux rails ; pas = `spacing` sur le bord le plus long de
    l'intervalle. Pas d'interpolation d'angle indépendante de la géométrie ni de lissage
-   propre : la régularisation commune relève de SATIN-ORIENT-01.
+   propre : la régularisation est celle du solveur commun SATIN-ORIENT-01, branchée le
+   2026-12-09 (section « Satin directionnel : solveur commun d'orientation » plus bas).
 5. **Contrôle** : traversées voisines qui se croisent et traversées hors de la forme sont
    comptées et nommées dans les messages ; jamais de correction silencieuse.
 
@@ -765,8 +766,50 @@ autres égales ou meilleures). `compare` : aucune régression.
 **Limites.** Le maximum ponctuel monte sur le coude (38 → 68°/mm) et la bande dentée (44 → 66°/mm) :
 une paire de fils dans le remplissage du coin en onglet et au pied d'une dent, deux défauts de
 topologie (coin, branches du squelette) hors de portée d'un solveur le long d'un axe (lots L5 et
-SATIN-VALID-01). Bande dentée : p95 inchangé (29,8) pour la même raison. Le satin guidé, le satin
-manuel et le satin directionnel ne consomment pas encore le solveur.
+SATIN-VALID-01). Bande dentée : p95 inchangé (29,8) pour la même raison. Le satin guidé et le satin
+manuel ne consomment pas encore le solveur ; le satin directionnel le consomme depuis le
+2026-12-09 (section suivante).
+
+### Satin directionnel : solveur commun d'orientation (SATIN-DIR-01 L2 suite, 2026-12-09)
+
+*État : livré en PR #521, testé (Catch2, recette géométrique) ; non validé sur machine.*
+
+`generate_directional_satin` consomme désormais `detail::solve_orientation` entre le premier et
+le dernier barreau :
+
+- **Stations** : chaque traversée candidate de l'interpolation monotone (et chaque barreau) ;
+  abscisse physique = longueur cumulée entre milieux ; cible = orientation géométrique de la
+  traversée (modulo π, déroulée). Les traversées plus courtes que `min_thread_length` restent
+  géométriques (pointes, non émises de toute façon).
+- **Barreaux** = ancres exactes (tolérance 0) : jamais déplacés, toujours cousus tels quels.
+- **Borne** : `SkeletonSatinParameters::directional_max_rate_deg_per_mm` (12°/mm, même référence
+  que l'axe en squelette ; 0 = désactivée, comportement antérieur). Comme pour l'axe, la borne
+  suit la rotation géométrique là où le rayon qu'elle implique dépasse 1,5 fois la demi-largeur
+  (les fils voisins ne s'y croisent pas avant le bord).
+- **Réintersection** : chaque traversée dont l'orientation corrigée s'écarte de plus de 0,05° de la
+  cible est recalculée comme la droite de direction corrigée passant par son milieu, recoupée avec
+  chaque rail (racine la plus proche de l'abscisse géométrique). Jamais un angle sans géométrie.
+- **Monotonie** : fenêtre de recherche sur chaque rail = de la traversée précédente (déjà
+  recalculée) au prochain barreau. Une traversée non corrigée dépassée par la précédente est
+  recoupée à sa propre orientation dans la même fenêtre. Sans racine dans la fenêtre, l'extrémité
+  est bornée (correction partielle, comptée dans `diagnostics.orientation_partial`) ; les traversées
+  réorientées sont comptées dans `diagnostics.orientation_adjusted`.
+- **Conflits** : deux barreaux trop proches pour leur écart d'angle → borne relevée entre eux
+  seulement, message « paire(s) de barreaux imposent une rotation plus rapide que la borne ».
+- **Embouts** exclus : au-delà du premier et du dernier barreau, l'éventail vers la pointe est
+  imposé par la forme. Essai (régularisation des embouts aussi, corpus de recette) : résultats
+  mitigés (bande dentée p95 13,6 → 9,5°/mm, courbe serrée 16,1 → 11,6, mais S 9,9 → 12,3 et
+  maximum de la courbe serrée 21 → 29°/mm) ; non retenu.
+
+**Mesures** (2026-12-09). Tests analytiques (`test_directional_satin.cpp`) : bande de 8 mm à deux
+barreaux (116,6° puis 45° en 6,5 mm) : rotation maximale entre barreaux 13,2 → 12,2°/mm, 27
+traversées réorientées (8 partielles), couverture inchangée (99,97 %), aucune traversée voisine
+croisée, extrémités monotones sur les deux bords, barreaux exacts. Barreaux à 45° puis 135° à
+4 mm : conflit déclaré, barreaux exacts. Corpus de recette (14 formes à barreaux, 0,4 mm) :
+aucune différence avant/après entre barreaux, car l'interpolation géométrique y reste sous la borne
+(colonnes de 4 mm : la borne suit la rotation géométrique). Le solveur agit donc sur les colonnes
+larges et les barreaux rapprochés, pas sur les cas courants. Déterminisme vérifié (deux exécutions
+identiques).
 
 ### Corrections de relecture (PR d'intégration satin, 2026-12-09)
 

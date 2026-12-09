@@ -92,6 +92,38 @@ class RunTest(unittest.TestCase):
         # Origine au centre de la viewBox (20, 20), Y vers le haut.
         self.assertEqual(op['guides'][0]['path_mm'], [[-10, -15], [0, 0]])
 
+    def test_directional_without_bars_is_not_applicable(self):
+        with patch.object(mod, 'call') as call:
+            r = mod.run_one('/cli', CORPUS, {'name': 'x', 'file': 'x.svg', 'guide_mm': None,
+                                             'bars_mm': None}, 'directional_satin', 0.4, Path('.'))
+        self.assertEqual(r['status'], 'not_applicable')
+        call.assert_not_called()
+
+    def test_bars_are_converted_like_import_svg(self):
+        batches = []
+
+        def fake(cli, *args, **kwargs):
+            if args[1] == 'apply':
+                batches.append(json.loads(Path(args[3]).read_text(encoding='utf-8')))
+                return {'ok': False, 'outcomes': [{'ok': True}, {'ok': False, 'error': {
+                    'code': 'E_REFUSED'}}]}
+            return {'ok': True}
+
+        shape = {'name': 'r', 'file': 'rectangle.svg', 'guide_mm': None,
+                 'bars_mm': [{'a': [10, 22], 'b': [10, 18]},
+                             {'a': [30, 22], 'b': [30, 18], 'terminal': True}]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mod, 'call', side_effect=fake):
+            mod.run_one('/cli', CORPUS, shape, 'directional_satin', 0.4, Path(tmp))
+        guides = batches[0]['operations'][1]['guides']
+        self.assertEqual(guides[0], {'anchor_mm': [-10, -2], 'bar_end_mm': [-10, 2]})
+        self.assertEqual(guides[1], {'anchor_mm': [10, -2], 'bar_end_mm': [10, 2],
+                                     'terminal': True})
+
+    def test_corpus_bars_touch_their_shape(self):
+        manifest = json.loads((CORPUS / 'manifest.json').read_text(encoding='utf-8'))
+        with_bars = {s['name'] for s in manifest['shapes'] if s['bars_mm']}
+        self.assertTrue({'rectangle', 'biseau', 'u', 's', 'coude'} <= with_bars)
+
     def test_refusal_keeps_engine_reason(self):
         def fake(cli, *args, **kwargs):
             if args[1] == 'apply':
@@ -135,8 +167,11 @@ class CompareTest(unittest.TestCase):
     def test_versioned_baseline_is_valid(self):
         baseline = json.loads((CORPUS / 'baseline/results.json').read_text(encoding='utf-8'))
         self.assertEqual(baseline['schema'], mod.SCHEMA)
+        # La baseline epingle ses propres strategies (une strategie ajoutee ensuite apparait
+        # comme une presence nouvelle dans `compare`, jamais comme une regression).
         self.assertEqual(len({(r['shape'], r['strategy']) for r in baseline['rows']}),
-                         16 * len(mod.STRATEGIES))
+                         baseline['shapes'] * len(baseline['strategies']))
+        self.assertTrue(set(baseline['strategies']) <= set(mod.STRATEGIES))
         self.assertTrue(all('timing' not in r for r in baseline['rows']))
         self.assertEqual(mod.compare(baseline, baseline)['regressions'], [])
 

@@ -3,6 +3,28 @@
   "schema": "openstitch.satin-recette-corpus/1",
   "shapes": [
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            22.0
+          ],
+          "b": [
+            10.0,
+            18.0
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            22.0
+          ],
+          "b": [
+            30.0,
+            18.0
+          ]
+        }
+      ],
       "description": "Bande droite 30 x 4 mm",
       "file": "rectangle.svg",
       "guide_mm": [
@@ -135,6 +157,28 @@
       "name": "rectangle"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            22.0
+          ],
+          "b": [
+            10.0,
+            18.0
+          ]
+        },
+        {
+          "a": [
+            35.0,
+            22.0
+          ],
+          "b": [
+            31.0,
+            18.0
+          ]
+        }
+      ],
       "description": "Bande 30 x 4 mm, extremite coupee a 45 degres",
       "file": "biseau.svg",
       "guide_mm": [
@@ -267,6 +311,28 @@
       "name": "biseau"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            22.0
+          ],
+          "b": [
+            10.0,
+            18.0
+          ]
+        },
+        {
+          "a": [
+            23.0,
+            22.0
+          ],
+          "b": [
+            23.0,
+            18.0
+          ]
+        }
+      ],
       "description": "Bande 4 mm se terminant en pointe",
       "file": "pointe.svg",
       "guide_mm": [
@@ -399,6 +465,38 @@
       "name": "pointe"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            22.679
+          ],
+          "b": [
+            8.0,
+            19.215
+          ]
+        },
+        {
+          "a": [
+            20.0,
+            20.0
+          ],
+          "b": [
+            20.0,
+            16.0
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            22.679
+          ],
+          "b": [
+            32.0,
+            19.215
+          ]
+        }
+      ],
       "description": "Arc de bande 4 mm, rayon 22 mm",
       "file": "courbe_large.svg",
       "guide_mm": [
@@ -603,6 +701,38 @@
       "name": "courbe_large"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            22.772,
+            21.148
+          ],
+          "b": [
+            26.467,
+            22.679
+          ]
+        },
+        {
+          "a": [
+            20.0,
+            23.0
+          ],
+          "b": [
+            20.0,
+            27.0
+          ]
+        },
+        {
+          "a": [
+            17.228,
+            21.148
+          ],
+          "b": [
+            13.533,
+            22.679
+          ]
+        }
+      ],
       "description": "Demi-cercle de bande 4 mm, rayon median 5 mm",
       "file": "courbe_serree.svg",
       "guide_mm": [
@@ -807,6 +937,38 @@
       "name": "courbe_serree"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            12.0
+          ],
+          "b": [
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "a": [
+            18.0,
+            12.0
+          ],
+          "b": [
+            22.0,
+            8.0
+          ]
+        },
+        {
+          "a": [
+            18.0,
+            25.0
+          ],
+          "b": [
+            22.0,
+            25.0
+          ]
+        }
+      ],
       "description": "Bande 4 mm coudee a 90 degres",
       "file": "coude.svg",
       "guide_mm": [
@@ -959,6 +1121,28 @@
       "name": "coude"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            9.0,
+            22.0
+          ],
+          "b": [
+            9.0,
+            18.0
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            22.0
+          ],
+          "b": [
+            30.0,
+            18.0
+          ]
+        }
+      ],
       "description": "Bande 4 mm, dents fines de 1,2 mm sur un bord",
       "file": "dents.svg",
       "guide_mm": [
@@ -1091,6 +1275,28 @@
       "name": "dents"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            24.0
+          ],
+          "b": [
+            10.0,
+            16.0
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            24.0
+          ],
+          "b": [
+            30.0,
+            16.0
+          ]
+        }
+      ],
       "description": "Bande 30 x 8 mm percee d un trou de 2 x 2 mm",
       "file": "trou.svg",
       "guide_mm": [
@@ -1223,6 +1429,28 @@
       "name": "trou"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            23.0
+          ],
+          "b": [
+            10.0,
+            17.0
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            23.0
+          ],
+          "b": [
+            30.0,
+            17.0
+          ]
+        }
+      ],
       "description": "Bande 6 mm avec une encoche de 2 mm sur un bord",
       "file": "concavite.svg",
       "guide_mm": [
@@ -1355,6 +1583,28 @@
       "name": "concavite"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            21.943
+          ],
+          "b": [
+            10.0,
+            18.057
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            22.104
+          ],
+          "b": [
+            30.0,
+            17.896
+          ]
+        }
+      ],
       "description": "Bande 4 mm aux bords bruites (+/- 0,15 mm, deterministe)",
       "file": "rail_bruite.svg",
       "guide_mm": [
@@ -1607,6 +1857,28 @@
       "name": "rail_bruite"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            12.0,
+            22.0
+          ],
+          "b": [
+            12.0,
+            18.0
+          ]
+        },
+        {
+          "a": [
+            28.0,
+            22.0
+          ],
+          "b": [
+            28.0,
+            18.0
+          ]
+        }
+      ],
       "description": "Bande dont un bord (20 mm) est plus court que l autre (30 mm)",
       "file": "rail_partiel.svg",
       "guide_mm": [
@@ -1739,6 +2011,18 @@
       "name": "rail_partiel"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            34.0,
+            20.0
+          ],
+          "b": [
+            30.0,
+            20.0
+          ]
+        }
+      ],
       "description": "Anneau de 4 mm, rayon median 12 mm",
       "file": "anneau.svg",
       "guide_mm": null,
@@ -1746,6 +2030,18 @@
       "name": "anneau"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.75,
+            11.0
+          ],
+          "b": [
+            10.75,
+            10.0
+          ]
+        }
+      ],
       "description": "Micro-region 1,5 x 1 mm",
       "file": "micro.svg",
       "guide_mm": null,
@@ -1753,6 +2049,28 @@
       "name": "micro"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            10.0,
+            21.5
+          ],
+          "b": [
+            10.0,
+            18.5
+          ]
+        },
+        {
+          "a": [
+            30.0,
+            23.5
+          ],
+          "b": [
+            30.0,
+            16.5
+          ]
+        }
+      ],
       "description": "Bande de 2 a 8 mm de large",
       "file": "largeur_variable.svg",
       "guide_mm": [
@@ -1885,6 +2203,38 @@
       "name": "largeur_variable"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            8.343,
+            25.657
+          ],
+          "b": [
+            11.172,
+            22.828
+          ]
+        },
+        {
+          "a": [
+            21.996,
+            20.131
+          ],
+          "b": [
+            18.004,
+            19.869
+          ]
+        },
+        {
+          "a": [
+            28.828,
+            17.172
+          ],
+          "b": [
+            31.657,
+            14.343
+          ]
+        }
+      ],
       "description": "Bande 4 mm en S",
       "file": "s.svg",
       "guide_mm": [
@@ -2089,6 +2439,38 @@
       "name": "s"
     },
     {
+      "bars_mm": [
+        {
+          "a": [
+            12.0,
+            30.0
+          ],
+          "b": [
+            8.0,
+            30.0
+          ]
+        },
+        {
+          "a": [
+            20.0,
+            12.0
+          ],
+          "b": [
+            20.0,
+            8.0
+          ]
+        },
+        {
+          "a": [
+            28.0,
+            31.0
+          ],
+          "b": [
+            32.0,
+            31.0
+          ]
+        }
+      ],
       "description": "Bande 4 mm en U (rail long)",
       "file": "u.svg",
       "guide_mm": [

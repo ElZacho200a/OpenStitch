@@ -33,7 +33,7 @@ from pathlib import Path
 
 SCHEMA = 'openstitch.satin-recette/1'
 CORPUS_SCHEMA = 'openstitch.satin-recette-corpus/1'
-STRATEGIES = ('skeleton', 'parallel_sweep', 'medial_axis', 'guided_satin')
+STRATEGIES = ('skeleton', 'parallel_sweep', 'medial_axis', 'guided_satin', 'directional_satin')
 SVG_SIZE_MM = 40.0
 SVG_CENTER = (SVG_SIZE_MM / 2.0, SVG_SIZE_MM / 2.0)  # centre de la viewBox du corpus
 DEFAULT_CORPUS = Path(__file__).resolve().parents[1] / 'tests/fixtures/satin-recette'
@@ -73,6 +73,18 @@ def _band(center: list[tuple[float, float]], half_width) -> list[tuple[float, fl
     return left + right[::-1]
 
 
+def _band_bar(center, half_width, i, terminal=False):
+    """Barreau bord a bord de la bande `_band(center, half_width)` a la station i : ses deux
+    extremites sont exactement des sommets du contour (gauche -> droite)."""
+    poly = _band(center, half_width)
+    n = len(center)
+    return (poly[i], poly[2 * n - 1 - i], terminal)
+
+
+def _bar(x0, y0, x1, y1, terminal=False):
+    return ((x0, y0), (x1, y1), terminal)
+
+
 def _arc(cx, cy, r, a0, a1, steps=48):
     return [(cx + r * math.cos(a0 + (a1 - a0) * k / steps),
              cy + r * math.sin(a0 + (a1 - a0) * k / steps)) for k in range(steps + 1)]
@@ -88,55 +100,73 @@ def _circle(cx, cy, r, steps=96):
 
 
 def corpus_shapes() -> list[dict]:
-    """16 formes minimales (mm, repere SVG). `rings` = contour exterieur puis trous ;
-    `guide` = ligne centrale pour la strategie guidee (absente : non applicable)."""
+    """Formes minimales (mm, repere SVG). `rings` = contour exterieur puis trous ;
+    `guide` = ligne centrale pour la strategie guidee (absente : non applicable) ;
+    `bars` = barreaux bord a bord du satin directionnel (absents : non applicable)."""
     shapes = []
 
-    def add(name, description, rings, guide=None):
+    def add(name, description, rings, guide=None, bars=None):
         shapes.append({'name': name, 'description': description,
                        'rings': [[(_r(x), _r(y)) for x, y in ring] for ring in rings],
-                       'guide': [(_r(x), _r(y)) for x, y in guide] if guide else None})
+                       'guide': [(_r(x), _r(y)) for x, y in guide] if guide else None,
+                       'bars': [{'a': [_r(a[0]), _r(a[1])], 'b': [_r(b[0]), _r(b[1])],
+                                 **({'terminal': True} if t else {})}
+                                for a, b, t in bars] if bars else None})
 
     straight = _line(5, 20, 35, 20)
-    add('rectangle', 'Bande droite 30 x 4 mm', [_band(straight, lambda t: 2.0)], straight)
+    hw2 = lambda t: 2.0  # noqa: E731
+    add('rectangle', 'Bande droite 30 x 4 mm', [_band(straight, hw2)], straight,
+        [_band_bar(straight, hw2, 5), _band_bar(straight, hw2, 25)])
     add('biseau', 'Bande 30 x 4 mm, extremite coupee a 45 degres',
-        [[(5, 18), (33, 18), (37, 22), (5, 22)]], _line(5, 20, 35, 20))
-    add('pointe', 'Bande 4 mm se terminant en pointe',
-        [_band(straight, lambda t: 2.0 if t < 0.7 else max(2.0 * (1 - t) / 0.3, 0.0))], straight)
+        [[(5, 18), (33, 18), (37, 22), (5, 22)]], _line(5, 20, 35, 20),
+        [_bar(10, 22, 10, 18), _bar(35, 22, 31, 18)])
+    tip = lambda t: 2.0 if t < 0.7 else max(2.0 * (1 - t) / 0.3, 0.0)  # noqa: E731
+    add('pointe', 'Bande 4 mm se terminant en pointe', [_band(straight, tip)], straight,
+        [_band_bar(straight, tip, 5), _band_bar(straight, tip, 18)])
     wide = _arc(20, 40, 22, math.pi * 1.25, math.pi * 1.75)
-    add('courbe_large', 'Arc de bande 4 mm, rayon 22 mm', [_band(wide, lambda t: 2.0)], wide)
+    add('courbe_large', 'Arc de bande 4 mm, rayon 22 mm', [_band(wide, hw2)], wide,
+        [_band_bar(wide, hw2, i) for i in (8, 24, 40)])
     tight = _arc(20, 20, 5, 0.0, math.pi)
     add('courbe_serree', 'Demi-cercle de bande 4 mm, rayon median 5 mm',
-        [_band(tight, lambda t: 2.0)], tight)
+        [_band(tight, hw2)], tight, [_band_bar(tight, hw2, i) for i in (6, 24, 42)])
     elbow = _line(5, 10, 20, 10, 15) + _line(20, 10, 20, 30, 20)[1:]
     add('coude', 'Bande 4 mm coudee a 90 degres', [[(5, 8), (22, 8), (22, 30), (18, 30), (18, 12),
-                                                     (5, 12)]], elbow)
+                                                     (5, 12)]], elbow,
+        [_bar(10, 12, 10, 8), _bar(18, 12, 22, 8), _bar(18, 25, 22, 25)])
     teeth = [(5, 18), (35, 18)]
     for k in range(10, 0, -1):
         x = 5 + 3 * k
         teeth += [(x, 22), (x - 0.75, 23.2), (x - 1.5, 22)]
     teeth += [(5, 22)]
-    add('dents', 'Bande 4 mm, dents fines de 1,2 mm sur un bord', [teeth], _line(5, 20, 35, 20))
+    add('dents', 'Bande 4 mm, dents fines de 1,2 mm sur un bord', [teeth], _line(5, 20, 35, 20),
+        [_bar(9, 22, 9, 18), _bar(30, 22, 30, 18)])
     add('trou', 'Bande 30 x 8 mm percee d un trou de 2 x 2 mm',
         [[(5, 16), (35, 16), (35, 24), (5, 24)], [(19, 19), (19, 21), (21, 21), (21, 19)]],
-        _line(5, 20, 35, 20))
+        _line(5, 20, 35, 20), [_bar(10, 24, 10, 16), _bar(30, 24, 30, 16)])
     add('concavite', 'Bande 6 mm avec une encoche de 2 mm sur un bord',
         [[(5, 17), (35, 17), (35, 23), (23, 23), (20, 21), (17, 23), (5, 23)]],
-        _line(5, 20, 35, 20))
+        _line(5, 20, 35, 20), [_bar(10, 23, 10, 17), _bar(30, 23, 30, 17)])
     noisy = _line(5, 20, 35, 20, 60)
+    bumpy = lambda t: 2.0 + 0.15 * math.sin(97.0 * t) * math.cos(41.0 * t)  # noqa: E731
     add('rail_bruite', 'Bande 4 mm aux bords bruites (+/- 0,15 mm, deterministe)',
-        [_band(noisy, lambda t: 2.0 + 0.15 * math.sin(97.0 * t) * math.cos(41.0 * t))], noisy)
+        [_band(noisy, bumpy)], noisy, [_band_bar(noisy, bumpy, 10), _band_bar(noisy, bumpy, 50)])
     add('rail_partiel', 'Bande dont un bord (20 mm) est plus court que l autre (30 mm)',
-        [[(5, 18), (35, 18), (30, 22), (10, 22)]], _line(7, 20, 33, 20))
-    add('anneau', 'Anneau de 4 mm, rayon median 12 mm', [_circle(20, 20, 14), _circle(20, 20, 10)])
-    add('micro', 'Micro-region 1,5 x 1 mm', [[(10, 10), (11.5, 10), (11.5, 11), (10, 11)]])
-    add('largeur_variable', 'Bande de 2 a 8 mm de large',
-        [_band(straight, lambda t: 1.0 + 3.0 * t)], straight)
+        [[(5, 18), (35, 18), (30, 22), (10, 22)]], _line(7, 20, 33, 20),
+        [_bar(12, 22, 12, 18), _bar(28, 22, 28, 18)])
+    add('anneau', 'Anneau de 4 mm, rayon median 12 mm', [_circle(20, 20, 14), _circle(20, 20, 10)],
+        None, [_bar(34, 20, 30, 20)])
+    add('micro', 'Micro-region 1,5 x 1 mm', [[(10, 10), (11.5, 10), (11.5, 11), (10, 11)]], None,
+        [_bar(10.75, 11, 10.75, 10)])
+    grow = lambda t: 1.0 + 3.0 * t  # noqa: E731
+    add('largeur_variable', 'Bande de 2 a 8 mm de large', [_band(straight, grow)], straight,
+        [_band_bar(straight, grow, 5), _band_bar(straight, grow, 25)])
     s_curve = _arc(14, 20, 6, math.pi, 0.0, 24)[:-1] + _arc(26, 20, 6, math.pi, 2 * math.pi, 24)
-    add('s', 'Bande 4 mm en S', [_band(s_curve, lambda t: 2.0)], s_curve)
+    add('s', 'Bande 4 mm en S', [_band(s_curve, hw2)], s_curve,
+        [_band_bar(s_curve, hw2, i) for i in (6, 24, 42)])
     u_curve = _line(10, 35, 10, 20, 15) + _arc(20, 20, 10, math.pi, 2 * math.pi, 24)[1:] + \
         _line(30, 20, 30, 35, 15)[1:]
-    add('u', 'Bande 4 mm en U (rail long)', [_band(u_curve, lambda t: 2.0)], u_curve)
+    add('u', 'Bande 4 mm en U (rail long)', [_band(u_curve, hw2)], u_curve,
+        [_band_bar(u_curve, hw2, i) for i in (5, 27, 50)])
     return shapes
 
 
@@ -159,7 +189,7 @@ def write_corpus(out: Path, force: bool = False) -> list[Path]:
                 'shapes': [{'name': s['name'], 'file': f"{s['name']}.svg",
                             'description': s['description'],
                             'holes': len(s['rings']) - 1,
-                            'guide_mm': s['guide']} for s in shapes]}
+                            'guide_mm': s['guide'], 'bars_mm': s['bars']} for s in shapes]}
     files['manifest.json'] = json.dumps(manifest, indent=2, sort_keys=True,
                                         ensure_ascii=False) + '\n'
     written = []
@@ -204,6 +234,9 @@ def run_one(cli: str, corpus: Path, shape: dict, strategy: str, spacing: float,
     if strategy == 'guided_satin' and not shape.get('guide_mm'):
         row.update(status='not_applicable', reason='aucune ligne centrale pour cette forme')
         return row
+    if strategy == 'directional_satin' and not shape.get('bars_mm'):
+        row.update(status='not_applicable', reason='aucun barreau pour cette forme')
+        return row
     stem = f"{shape['name']}.{strategy}"
     empty, out = work / f'{stem}.empty.osp', work / f'{stem}.osp'
     call(cli, 'project', 'new', str(empty), '--json')
@@ -213,6 +246,13 @@ def run_one(cli: str, corpus: Path, shape: dict, strategy: str, spacing: float,
         # le haut (verifie : bornes importees du U = [-12 ; 12] x [-15 ; 12] mm).
         cx, cy = SVG_CENTER
         op['guides'] = [{'path_mm': [[_r(x - cx), _r(cy - y)] for x, y in shape['guide_mm']]}]
+    if strategy == 'directional_satin':
+        # Barreaux : guides a deux extremites (anchor_mm = bord A, bar_end_mm = bord B).
+        cx, cy = SVG_CENTER
+        op['guides'] = [{'anchor_mm': [_r(b['a'][0] - cx), _r(cy - b['a'][1])],
+                         'bar_end_mm': [_r(b['b'][0] - cx), _r(cy - b['b'][1])],
+                         **({'terminal': True} if b.get('terminal') else {})}
+                        for b in shape['bars_mm']]
     batch = {'schema': 'openstitch.batch/1', 'operations': [
         {'op': 'import_svg', 'as': 's', 'file': str((corpus / shape['file']).resolve()),
          'stitch_type': 'tatami'}, op]}
