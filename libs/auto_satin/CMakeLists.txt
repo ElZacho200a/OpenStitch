@@ -14,6 +14,7 @@ add_library(openstitch_auto_satin
     src/chord.cpp
     src/axis.cpp
     src/axis_sampler.cpp
+    src/orientation_solver.cpp
     src/skeleton_satin.cpp
     src/coverage.cpp
     src/medial_axis.cpp
