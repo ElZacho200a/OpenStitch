@@ -74,6 +74,12 @@ void SatinController::refresh() {
             }
         }
     }
+    if (autoStrategy_ == document::AutoSatinStrategy::Directional && dirBars_ == 0) {
+        // Sans barreau le moteur directionnel ne peut rien coudre : le dire au lieu de laisser
+        // un objet muet (le squelette est cousu en attendant).
+        refuse(tr("Satin directionnel : tracez au moins un barreau d'un bord à l'autre "
+                  "(outil Barreaux directionnels). En attendant, le satin squelette est cousu."));
+    }
     emit changed();
 }
 
