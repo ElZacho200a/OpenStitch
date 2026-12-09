@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -324,4 +325,113 @@ TEST_CASE("axis sampler: regularized orientation bounds the chord rotation",
         }
     }
     CHECK(rawWorst > kRate15 * 1.5);
+}
+
+// --- Corrections de relecture (PR d'integration satin) ---------------------------------------
+
+TEST_CASE("orientation solver: closed loop with conflicting anchors never hides the seam",
+          "[auto_satin][orientation_solver]") {
+    // Anneau ; deux ancres exactes incompatibles juste avant et juste apres la couture.
+    const double period = 40000.0;
+    std::vector<double> s;
+    std::vector<double> t;
+    const int n = 400;
+    for (int i = 0; i < n; ++i) {
+        s.push_back(period * i / n);
+        t.push_back(0.0);
+    }
+    OrientationSolverParams p = rate(kRate15);
+    p.periodic = true;
+    p.period_um = period;
+    const std::vector<OrientationAnchor> anchors{{2, 80.0 * kDeg, 0.0}, {n - 3, 0.0, 0.0}};
+    const auto sol = solve_orientation(s, t, anchors, p);
+    REQUIRE_FALSE(sol.conflicts.empty());
+    const double seamDs = period - s.back();
+    const double seamRate =
+        std::abs(sol.angle.front() + sol.winding_rad - sol.angle.back()) / seamDs;
+    if (seamRate > kRate15 * (1.0 + 1e-6)) {
+        double reported = 0.0;
+        for (const auto& c : sol.conflicts) {
+            reported = std::max(reported, c.required_rate_rad_per_um);
+        }
+        CHECK(reported >= seamRate * (1.0 - 1e-6));
+    }
+    CHECK(std::abs(wrap_half_pi(sol.angle[2] - 80.0 * kDeg)) < 1e-9);
+    CHECK(std::abs(wrap_half_pi(sol.angle[n - 3])) < 1e-9);
+}
+
+namespace {
+
+// Demi-anneau : colonne de 1,5 mm de large autour d'un arc de rayon 2 mm.
+Poly half_ring(double r_in, double r_out) {
+    Poly poly;
+    for (int k = 0; k <= 60; ++k) {
+        const double a = std::numbers::pi * k / 60.0;
+        poly.push_back({r_out * std::cos(a), r_out * std::sin(a)});
+    }
+    for (int k = 60; k >= 0; --k) {
+        const double a = std::numbers::pi * k / 60.0;
+        poly.push_back({r_in * std::cos(a), r_in * std::sin(a)});
+    }
+    return poly;
+}
+
+double worst_perpendicular_gap_deg(const SamplerResult& out) {
+    double worst = 0.0;
+    for (const auto& q : out.samples) {
+        // Sur l'arc, la perpendiculaire a l'axe est radiale : |sin(g - alpha)| = 1.
+        const double d = std::abs(std::abs(std::sin(q.g - q.alpha)) - 1.0);
+        worst = std::max(worst, std::acos(std::clamp(1.0 - d, -1.0, 1.0)) / kDeg);
+    }
+    return worst;
+}
+
+} // namespace
+
+TEST_CASE("axis sampler: a tight but valid arc keeps perpendicular threads",
+          "[auto_satin][orientation_solver]") {
+    // Rayon de courbure 2 mm > 1,5 x demi-largeur (0,75 mm) : la perpendiculaire est valide et
+    // tourne a 28,6 deg/mm, au-dela de la borne de 12 deg/mm. La borne suit alors la courbure.
+    const Poly ring = half_ring(1250.0, 2750.0);
+    std::vector<P2> raw;
+    for (int k = 4; k <= 56; ++k) {
+        const double a = std::numbers::pi * k / 60.0;
+        raw.push_back({2000.0 * std::cos(a), 2000.0 * std::sin(a)});
+    }
+    AxisParams ap;
+    ap.smooth_passes = 0;
+    const Axis axis = Axis::build(raw, ap);
+    REQUIRE_FALSE(axis.empty());
+    SamplerParams sp;
+    sp.max_rate_deg_per_mm = 12.0;
+    const auto follow = sample_axis(axis, {ring}, OrientationKeys{}, sp);
+    REQUIRE(follow.samples.size() > 5);
+    CHECK(worst_perpendicular_gap_deg(follow) < 8.0);
+
+    // Borne absolue (ancien comportement) : les fils ne suivent plus la perpendiculaire.
+    sp.follow_curve_radius_ratio = 0.0;
+    const auto rigid = sample_axis(axis, {ring}, OrientationKeys{}, sp);
+    CHECK(worst_perpendicular_gap_deg(rigid) > worst_perpendicular_gap_deg(follow) + 5.0);
+}
+
+TEST_CASE("axis sampler: two guides at the same abscissa are a declared conflict",
+          "[auto_satin][orientation_solver]") {
+    const Poly band{{0.0, -2000.0}, {20000.0, -2000.0}, {20000.0, 2000.0}, {0.0, 2000.0}};
+    std::vector<P2> raw;
+    for (double x = 1000.0; x <= 19000.0; x += 100.0) {
+        raw.push_back({x, 0.0});
+    }
+    AxisParams ap;
+    ap.smooth_passes = 0;
+    const Axis axis = Axis::build(raw, ap);
+    REQUIRE_FALSE(axis.empty());
+    OrientationKeys keys;
+    keys.keys.push_back({9000.0, true, 80.0 * kDeg});
+    keys.keys.push_back({9000.0, true, 100.0 * kDeg});
+    keys.alpha = {0.0, 0.0};
+    SamplerParams sp;
+    sp.max_rate_deg_per_mm = 12.0;
+    const auto out = sample_axis(axis, {band}, keys, sp);
+    CHECK(out.diagnostics.orientation_conflicts >= 1);
+    CHECK(std::isinf(out.diagnostics.orientation_conflict_rate_deg_per_mm));
 }

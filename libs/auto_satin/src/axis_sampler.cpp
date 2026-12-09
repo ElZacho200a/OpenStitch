@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 #include "orientation_solver.hpp"
@@ -88,6 +89,7 @@ OrientationField regularized_orientation(const ExtendedAxis& ext, const std::vec
     // 1 µm d'une clé est remplacée par celle-ci.
     std::vector<double> s;
     std::vector<char> isKey;
+    int duplicateKeys = 0;
     s.reserve(grid.size() + keys.keys.size());
     std::size_t gi = 0;
     for (const AngleKey& key : keys.keys) {
@@ -104,7 +106,8 @@ OrientationField regularized_orientation(const ExtendedAxis& ext, const std::vec
             ++gi;
         }
         if (!s.empty() && isKey.back() && s.back() >= key.s - 1e-9) {
-            continue; // deux clés à la même abscisse : la première fait foi
+            ++duplicateKeys; // même abscisse : la première fait foi, l'écart est déclaré
+            continue;
         }
         s.push_back(key.s);
         isKey.push_back(1);
@@ -127,14 +130,31 @@ OrientationField regularized_orientation(const ExtendedAxis& ext, const std::vec
     sp.max_rate_rad_per_um = prm.max_rate_deg_per_mm * kPi / 180.0 / 1000.0;
     sp.periodic = closed;
     sp.period_um = closed ? span : 0.0;
-    if (prm.converge_rate_factor > 0.0) {
-        std::vector<double> local(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            const double r =
-                distance_to_polys(polys, ext.position(std::clamp(s[i], 0.0, ext.length)));
-            local[i] =
-                std::min(sp.max_rate_rad_per_um, prm.converge_rate_factor / std::max(r, 1.0));
+    // Borne locale. La perpendiculaire à l'axe reste une orientation valide tant que le rayon de
+    // courbure de l'axe dépasse la demi-largeur (les fils ne se croisent pas avant le bord) :
+    // sur un arc, même serré (petites lettres, micro-régions), la borne suit donc la courbure de
+    // l'axe au lieu de l'empêcher de tourner. Les coins (rayon plus petit que la largeur) et le
+    // bruit restent bornés par `max_rate_deg_per_mm`. `converge_rate_factor` durcit ensuite la
+    // borne sur colonne large (désactivé par défaut).
+    std::vector<double> local(n, sp.max_rate_rad_per_um);
+    bool varies = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double si = std::clamp(s[i], 0.0, ext.length);
+        const double r = distance_to_polys(polys, ext.position(si));
+        constexpr double kCurvatureWindowUm = 1000.0; // ±1 mm : courbure réelle, bruit moyenné
+        const double kappa = std::abs(wrap_half_pi(ext.alpha(si + kCurvatureWindowUm) -
+                                                   ext.alpha(si - kCurvatureWindowUm))) /
+                             (2.0 * kCurvatureWindowUm);
+        if (prm.follow_curve_radius_ratio > 0.0 && kappa > 0.0 &&
+            1.0 / kappa > prm.follow_curve_radius_ratio * std::max(r, 1.0)) {
+            local[i] = std::max(local[i], kappa * 1.1);
         }
+        if (prm.converge_rate_factor > 0.0) {
+            local[i] = std::min(local[i], prm.converge_rate_factor / std::max(r, 1.0));
+        }
+        varies = varies || local[i] != sp.max_rate_rad_per_um;
+    }
+    if (varies) {
         sp.step_rate_rad_per_um.resize(n);
         for (std::size_t i = 0; i < n; ++i) {
             const std::size_t before = i == 0 ? n - 1 : i - 1;
@@ -146,6 +166,11 @@ OrientationField regularized_orientation(const ExtendedAxis& ext, const std::vec
     diag.orientation_max_deviation_deg =
         std::max(diag.orientation_max_deviation_deg, sol.max_deviation_rad * 180.0 / kPi);
     diag.orientation_conflicts += static_cast<int>(sol.conflicts.size());
+    if (duplicateKeys > 0) {
+        // Deux guides à la même abscisse : aucune vitesse finie ne les relie tous les deux.
+        diag.orientation_conflicts += duplicateKeys;
+        diag.orientation_conflict_rate_deg_per_mm = std::numeric_limits<double>::infinity();
+    }
     for (const OrientationConflict& c : sol.conflicts) {
         diag.orientation_conflict_rate_deg_per_mm =
             std::max(diag.orientation_conflict_rate_deg_per_mm,

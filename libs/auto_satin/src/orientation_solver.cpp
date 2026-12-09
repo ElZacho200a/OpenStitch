@@ -280,7 +280,18 @@ OrientationSolution solve_orientation(std::span<const double> s_um,
         rate(out.angle[i - 1], out.angle[i], s_um[i] - s_um[i - 1]);
     }
     if (periodic) {
-        rate(out.angle[n - 1], out.angle[0] + winding, s_um[0] + period - s_um[n - 1]);
+        const double seamDs = s_um[0] + period - s_um[n - 1];
+        rate(out.angle[n - 1], out.angle[0] + winding, seamDs);
+        // Axe fermé avec ancres incompatibles : chaque copie de la période relève sa borne
+        // séparément, la couture peut donc dépasser la borne permise. Jamais en silence : le
+        // dépassement est rendu comme un conflit (dernière ancre → première ancre).
+        if (!out.conflicts.empty() && seamDs > 1e-9) {
+            const double seamRate = std::abs(out.angle[0] + winding - out.angle[n - 1]) / seamDs;
+            const double allowed = d[0] / seamDs;
+            if (seamRate > allowed * (1.0 + 1e-6) + 1e-12) {
+                out.conflicts.push_back({base.back().source, base.front().source, seamRate});
+            }
+        }
     }
     return out;
 }

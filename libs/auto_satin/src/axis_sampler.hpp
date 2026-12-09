@@ -46,6 +46,9 @@ struct SamplerParams {
     // Borne plus stricte là où la colonne est large : κ / r (rad/mm, r = rayon inscrit en mm).
     // Au-delà, deux traversées voisines se croisent avant le bord. 0 : désactivée.
     double converge_rate_factor{0.0};
+    // La borne suit la courbure de l'axe là où son rayon de courbure dépasse ce multiple de la
+    // demi-largeur locale (la perpendiculaire y reste valide). 0 : borne absolue partout.
+    double follow_curve_radius_ratio{1.5};
 };
 
 // Une traversée calculée. `a` est du côté droit de l'axe (−n), `b` du côté gauche.

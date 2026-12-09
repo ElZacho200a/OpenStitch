@@ -767,3 +767,37 @@ une paire de fils dans le remplissage du coin en onglet et au pied d'une dent, d
 topologie (coin, branches du squelette) hors de portée d'un solveur le long d'un axe (lots L5 et
 SATIN-VALID-01). Bande dentée : p95 inchangé (29,8) pour la même raison. Le satin guidé, le satin
 manuel et le satin directionnel ne consomment pas encore le solveur.
+
+### Corrections de relecture (PR d'intégration satin, 2026-12-09)
+
+- **Courbes valides suivies** : la borne de 12°/mm ne s'applique plus là où la perpendiculaire à
+  l'axe reste valide. Si le rayon de courbure de l'axe (mesuré sur ±1 mm, bruit moyenné) dépasse
+  1,5 fois la demi-largeur locale (`SamplerParams::follow_curve_radius_ratio`), la borne locale
+  vaut 1,1 fois la courbure de l'axe. Les arcs serrés des petites lettres et des micro-régions
+  gardent ainsi des fils perpendiculaires (arc de rayon 2 mm sur une colonne de 1,5 mm : écart à
+  la perpendiculaire < 8°). Les coins, dont le rayon est plus petit que la largeur, et le bruit
+  restent bornés.
+- **Axe fermé avec ancres incompatibles** : un dépassement de la borne à la couture est rendu
+  comme conflit, jamais en silence.
+- **Deux guides à la même abscisse** : déclarés en conflit (vitesse requise infinie), au lieu
+  d'abandonner le second sans le dire.
+- **Message de conflit** : la vitesse est affichée « plus de 1000 deg/mm » au-delà de cette
+  valeur ou si elle est infinie (plus de conversion indéfinie).
+
+Recette après corrections (baseline c4d5fe9a, p95 en °/mm) :
+
+| Forme | Méthode | Avant | Après |
+|---|---|---|---|
+| coude | squelette | 17,4 | 8,4 |
+| courbe serrée | squelette | 16,3 | 10,9 |
+| trou | squelette | 15,3 | 13,2 |
+| coude | axe médian | 10,5 | 9,7 |
+
+Paires de fils au-delà de 15°/mm : 126 → 91. `compare` : aucune régression.
+
+Limites connues :
+- le solveur s'exécute morceau par morceau de squelette ; à une jonction, la borne n'est pas
+  garantie (rattrapage par `junction_fan`) ;
+- un saut de cible d'exactement ±90° dépend du sens de parcours ;
+- le plancher `min_sin` s'applique après le solveur.
+

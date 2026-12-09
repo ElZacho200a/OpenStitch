@@ -1478,7 +1478,9 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
         diag.messages.push_back(
             "guides d'orientation incompatibles avec la vitesse de rotation maximale (" +
             std::to_string(orientationConflicts) + " paire(s), jusqu'a " +
-            std::to_string(static_cast<int>(std::lround(orientationConflictRate))) +
+            (std::isfinite(orientationConflictRate) && orientationConflictRate < 1000.0
+                 ? std::to_string(static_cast<int>(std::lround(orientationConflictRate)))
+                 : std::string("plus de 1000")) +
             " deg/mm requis) : borne relevee entre ces guides seulement");
     }
     recover_micro_column(region, params, result);
