@@ -147,6 +147,39 @@ TEST_CASE("studio dir bars: a bar selects the directional method and converts a 
     CHECK(directionalBars(f.session.project(), f.tatami).size() == 1);
 }
 
+TEST_CASE("studio dir bars: proposed bars are automatic, editable, and do not change stitches",
+          "[desktop_v2][satin_dir]") {
+    Fixture f;
+    const auto before = f.session.project().findEmbroidery(ObjectId{f.satin});
+    REQUIRE(before != nullptr);
+    const auto strategy = std::get<document::AutoSatinParams>(before->params).strategy;
+    const auto proposed = proposeDirectionalBars(f.session, f.satin);
+    INFO(proposed.message);
+    REQUIRE(proposed.ok);
+    auto bars = directionalBars(f.session.project(), f.satin);
+    REQUIRE(bars.size() >= 2);
+    for (const auto& bar : bars) {
+        CHECK(bar.automatic);
+    }
+    // La proposition n'a pas changé la méthode (donc pas les points) ni créé de doublon.
+    const auto* proposedObject = f.session.project().findEmbroidery(ObjectId{f.satin});
+    CHECK(std::get<document::AutoSatinParams>(proposedObject->params).strategy == strategy);
+    CHECK_FALSE(proposeDirectionalBars(f.session, f.satin).ok);
+    // Éditer un barreau automatique le rend manuel et choisit le directionnel.
+    const auto first = bars.front();
+    REQUIRE(moveDirectionalBarEnd(f.session, f.satin, first.id, false, {first.a.x + 0.4, first.a.y})
+                .ok);
+    bars = directionalBars(f.session.project(), f.satin);
+    bool manual = false;
+    for (const auto& bar : bars) {
+        manual = manual || (bar.id == first.id && !bar.automatic);
+    }
+    CHECK(manual);
+    const auto* edited = f.session.project().findEmbroidery(ObjectId{f.satin});
+    CHECK(std::get<document::AutoSatinParams>(edited->params).strategy ==
+          document::AutoSatinStrategy::Directional);
+}
+
 TEST_CASE("studio dir bars: refusals are explicit and never mutate", "[desktop_v2][satin_dir]") {
     Fixture f;
     const auto before = f.session.project().findEmbroidery(ObjectId{f.satin})->params;

@@ -361,6 +361,14 @@ bool SatinController::addDirectionalBar(double ax, double ay, double bx, double 
         QStringLiteral("Barreau directionnel tracé."));
 }
 
+bool SatinController::proposeDirectionalBars() {
+    if (id_ == 0 || !isAutoSatin()) {
+        return refuse(QStringLiteral("Sélectionnez un satin automatique."));
+    }
+    return report(desktop_v2::proposeDirectionalBars(studio_.session(), id_),
+                  tr("Barreaux proposés : glissez une extrémité pour les modifier."));
+}
+
 bool SatinController::moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm) {
     if (id_ == 0 || id <= 0) {
         return refuse(QStringLiteral("Sélectionnez une extrémité de barreau."));

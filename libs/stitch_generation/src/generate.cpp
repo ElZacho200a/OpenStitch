@@ -1961,6 +1961,11 @@ auto_satin::SkeletonSatinParameters auto_satin_engine(const document::AutoSatinP
             engine.bars.push_back({g.anchor, *g.bar_end, g.terminal});
             continue;
         }
+        if (g.bar_end) {
+            // Un barreau n'est lu que par le directionnel : sur les autres méthodes il ne doit
+            // pas devenir un guide d'angle (les barreaux proposés ne changent rien aux points).
+            continue;
+        }
         engine.guides.push_back({g.anchor, g.angle.radians, g.absolute, g.path});
     }
     return engine;

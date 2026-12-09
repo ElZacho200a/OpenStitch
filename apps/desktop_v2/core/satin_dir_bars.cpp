@@ -64,9 +64,15 @@ Vec2um snapped(const std::vector<geometry::PathSet>& region, PointMm p, double s
 }
 
 ServiceResult commit(DocumentSession& session, std::uint64_t objectId,
-                     Result<document::AutoSatinParams> next, std::string label) {
+                     Result<document::AutoSatinParams> next, std::string label,
+                     bool selectDirectional = true) {
     if (!next) {
         return refuse(next.error().message);
+    }
+    if (selectDirectional) {
+        // Les barreaux ne servent qu'à la méthode directionnelle : l'éditer la choisit, donc
+        // le tracé change tout de suite (un barreau proposé automatiquement devient manuel).
+        next->strategy = document::AutoSatinStrategy::Directional;
     }
     session.execute(
         po::make_satin_dir_guides_command(ObjectId{objectId}, std::move(*next), std::move(label)));
@@ -232,7 +238,13 @@ ServiceResult removeDirectionalBar(DocumentSession& session, std::uint64_t objec
         return refuse(why);
     }
     return commit(session, objectId, po::remove_satin_dir_guide(t->params, barId),
-                  "Retirer un barreau directionnel");
+                  "Retirer un barreau directionnel", false);
+}
+
+ServiceResult proposeDirectionalBars(DocumentSession& session, std::uint64_t objectId) {
+    const auto proposed = po::propose_satin_dir_bars(session.project(), ObjectId{objectId});
+    // La méthode et les points restent ceux de l'objet : la proposition ne fait qu'afficher.
+    return commit(session, objectId, proposed, "Proposer les barreaux", false);
 }
 
 } // namespace openstitch::desktop_v2
