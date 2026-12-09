@@ -15,6 +15,7 @@
 #include "openstitch/commands/undo_stack.hpp"
 #include "openstitch/document/project.hpp"
 #include "openstitch/geometry/primitives.hpp"
+#include "openstitch/project_ops/inspect.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 
 using namespace openstitch;
@@ -879,4 +880,30 @@ TEST_CASE("auto_satin directional strategy sews the imposed bars, refuses withou
     }
     CHECK(low);
     CHECK(high);
+}
+
+TEST_CASE("inspect publishes the emitted thread orientation of satins only",
+          "[project_ops][inspect][thread_orientation]") {
+    // SATIN-RECETTE-01 L0 : un auto-satin droit tourne à ~0°/mm ; un tatami n'a pas de bloc.
+    Env env;
+    const ObjectId band = add_rect(env, 0, 0, 30, 4);
+    REQUIRE(env.run("auto_satin", json{{"object", band.value}}).ok);
+    const ObjectId fill = add_rect(env, 0, 20, 20, 20);
+    const auto text = project_ops::inspect_project_json(env.project);
+    REQUIRE(text.has_value());
+    const json doc = json::parse(*text);
+    bool satin_seen = false;
+    for (const auto& o : doc["embroidery_objects"]) {
+        if (o["id"] == band.value) {
+            satin_seen = true;
+            const auto& orientation = o["stitches"]["orientation"];
+            REQUIRE(orientation.is_object());
+            CHECK(orientation["threads"].get<int>() > 20);
+            CHECK(orientation["p95_deg_per_mm"].get<double>() < 5.0);
+            CHECK(orientation["over_15_deg_per_mm"].get<int>() == 0);
+        } else if (o["id"] == fill.value) {
+            CHECK_FALSE(o["stitches"].contains("orientation"));
+        }
+    }
+    CHECK(satin_seen);
 }

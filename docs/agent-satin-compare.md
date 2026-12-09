@@ -67,3 +67,47 @@ Tests rapides sans Qt ni réseau :
 ~~~bash
 python3 -m unittest discover -s tests/scripts -p test_openstitch_satin_compare.py
 ~~~
+
+## Recette reproductible des satins (SATIN-RECETTE-01)
+
+`scripts/satin_recette.py` étend ce comparateur à un **corpus fixe** de 16 formes
+minimales (`tests/fixtures/satin-recette/`, SVG en mm, viewBox 40 × 40 mm) :
+rectangle, biseau, pointe, courbes large (r = 22 mm) et serrée (r = 5 mm), coude,
+dents fines, trou, concavité, rail bruité, rail partiel, anneau, micro-région,
+largeur variable, S et U. Le corpus est généré par le script et vérifié par les
+tests : `python3 scripts/satin_recette.py corpus` le réécrit à l'identique.
+
+`run` exécute chaque forme avec les quatre méthodes réelles (`skeleton`,
+`parallel_sweep`, `medial_axis`, `guided_satin` avec la ligne centrale du
+manifeste ; non applicable à l'anneau et à la micro-région) et mesure, via
+`project inspect` et `project check` :
+
+- statut ou refus nommé (`reason_code` du moteur) ;
+- points, sauts, couverture et débordement mesurés sur les points ;
+- **orientation des fils réellement émis** (bloc `stitches.orientation` de
+  `project inspect`, calculé par `stitch_analysis::thread_orientation`) :
+  `p95_deg_per_mm`, `max_deg_per_mm`, idem par fil, et nombre de paires
+  au-delà de 15°/mm. Le fil i est comparé au fil i + 2 (même sens du
+  zigzag), modulo 180° ; un fil fractionné compte pour un seul fil.
+
+~~~bash
+python3 scripts/satin_recette.py run --cli build/.../openstitch-cli --out-dir out/recette
+python3 scripts/satin_recette.py compare tests/fixtures/satin-recette/baseline/results.json \
+    out/recette/results.json   # code 3 si une régression dépasse les tolérances
+~~~
+
+La **baseline** versionnée (`baseline/results.json`, `--no-timing`) est épinglée
+au moteur de `main` c4d5fe9a (2026-12-08, build `linux-core` apt). Les durées
+ne sont jamais comparées. Tolérances : couverture −0,5 %, débordement +0,5 %,
+p95 +max(1°/mm ; 10 %), nombre de points ±5 % ; à recalibrer avec
+SATIN-ORIENT-01. Contrôle analytique : sur un virage de rayon r, la vitesse
+attendue est 1/r rad/mm (5 mm → 11,5°/mm ; mesuré 11,8 en guidé).
+
+Constats de la baseline (mesures, pas des verdicts textiles) : le squelette
+dépasse 15°/mm sur `dents` (p95 29,6, 51 paires), `coude` (17,4), `courbe_serree`
+(16,3) et `trou` (15,3) ; le balayage parallèle reste sous 5°/mm partout ; la
+micro-région donne 35°/mm sur quelques fils seulement (9 fils).
+
+~~~bash
+python3 -m unittest discover -s tests/scripts -p test_satin_recette.py
+~~~

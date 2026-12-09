@@ -5,6 +5,8 @@
 #include <cmath>
 #include <optional>
 
+#include "orientation_solver.hpp"
+
 namespace openstitch::auto_satin::detail {
 
 namespace {
@@ -64,6 +66,94 @@ double extension_length(const std::vector<Poly>& polys, P2 from, P2 dir, double 
     return ext;
 }
 
+// Grille de régularisation : pas de 0,1 mm, abscisses des guides insérées exactement (ce
+// sont des ancres). `keys` est trié par s croissant.
+constexpr double kOrientationGridUm = 100.0;
+
+OrientationField regularized_orientation(const ExtendedAxis& ext, const std::vector<Poly>& polys,
+                                         const OrientationKeys& keys, const SamplerParams& prm,
+                                         double s_lo, double s_hi, bool closed,
+                                         SamplerDiagnostics& diag) {
+    const double span = s_hi - s_lo;
+    if (!(span > 0.0)) {
+        return {};
+    }
+    const int m = std::max(1, static_cast<int>(std::ceil(span / kOrientationGridUm)));
+    std::vector<double> grid;
+    grid.reserve(static_cast<std::size_t>(m) + 1);
+    for (int k = 0; k < (closed ? m : m + 1); ++k) {
+        grid.push_back(s_lo + span * k / m);
+    }
+    // Fusion avec les abscisses des clés dans l'intervalle ; une station de grille à moins de
+    // 1 µm d'une clé est remplacée par celle-ci.
+    std::vector<double> s;
+    std::vector<char> isKey;
+    s.reserve(grid.size() + keys.keys.size());
+    std::size_t gi = 0;
+    for (const AngleKey& key : keys.keys) {
+        const bool inside =
+            closed ? (key.s >= s_lo && key.s < s_hi) : (key.s >= s_lo && key.s <= s_hi);
+        if (!inside) {
+            continue;
+        }
+        while (gi < grid.size() && grid[gi] < key.s - 1.0) {
+            s.push_back(grid[gi++]);
+            isKey.push_back(0);
+        }
+        while (gi < grid.size() && grid[gi] <= key.s + 1.0) {
+            ++gi;
+        }
+        if (!s.empty() && isKey.back() && s.back() >= key.s - 1e-9) {
+            continue; // deux clés à la même abscisse : la première fait foi
+        }
+        s.push_back(key.s);
+        isKey.push_back(1);
+    }
+    while (gi < grid.size()) {
+        s.push_back(grid[gi++]);
+        isKey.push_back(0);
+    }
+
+    const std::size_t n = s.size();
+    std::vector<double> target(n);
+    std::vector<OrientationAnchor> anchors;
+    for (std::size_t i = 0; i < n; ++i) {
+        target[i] = orientation_at(keys, s[i], ext.alpha(s[i]));
+        if (isKey[i]) {
+            anchors.push_back({i, target[i], 0.0});
+        }
+    }
+    OrientationSolverParams sp;
+    sp.max_rate_rad_per_um = prm.max_rate_deg_per_mm * kPi / 180.0 / 1000.0;
+    sp.periodic = closed;
+    sp.period_um = closed ? span : 0.0;
+    if (prm.converge_rate_factor > 0.0) {
+        std::vector<double> local(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const double r =
+                distance_to_polys(polys, ext.position(std::clamp(s[i], 0.0, ext.length)));
+            local[i] =
+                std::min(sp.max_rate_rad_per_um, prm.converge_rate_factor / std::max(r, 1.0));
+        }
+        sp.step_rate_rad_per_um.resize(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::size_t before = i == 0 ? n - 1 : i - 1;
+            sp.step_rate_rad_per_um[i] = std::min(local[i], local[before]);
+        }
+    }
+    const OrientationSolution sol = solve_orientation(s, target, anchors, sp);
+    diag.orientation_adjusted += static_cast<int>(sol.adjusted);
+    diag.orientation_max_deviation_deg =
+        std::max(diag.orientation_max_deviation_deg, sol.max_deviation_rad * 180.0 / kPi);
+    diag.orientation_conflicts += static_cast<int>(sol.conflicts.size());
+    for (const OrientationConflict& c : sol.conflicts) {
+        diag.orientation_conflict_rate_deg_per_mm =
+            std::max(diag.orientation_conflict_rate_deg_per_mm,
+                     c.required_rate_rad_per_um * 180.0 / kPi * 1000.0);
+    }
+    return OrientationField(std::move(s), sol.angle, closed, sp.period_um, sol.winding_rad);
+}
+
 struct Evaluated {
     AxisSample sample;
     double h_next{0.0};
@@ -93,9 +183,17 @@ SamplerResult sample_axis(const Axis& axis, const std::vector<Poly>& polys,
                      ? extension_length(polys, ext.endPoint, ext.endTangent, prm.max_extension_um)
                      : 0.0);
 
+    // Orientation souhaitée régularisée en vitesse de rotation (solveur commun), sur tout
+    // l'intervalle échantillonné, bouts prolongés compris. Les cordes sont ensuite recalculées
+    // depuis cette orientation : aucune correction d'angle sans réintersection.
+    const OrientationField field = prm.max_rate_deg_per_mm > 0.0
+                                       ? regularized_orientation(ext, polys, keys, prm, out.s_begin,
+                                                                 out.s_end, closed, out.diagnostics)
+                                       : OrientationField{};
+
     // Orientation g(s) avec plancher |sin(g − α)| ≥ min_sin.
     const auto orient = [&](double s, double alpha, bool count) {
-        double g = orientation_at(keys, s, alpha);
+        double g = field.empty() ? orientation_at(keys, s, alpha) : field.at(s);
         const double d = wrap_half_pi(g - alpha);
         if (std::abs(std::sin(d)) < prm.min_sin) {
             g = alpha + (d >= 0.0 ? sMin : -sMin);

@@ -9,6 +9,7 @@ add_executable(test_auto_satin
     test_guided_satin.cpp
     test_directional_satin.cpp
     test_medial_axis.cpp
+    test_orientation_solver.cpp
 )
 target_link_libraries(test_auto_satin
     PRIVATE openstitch::auto_satin openstitch::stitch_generation

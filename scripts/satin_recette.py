@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Recette reproductible des satins OpenStitch (SATIN-RECETTE-01, lot L0).
+
+Trois commandes, aucune ne modifie un fichier existant sans --force :
+
+  corpus   ecrit le corpus de 16 formes minimales (SVG en mm + manifest.json), genere de
+           facon deterministe : le corpus versionne doit etre identique octet pour octet.
+  run      pour chaque forme et chaque strategie d'auto-satin reelle, cree un projet vide,
+           importe la forme, applique `auto_satin` avec le moteur, puis mesure via
+           `project inspect` et `project check` : statut ou refus nomme, points, sauts,
+           couverture, debordement et orientation des fils REELLEMENT emis (°/mm, par fil).
+           Ecrit results.json (trie, epingle au SHA) et results.csv.
+  compare  confronte deux results.json (baseline -> candidat) et liste les regressions
+           selon des tolerances explicites ; code 3 si au moins une regression.
+
+Les durees sont mesurees a titre indicatif (champ `timing`) et ne sont jamais comparees :
+elles dependent de la machine. Une mesure n'est pas une recette textile.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+SCHEMA = 'openstitch.satin-recette/1'
+CORPUS_SCHEMA = 'openstitch.satin-recette-corpus/1'
+STRATEGIES = ('skeleton', 'parallel_sweep', 'medial_axis', 'guided_satin')
+SVG_SIZE_MM = 40.0
+SVG_CENTER = (SVG_SIZE_MM / 2.0, SVG_SIZE_MM / 2.0)  # centre de la viewBox du corpus
+DEFAULT_CORPUS = Path(__file__).resolve().parents[1] / 'tests/fixtures/satin-recette'
+
+# Tolerances de regression (baseline -> candidat). Volontairement explicites et modestes :
+# elles signalent, elles ne jugent pas. A recalibrer avec SATIN-ORIENT-01.
+TOLERANCES = {
+    'coverage_drop': 0.005,         # part de surface couverte perdue
+    'overflow_rise': 0.005,         # part de debordement gagnee
+    'p95_deg_per_mm_rise': 1.0,     # degres par mm (absolu)
+    'p95_deg_per_mm_ratio': 0.10,   # ... et relatif
+    'stitches_ratio': 0.05,         # variation du nombre de points
+}
+
+
+# --------------------------------------------------------------------------------------------
+# Corpus
+# --------------------------------------------------------------------------------------------
+
+def _r(v: float) -> float:
+    return round(v + 0.0, 3)
+
+
+def _band(center: list[tuple[float, float]], half_width) -> list[tuple[float, float]]:
+    """Polygone d'une bande le long d'une ligne centrale ; half_width(t) avec t dans [0, 1]."""
+    n = len(center)
+    left, right = [], []
+    for i, (x, y) in enumerate(center):
+        a = center[max(i - 1, 0)]
+        b = center[min(i + 1, n - 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        norm = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / norm, dx / norm
+        w = half_width(i / (n - 1) if n > 1 else 0.0)
+        left.append((x + nx * w, y + ny * w))
+        right.append((x - nx * w, y - ny * w))
+    return left + right[::-1]
+
+
+def _arc(cx, cy, r, a0, a1, steps=48):
+    return [(cx + r * math.cos(a0 + (a1 - a0) * k / steps),
+             cy + r * math.sin(a0 + (a1 - a0) * k / steps)) for k in range(steps + 1)]
+
+
+def _line(x0, y0, x1, y1, steps=30):
+    return [(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps) for k in range(steps + 1)]
+
+
+def _circle(cx, cy, r, steps=96):
+    return [(cx + r * math.cos(2 * math.pi * k / steps), cy + r * math.sin(2 * math.pi * k / steps))
+            for k in range(steps)]
+
+
+def corpus_shapes() -> list[dict]:
+    """16 formes minimales (mm, repere SVG). `rings` = contour exterieur puis trous ;
+    `guide` = ligne centrale pour la strategie guidee (absente : non applicable)."""
+    shapes = []
+
+    def add(name, description, rings, guide=None):
+        shapes.append({'name': name, 'description': description,
+                       'rings': [[(_r(x), _r(y)) for x, y in ring] for ring in rings],
+                       'guide': [(_r(x), _r(y)) for x, y in guide] if guide else None})
+
+    straight = _line(5, 20, 35, 20)
+    add('rectangle', 'Bande droite 30 x 4 mm', [_band(straight, lambda t: 2.0)], straight)
+    add('biseau', 'Bande 30 x 4 mm, extremite coupee a 45 degres',
+        [[(5, 18), (33, 18), (37, 22), (5, 22)]], _line(5, 20, 35, 20))
+    add('pointe', 'Bande 4 mm se terminant en pointe',
+        [_band(straight, lambda t: 2.0 if t < 0.7 else max(2.0 * (1 - t) / 0.3, 0.0))], straight)
+    wide = _arc(20, 40, 22, math.pi * 1.25, math.pi * 1.75)
+    add('courbe_large', 'Arc de bande 4 mm, rayon 22 mm', [_band(wide, lambda t: 2.0)], wide)
+    tight = _arc(20, 20, 5, 0.0, math.pi)
+    add('courbe_serree', 'Demi-cercle de bande 4 mm, rayon median 5 mm',
+        [_band(tight, lambda t: 2.0)], tight)
+    elbow = _line(5, 10, 20, 10, 15) + _line(20, 10, 20, 30, 20)[1:]
+    add('coude', 'Bande 4 mm coudee a 90 degres', [[(5, 8), (22, 8), (22, 30), (18, 30), (18, 12),
+                                                     (5, 12)]], elbow)
+    teeth = [(5, 18), (35, 18)]
+    for k in range(10, 0, -1):
+        x = 5 + 3 * k
+        teeth += [(x, 22), (x - 0.75, 23.2), (x - 1.5, 22)]
+    teeth += [(5, 22)]
+    add('dents', 'Bande 4 mm, dents fines de 1,2 mm sur un bord', [teeth], _line(5, 20, 35, 20))
+    add('trou', 'Bande 30 x 8 mm percee d un trou de 2 x 2 mm',
+        [[(5, 16), (35, 16), (35, 24), (5, 24)], [(19, 19), (19, 21), (21, 21), (21, 19)]],
+        _line(5, 20, 35, 20))
+    add('concavite', 'Bande 6 mm avec une encoche de 2 mm sur un bord',
+        [[(5, 17), (35, 17), (35, 23), (23, 23), (20, 21), (17, 23), (5, 23)]],
+        _line(5, 20, 35, 20))
+    noisy = _line(5, 20, 35, 20, 60)
+    add('rail_bruite', 'Bande 4 mm aux bords bruites (+/- 0,15 mm, deterministe)',
+        [_band(noisy, lambda t: 2.0 + 0.15 * math.sin(97.0 * t) * math.cos(41.0 * t))], noisy)
+    add('rail_partiel', 'Bande dont un bord (20 mm) est plus court que l autre (30 mm)',
+        [[(5, 18), (35, 18), (30, 22), (10, 22)]], _line(7, 20, 33, 20))
+    add('anneau', 'Anneau de 4 mm, rayon median 12 mm', [_circle(20, 20, 14), _circle(20, 20, 10)])
+    add('micro', 'Micro-region 1,5 x 1 mm', [[(10, 10), (11.5, 10), (11.5, 11), (10, 11)]])
+    add('largeur_variable', 'Bande de 2 a 8 mm de large',
+        [_band(straight, lambda t: 1.0 + 3.0 * t)], straight)
+    s_curve = _arc(14, 20, 6, math.pi, 0.0, 24)[:-1] + _arc(26, 20, 6, math.pi, 2 * math.pi, 24)
+    add('s', 'Bande 4 mm en S', [_band(s_curve, lambda t: 2.0)], s_curve)
+    u_curve = _line(10, 35, 10, 20, 15) + _arc(20, 20, 10, math.pi, 2 * math.pi, 24)[1:] + \
+        _line(30, 20, 30, 35, 15)[1:]
+    add('u', 'Bande 4 mm en U (rail long)', [_band(u_curve, lambda t: 2.0)], u_curve)
+    return shapes
+
+
+def shape_svg(shape: dict) -> str:
+    def ring(points):
+        head, *tail = points
+        return 'M' + f'{head[0]:g} {head[1]:g}' + ''.join(f' L{x:g} {y:g}' for x, y in tail) + ' Z'
+    d = ' '.join(ring(r) for r in shape['rings'])
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" '
+            'viewBox="0 0 40 40">\n'
+            f'<path fill-rule="evenodd" d="{d}"/>\n</svg>\n')
+
+
+def write_corpus(out: Path, force: bool = False) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    shapes = corpus_shapes()
+    files = {f"{s['name']}.svg": shape_svg(s) for s in shapes}
+    manifest = {'schema': CORPUS_SCHEMA,
+                'note': 'Genere par scripts/satin_recette.py corpus ; ne pas editer a la main.',
+                'shapes': [{'name': s['name'], 'file': f"{s['name']}.svg",
+                            'description': s['description'],
+                            'holes': len(s['rings']) - 1,
+                            'guide_mm': s['guide']} for s in shapes]}
+    files['manifest.json'] = json.dumps(manifest, indent=2, sort_keys=True,
+                                        ensure_ascii=False) + '\n'
+    written = []
+    for name, text in sorted(files.items()):
+        path = out / name
+        if path.exists() and not force and path.read_text(encoding='utf-8') != text:
+            raise RuntimeError(f'{path} differe du generateur (relancer avec --force)')
+        path.write_text(text, encoding='utf-8', newline='\n')
+        written.append(path)
+    return written
+
+
+# --------------------------------------------------------------------------------------------
+# Execution
+# --------------------------------------------------------------------------------------------
+
+def call(cli: str, *args: str, accepted: tuple[int, ...] = (0,), timeout: int = 300) -> dict:
+    try:
+        p = subprocess.run([cli, *args], capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f'CLI indisponible : {exc}') from exc
+    try:
+        result = json.loads(p.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f'JSON CLI invalide ({" ".join(args[:2])}) : {p.stderr[:250]}') from exc
+    if p.returncode not in accepted:
+        raise RuntimeError(f'code {p.returncode} : {result.get("error") or p.stderr[:300]}')
+    return result
+
+
+def _orientation(stitches: dict) -> dict:
+    o = stitches.get('orientation') or {}
+    keys = ('threads', 'comparisons', 'max_deg_per_mm', 'p95_deg_per_mm', 'max_deg_per_thread',
+            'p95_deg_per_thread', 'over_15_deg_per_mm')
+    return {k: o.get(k) for k in keys}
+
+
+def run_one(cli: str, corpus: Path, shape: dict, strategy: str, spacing: float,
+            work: Path) -> dict:
+    row = {'shape': shape['name'], 'strategy': strategy, 'status': 'rejected'}
+    if strategy == 'guided_satin' and not shape.get('guide_mm'):
+        row.update(status='not_applicable', reason='aucune ligne centrale pour cette forme')
+        return row
+    stem = f"{shape['name']}.{strategy}"
+    empty, out = work / f'{stem}.empty.osp', work / f'{stem}.osp'
+    call(cli, 'project', 'new', str(empty), '--json')
+    op = {'op': 'auto_satin', 'object': '$s', 'strategy': strategy, 'spacing_mm': spacing}
+    if strategy == 'guided_satin':
+        # Repere SVG -> modele, comme `import_svg` : origine au centre de la viewBox, Y vers
+        # le haut (verifie : bornes importees du U = [-12 ; 12] x [-15 ; 12] mm).
+        cx, cy = SVG_CENTER
+        op['guides'] = [{'path_mm': [[_r(x - cx), _r(cy - y)] for x, y in shape['guide_mm']]}]
+    batch = {'schema': 'openstitch.batch/1', 'operations': [
+        {'op': 'import_svg', 'as': 's', 'file': str((corpus / shape['file']).resolve()),
+         'stitch_type': 'tatami'}, op]}
+    batch_path = work / f'{stem}.batch.json'
+    batch_path.write_text(json.dumps(batch, sort_keys=True), encoding='utf-8')
+    started = time.perf_counter()
+    applied = call(cli, 'project', 'apply', str(empty), str(batch_path), '-o', str(out), '--json',
+                   accepted=(0, 1, 3))
+    elapsed = time.perf_counter() - started
+    if not applied.get('ok'):
+        outcomes = applied.get('outcomes') or []
+        failed = next((o for o in outcomes if not o.get('ok')), {})
+        error = failed.get('error') or applied.get('error') or {}
+        row['reason'] = error.get('code') if isinstance(error, dict) else str(error)
+        if isinstance(error, dict) and error.get('details', {}).get('reason_code'):
+            row['reason'] = error['details']['reason_code']
+        return row
+    satin = applied['outcomes'][-1].get('result', {})
+    object_id = satin.get('id')
+    detail = call(cli, 'project', 'inspect', str(out), '--object', str(object_id), '--json')
+    stitches = detail.get('object', {}).get('stitches') or {}
+    quality = call(cli, 'project', 'check', str(out), '--only', str(object_id), '--json',
+                   accepted=(0, 2))
+    measured = next((x for x in quality.get('objects', []) if x.get('id') == object_id), {})
+    row.update(status='ok' if stitches.get('total', 0) > 0 else 'rejected',
+               columns=satin.get('columns'), stitches=stitches.get('total', 0),
+               top=stitches.get('top'), jumps=stitches.get('jumps', 0),
+               engine_coverage=_round(satin.get('coverage_ratio')),
+               coverage=_round(measured.get('covered_ratio')),
+               overflow=_round(measured.get('overflow_ratio')),
+               max_crossing_mm=_round(satin.get('max_crossing_mm')),
+               orientation=_orientation(stitches), timing={'apply_s': round(elapsed, 3)})
+    if row['status'] != 'ok':
+        row['reason'] = 'aucun point produit'
+    return row
+
+
+def _round(v):
+    return None if v is None else round(float(v), 4)
+
+
+def git_sha() -> str | None:
+    try:
+        p = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                           cwd=Path(__file__).resolve().parents[1], timeout=10)
+        return p.stdout.strip() or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def run(cli: str, corpus: Path, out: Path, spacing: float, strategies, shapes_filter,
+        sha: str | None, force: bool, timing: bool = True) -> dict:
+    manifest = json.loads((corpus / 'manifest.json').read_text(encoding='utf-8'))
+    if manifest.get('schema') != CORPUS_SCHEMA:
+        raise RuntimeError('manifest.json : schema de corpus inattendu')
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / 'results.json'
+    if target.exists() and not force:
+        raise RuntimeError(f'{target} existe deja (aucun ecrasement sans --force)')
+    rows = []
+    with tempfile.TemporaryDirectory(prefix='satin-recette-') as tmp:
+        for shape in manifest['shapes']:
+            if shapes_filter and shape['name'] not in shapes_filter:
+                continue
+            for strategy in strategies:
+                try:
+                    rows.append(run_one(cli, corpus, shape, strategy, spacing, Path(tmp)))
+                except RuntimeError as exc:
+                    rows.append({'shape': shape['name'], 'strategy': strategy,
+                                 'status': 'error', 'reason': str(exc)})
+    rows.sort(key=lambda r: (r['shape'], r['strategy']))
+    if not timing:
+        # Baseline versionnee : sans durees, le fichier est reproductible octet pour octet.
+        for r in rows:
+            r.pop('timing', None)
+    result = {'schema': SCHEMA, 'sha': sha, 'spacing_mm': spacing,
+              'strategies': list(strategies), 'corpus': manifest['schema'],
+              'shapes': len({r['shape'] for r in rows}), 'rows': rows,
+              'summary': summarize(rows),
+              'warning': 'Mesures geometriques sur les points emis ; pas une recette textile.'}
+    target.write_text(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + '\n',
+                      encoding='utf-8')
+    (out / 'results.csv').write_text(to_csv(rows), encoding='utf-8')
+    return result
+
+
+def summarize(rows: list[dict]) -> dict:
+    by_status: dict[str, int] = {}
+    for r in rows:
+        by_status[r['status']] = by_status.get(r['status'], 0) + 1
+    rates = [r['orientation']['p95_deg_per_mm'] for r in rows
+             if r['status'] == 'ok' and r.get('orientation', {}).get('p95_deg_per_mm') is not None]
+    return {'by_status': dict(sorted(by_status.items())),
+            'worst_p95_deg_per_mm': max(rates) if rates else None}
+
+
+CSV_FIELDS = ('shape', 'strategy', 'status', 'reason', 'columns', 'stitches', 'top', 'jumps',
+              'coverage', 'overflow', 'engine_coverage', 'max_crossing_mm', 'threads',
+              'p95_deg_per_mm', 'max_deg_per_mm', 'p95_deg_per_thread', 'max_deg_per_thread',
+              'over_15_deg_per_mm')
+
+
+def to_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator='\n')
+    writer.writeheader()
+    for r in rows:
+        flat = {k: r.get(k) for k in CSV_FIELDS}
+        flat.update({k: v for k, v in (r.get('orientation') or {}).items() if k in CSV_FIELDS})
+        writer.writerow(flat)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------------------------
+# Comparaison
+# --------------------------------------------------------------------------------------------
+
+def compare(baseline: dict, candidate: dict, tolerances=TOLERANCES) -> dict:
+    for doc in (baseline, candidate):
+        if doc.get('schema') != SCHEMA:
+            raise RuntimeError('results.json : schema de recette inattendu')
+    base = {(r['shape'], r['strategy']): r for r in baseline['rows']}
+    cand = {(r['shape'], r['strategy']): r for r in candidate['rows']}
+    regressions, improvements = [], []
+
+    def note(target, key, metric, before, after):
+        target.append({'shape': key[0], 'strategy': key[1], 'metric': metric,
+                       'before': before, 'after': after})
+
+    for key in sorted(set(base) | set(cand)):
+        b, c = base.get(key), cand.get(key)
+        if b is None or c is None:
+            note(regressions if c is None else improvements, key, 'presence',
+                 b and b['status'], c and c['status'])
+            continue
+        if b['status'] != c['status']:
+            worse = b['status'] == 'ok'
+            note(regressions if worse else improvements, key, 'status', b['status'], c['status'])
+            continue
+        if b['status'] != 'ok':
+            continue
+        if b.get('coverage') is not None and c.get('coverage') is not None:
+            delta = c['coverage'] - b['coverage']
+            if delta < -tolerances['coverage_drop']:
+                note(regressions, key, 'coverage', b['coverage'], c['coverage'])
+            elif delta > tolerances['coverage_drop']:
+                note(improvements, key, 'coverage', b['coverage'], c['coverage'])
+        if b.get('overflow') is not None and c.get('overflow') is not None:
+            if c['overflow'] - b['overflow'] > tolerances['overflow_rise']:
+                note(regressions, key, 'overflow', b['overflow'], c['overflow'])
+        rb = (b.get('orientation') or {}).get('p95_deg_per_mm')
+        rc = (c.get('orientation') or {}).get('p95_deg_per_mm')
+        if rb is not None and rc is not None:
+            limit = max(tolerances['p95_deg_per_mm_rise'], rb * tolerances['p95_deg_per_mm_ratio'])
+            if rc - rb > limit:
+                note(regressions, key, 'p95_deg_per_mm', rb, rc)
+            elif rb - rc > limit:
+                note(improvements, key, 'p95_deg_per_mm', rb, rc)
+        sb, sc = b.get('stitches') or 0, c.get('stitches') or 0
+        if sb and abs(sc - sb) / sb > tolerances['stitches_ratio']:
+            note(regressions, key, 'stitches', sb, sc)
+    return {'schema': 'openstitch.satin-recette-compare/1',
+            'baseline_sha': baseline.get('sha'), 'candidate_sha': candidate.get('sha'),
+            'tolerances': tolerances, 'regressions': regressions, 'improvements': improvements}
+
+
+# --------------------------------------------------------------------------------------------
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+    p_corpus = sub.add_parser('corpus', help='ecrire le corpus deterministe')
+    p_corpus.add_argument('--out', type=Path, default=DEFAULT_CORPUS)
+    p_corpus.add_argument('--force', action='store_true')
+    p_run = sub.add_parser('run', help='executer le corpus avec le moteur')
+    p_run.add_argument('--cli', default=os.environ.get('OPENSTITCH_CLI') or
+                       shutil.which('openstitch-cli'))
+    p_run.add_argument('--corpus', type=Path, default=DEFAULT_CORPUS)
+    p_run.add_argument('--out-dir', type=Path, required=True)
+    p_run.add_argument('--spacing-mm', type=float, default=0.4)
+    p_run.add_argument('--strategy', action='append', choices=STRATEGIES)
+    p_run.add_argument('--shape', action='append')
+    p_run.add_argument('--sha', help='SHA a epingler (defaut : git rev-parse HEAD)')
+    p_run.add_argument('--force', action='store_true')
+    p_run.add_argument('--no-timing', action='store_true',
+                       help='omettre les durees (baseline versionnee reproductible)')
+    p_cmp = sub.add_parser('compare', help='comparer deux results.json')
+    p_cmp.add_argument('baseline', type=Path)
+    p_cmp.add_argument('candidate', type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'corpus':
+            written = write_corpus(args.out, args.force)
+            print(json.dumps({'schema': CORPUS_SCHEMA, 'ok': True, 'files': len(written)}))
+            return 0
+        if args.command == 'run':
+            if not 0.1 <= args.spacing_mm <= 1.5:
+                parser.error('--spacing-mm dans [0.1; 1.5]')
+            if not args.cli or not Path(args.cli).is_file():
+                raise RuntimeError('Client CLI absent : --cli ou OPENSTITCH_CLI requis')
+            result = run(args.cli, args.corpus, args.out_dir, args.spacing_mm,
+                         tuple(args.strategy or STRATEGIES), set(args.shape or ()),
+                         args.sha or git_sha(), args.force, not args.no_timing)
+            print(json.dumps({'schema': SCHEMA, 'ok': True, 'summary': result['summary']},
+                             sort_keys=True))
+            return 0
+        report = compare(json.loads(args.baseline.read_text(encoding='utf-8')),
+                         json.loads(args.candidate.read_text(encoding='utf-8')))
+        print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False))
+        return 3 if report['regressions'] else 0
+    except (RuntimeError, OSError, json.JSONDecodeError) as exc:
+        print(json.dumps({'schema': SCHEMA, 'ok': False, 'error': str(exc)}, ensure_ascii=False))
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

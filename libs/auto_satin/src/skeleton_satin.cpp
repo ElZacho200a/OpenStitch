@@ -664,6 +664,12 @@ std::vector<double> bend_cuts(const Axis& axis, double window, double threshold_
 constexpr double kBendWindowFloorUm = 600.0;
 // Demi-fenêtre de lissage de la direction des fils, en rayons moyens de la colonne.
 constexpr double kDirectionWindowRadii = 2.0;
+// Solveur commun d'orientation (SATIN-ORIENT-01 L2) : vitesse maximale de rotation des traversées
+// le long de l'axe, et borne κ/r plus stricte là où la colonne est large (r = rayon inscrit).
+// Le lissage ci-dessus ôte le bruit de l'axe ; le solveur borne ensuite ce qui reste (bouts
+// crochus, guides) et répartit les rotations brusques de part et d'autre.
+constexpr double kOrientationMaxRateDegPerMm = 12.0;
+constexpr double kOrientationConvergeFactor = 0.0;
 
 // Un coin franc concentre son virage sur une demi-largeur ; une courbe, même serrée, l'étale.
 // La direction est d'abord lissée à la même échelle pour ignorer l'ondulation du bord.
@@ -1405,6 +1411,10 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
     SamplerParams sp;
     sp.spacing_um = static_cast<double>(params.spacing.value);
     sp.min_chord_um = static_cast<double>(params.min_thread_length.value);
+    sp.max_rate_deg_per_mm = kOrientationMaxRateDegPerMm;
+    sp.converge_rate_factor = kOrientationConvergeFactor;
+    int orientationConflicts = 0;
+    double orientationConflictRate = 0.0;
     const double bias = static_cast<double>(params.cell_overlap.value);
 
     result.columns.reserve(chains.size());
@@ -1431,6 +1441,9 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             diag.too_short += sampled.diagnostics.too_short;
             diag.clamped_angle += sampled.diagnostics.clamped_angle;
             diag.radius_guard_hits += sampled.diagnostics.radius_guard_hits;
+            orientationConflicts += sampled.diagnostics.orientation_conflicts;
+            orientationConflictRate = std::max(
+                orientationConflictRate, sampled.diagnostics.orientation_conflict_rate_deg_per_mm);
             if (prevLast && !sampled.samples.empty()) {
                 for (const auto& fc : junction_fan(polys, *prevLast, sampled.samples.front(), sp)) {
                     column.crossings.push_back(fc);
@@ -1460,6 +1473,13 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             }
             result.columns.push_back(std::move(column));
         }
+    }
+    if (orientationConflicts > 0) {
+        diag.messages.push_back(
+            "guides d'orientation incompatibles avec la vitesse de rotation maximale (" +
+            std::to_string(orientationConflicts) + " paire(s), jusqu'a " +
+            std::to_string(static_cast<int>(std::lround(orientationConflictRate))) +
+            " deg/mm requis) : borne relevee entre ces guides seulement");
     }
     recover_micro_column(region, params, result);
     if (params.measure_coverage) {

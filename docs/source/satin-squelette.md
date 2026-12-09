@@ -713,3 +713,57 @@ auto-satins (en aval). Essais réels (CLI) : rectangle 30 × 4 mm à trois barre
 (oblique, droit, oblique) couvert à 99,9 % ; U de 4 mm à trois barreaux (deux jambages, le
 sommet) en satin tournant couvert à 99,8 %, sans message. Restes : validateur commun
 (SATIN-VALID-01), anticipation des virages (SATIN-ORIENT-01), formes trouées ou ramifiées.
+
+## Vitesse de rotation des fils bornée : solveur commun d'orientation (SATIN-ORIENT-01 L2, 2026-12-09)
+
+*État : livré en PR, testé ; non validé sur machine. Seuil non calibré textile.*
+
+**Constat** (recette SATIN-RECETTE-01, baseline c4d5fe9a) : en squelette, l'angle des fils
+réellement émis tournait au-delà de 15°/mm (p95) sur le coude (17,4), la courbe serrée (16,3), la
+bande percée (15,3) et la bande dentée (29,6). Le lissage du 2026-12-07 ôte le bruit de l'axe mais
+ne borne rien : un bout crochu, une courbe resserrée ou deux guides proches font encore pivoter les
+fils d'un coup.
+
+**Solveur** (`libs/auto_satin/src/orientation_solver.{hpp,cpp}`, interne). Stations triées par
+abscisse physique (pas quelconque), orientation souhaitée modulo π, ancres facultatives :
+
+- déroulement modulo π (179° puis 1° = 2°, jamais 178°) ;
+- borne `|Δθ| ≤ ω·Δs`, ω uniforme ou propre à chaque pas (`step_rate_rad_per_um`, prévu pour une
+  borne plus stricte sur colonne large) ;
+- solution = milieu des deux enveloppes de Lipschitz de la cible (McShane-Whitney) : écart maximal
+  minimal ; une cible déjà assez lente est rendue telle quelle, un bruit rapide revient à sa
+  moyenne (plateau), une rupture est étalée symétriquement avant et après (transition anticipée),
+  résultat indépendant du sens de parcours ;
+- ancres (guides) exactes ou à tolérance, appliquées par écrêtage dans leur enveloppe, ce qui
+  conserve la borne. Deux ancres incompatibles : la borne est relevée au minimum, entre elles
+  seulement, et le conflit est rendu (paire, vitesse requise) ; jamais de violation silencieuse ;
+- axe fermé : enroulement (multiple de π) conservé, couture continue (trois périodes déroulées) ;
+  enroulement plus rapide que la borne signalé (`winding_exceeds_rate`) ;
+- O(n) : environ 30 ns par station (Release, conteneur Linux, 400 à 400 000 stations), déterministe.
+
+**Intégration** : `sample_axis` (squelette et axe médian, via `finish_from_chains`) calcule
+l'orientation souhaitée sur une grille de 0,1 mm couvrant les bouts prolongés, y insère les
+abscisses des guides comme ancres exactes, régularise, puis **recalcule chaque corde** depuis
+l'orientation régularisée (pas de correction d'angle sans réintersection ; plancher `min_sin`,
+garde de rayon et limite de convergence inchangés). Le lissage de la direction (`smooth_direction`)
+reste l'étape de débruitage ; le solveur ne s'y empile pas, il borne ce qui reste. Guides
+incompatibles : message « guides d'orientation incompatibles avec la vitesse de rotation
+maximale » dans le diagnostic. Le balayage parallèle garde son limiteur propre (déjà < 5°/mm).
+
+**Réglage** : 12°/mm sur l'axe (`kOrientationMaxRateDegPerMm`), borne κ/r désactivée. La métrique
+mesure la rotation par mm entre milieux de fils, distance plus courte que l'avance sur l'axe du
+côté intérieur et aux bouts écrêtés ; 15°/mm sur l'axe ne faisait presque rien (coude 17,4 → 10,5,
+courbe serrée inchangée). Essais (squelette + axe médian, 32 formes) : 10°/mm perd 0,7 point de
+couverture sur le coude ; κ = 0,5 à 1 n'apporte rien de plus à 12-15°/mm.
+
+**Mesure** (`scripts/satin_recette.py`, baseline → candidat, p95 °/mm, squelette) : coude
+17,4 → 8,4 ; courbe serrée 16,3 → 10,1 ; bande percée 15,3 → 13,8 ; largeur variable 11,1 → 9,6 ;
+axe médian coude 10,5 → 8,8. Paires au-delà de 15°/mm : 116 → 70 (squelette + axe médian).
+Couverture : aucune perte au-delà de la tolérance (bande dentée 98,6 → 98,4 %, S 98,96 → 98,92 %,
+autres égales ou meilleures). `compare` : aucune régression.
+
+**Limites.** Le maximum ponctuel monte sur le coude (38 → 68°/mm) et la bande dentée (44 → 66°/mm) :
+une paire de fils dans le remplissage du coin en onglet et au pied d'une dent, deux défauts de
+topologie (coin, branches du squelette) hors de portée d'un solveur le long d'un axe (lots L5 et
+SATIN-VALID-01). Bande dentée : p95 inchangé (29,8) pour la même raison. Le satin guidé, le satin
+manuel et le satin directionnel ne consomment pas encore le solveur.

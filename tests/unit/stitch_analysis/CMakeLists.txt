@@ -19,6 +19,7 @@ add_executable(test_stitch_analysis
     test_machine_checks.cpp
     test_sheet_deformation.cpp
     test_sheet_registration.cpp
+    test_thread_orientation.cpp
 )
 target_link_libraries(test_stitch_analysis
     PRIVATE openstitch::stitch_analysis openstitch::stitch_generation Catch2::Catch2WithMain openstitch::warnings)
