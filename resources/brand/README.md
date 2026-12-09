@@ -29,7 +29,7 @@ Couleurs de base sur fond clair : Nuit `#10132F`, Violet `#7118E8`, Orchidée 
 | Marin | `#102748` | `#E9F7FF` | `#4FAFFF`, `#8ED8FF`, `#E1F7FF` |
 | Clair | `#F6E8CB` | `#10132F` | `#22284E`, `#303A65`, `#4B5483` |
 
-Les versions monochromes servent de point de départ à la numérisation. À 50 mm, ajuster la largeur du satin, la compensation et les réserves à partir de l’essai sur tissu. La variante textile illustrée et les fichiers machine OSP/DST font partie des lots suivants.
+Les versions monochromes servent de point de départ à la numérisation. Les [motifs d’essai de 50 et 100 mm](motif/README.md) comprennent les OSP éditables, les DST, les aperçus et les réglages. L’essai sur tissu permettra d’ajuster la compensation et les réserves.
 
 ## Régénérer les exports
 
