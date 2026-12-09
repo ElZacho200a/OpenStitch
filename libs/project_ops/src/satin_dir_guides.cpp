@@ -9,8 +9,11 @@
 #include <utility>
 #include <variant>
 
+#include "openstitch/auto_satin/satin_strategy.hpp"
+#include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/geometry/polyline.hpp"
+#include "openstitch/stitch_generation/auto_satin_engine.hpp"
 
 namespace openstitch::project_ops {
 namespace {
@@ -534,6 +537,88 @@ Result<std::vector<geometry::PathSet>> satin_dir_guide_region(const document::Pr
                           "Recréer le satin depuis une forme vectorielle.");
     }
     return vector->paths;
+}
+
+Result<AutoSatinParams> propose_satin_dir_bars(const document::Project& project,
+                                               ObjectId embroidery, Micrometers spacing) {
+    auto params = satin_dir_guide_params(project, embroidery);
+    if (!params) {
+        return std::unexpected(params.error());
+    }
+    auto region = satin_dir_guide_region(project, embroidery);
+    if (!region) {
+        return std::unexpected(region.error());
+    }
+    if (std::any_of(params->guides.begin(), params->guides.end(), is_guide_bar)) {
+        return fail_coded(ErrorCategory::UserInput, "E_SATIN_DIR_BARS_EXIST",
+                          "Cet objet a déjà des barreaux directionnels.",
+                          "Les éditer, ou les retirer avant d'en proposer.");
+    }
+    // Calcul actuel : squelette, sans guides ni barreaux (seule la forme compte ici).
+    AutoSatinParams base = *params;
+    base.strategy = document::AutoSatinStrategy::Skeleton;
+    base.guides.clear();
+    const auto engine = stitch_generation::auto_satin_engine(base);
+    const std::vector<auto_satin::SkeletonSatinCrossing>* best = nullptr;
+    std::vector<auto_satin::SkeletonSatinResult> keep;
+    keep.reserve(region->size());
+    for (const auto& set : *region) {
+        auto res =
+            auto_satin::generate_satin(geometry::flatten_to_polygon(set, Micrometers{50}), engine);
+        if (!res) {
+            continue;
+        }
+        keep.push_back(std::move(*res));
+    }
+    for (const auto& result : keep) {
+        for (const auto& column : result.columns) {
+            if (best == nullptr || column.crossings.size() > best->size()) {
+                best = &column.crossings;
+            }
+        }
+    }
+    if (best == nullptr || best->size() < 2) {
+        return fail_coded(ErrorCategory::OperationImpossible, "E_SATIN_DIR_NO_BARS",
+                          "Aucune traversée exploitable à proposer pour cette forme.",
+                          "Tracer les barreaux à la main.");
+    }
+    // Abscisse le long de la colonne (milieux des traversées) pour espacer les barreaux.
+    const auto& c = *best;
+    std::vector<double> along(c.size(), 0.0);
+    for (std::size_t i = 1; i < c.size(); ++i) {
+        const double mx0 = (static_cast<double>(c[i - 1].a.x.value) + c[i - 1].b.x.value) / 2.0;
+        const double my0 = (static_cast<double>(c[i - 1].a.y.value) + c[i - 1].b.y.value) / 2.0;
+        const double mx1 = (static_cast<double>(c[i].a.x.value) + c[i].b.x.value) / 2.0;
+        const double my1 = (static_cast<double>(c[i].a.y.value) + c[i].b.y.value) / 2.0;
+        along[i] = along[i - 1] + std::hypot(mx1 - mx0, my1 - my0);
+    }
+    const double step = static_cast<double>(std::max(spacing.value, 500));
+    const std::size_t wanted =
+        std::clamp<std::size_t>(static_cast<std::size_t>(std::llround(along.back() / step)) + 1U,
+                                2U, std::min<std::size_t>(c.size(), kMaxSatinDirGuides));
+    AutoSatinParams out = base;
+    out.strategy = params->strategy; // la méthode n'est pas modifiée par la proposition
+    out.guides = params->guides;
+    std::size_t last = c.size(); // indices déjà pris : jamais deux fois la même traversée
+    for (std::size_t k = 0; k < wanted; ++k) {
+        const std::size_t index = (k * (c.size() - 1U)) / (wanted - 1U);
+        if (index == last) {
+            continue;
+        }
+        auto next =
+            add_satin_dir_guide(out, c[index].a, c[index].b, document::GuideOrigin::Automatic);
+        if (!next || !validate_satin_dir_guides(*next, *region).empty()) {
+            continue; // traversée en défaut : écartée, les autres restent proposées
+        }
+        out = std::move(*next);
+        last = index;
+    }
+    if (!std::any_of(out.guides.begin(), out.guides.end(), is_guide_bar)) {
+        return fail_coded(ErrorCategory::OperationImpossible, "E_SATIN_DIR_NO_BARS",
+                          "Aucune traversée exploitable à proposer pour cette forme.",
+                          "Tracer les barreaux à la main.");
+    }
+    return out;
 }
 
 std::unique_ptr<commands::ICommand>

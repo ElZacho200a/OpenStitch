@@ -662,7 +662,17 @@ PreparedPtr prepare_auto_satin(const document::VectorObject& source,
     std::vector<std::vector<SatinStation>> columns;
     for (const geometry::PathSet& rawSet : source.paths) {
         const geometry::PathSet set = geometry::flatten_to_polygon(rawSet, kFillFlattenTolerance);
-        const auto result = auto_satin::generate_satin(set, engine);
+        auto result = auto_satin::generate_satin(set, engine);
+        if ((!result || result->columns.empty()) &&
+            params.strategy == document::AutoSatinStrategy::Directional) {
+            // Satin directionnel refusé (aucun barreau, barreau hors du bord, forme trouée...) :
+            // repli sur le squelette plutôt qu'un objet sans aucun fil. Le refus nommé reste
+            // visible dans le Studio (barreaux) et à l'opération `auto_satin`.
+            auto fallback = engine;
+            fallback.strategy = auto_satin::SatinStrategy::Skeleton;
+            fallback.bars.clear();
+            result = auto_satin::generate_satin(set, fallback);
+        }
         if (!result) {
             continue; // région non analysable : aucun point pour ce morceau
         }
@@ -1949,6 +1959,11 @@ auto_satin::SkeletonSatinParameters auto_satin_engine(const document::AutoSatinP
         if (params.strategy == document::AutoSatinStrategy::Directional && g.bar_end) {
             // Satin directionnel : le barreau est une traversée imposée, pas un guide d'angle.
             engine.bars.push_back({g.anchor, *g.bar_end, g.terminal});
+            continue;
+        }
+        if (g.bar_end) {
+            // Un barreau n'est lu que par le directionnel : sur les autres méthodes il ne doit
+            // pas devenir un guide d'angle (les barreaux proposés ne changent rien aux points).
             continue;
         }
         engine.guides.push_back({g.anchor, g.angle.radians, g.absolute, g.path});
