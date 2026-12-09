@@ -128,13 +128,29 @@ TEST_CASE("studio dir bars: hit test, move, reverse, terminal and remove by id",
     CHECK(f.session.undoNames().size() == depth + 5);
 }
 
+TEST_CASE("studio dir bars: a bar selects the directional method and converts a fill",
+          "[desktop_v2][satin_dir]") {
+    Fixture f;
+    REQUIRE(addDirectionalBar(f.session, f.satin, {5.0, 0.0}, {5.0, 4.0}).ok);
+    const auto* satin = f.session.project().findEmbroidery(ObjectId{f.satin});
+    REQUIRE(satin != nullptr);
+    CHECK(std::get<document::AutoSatinParams>(satin->params).strategy ==
+          document::AutoSatinStrategy::Directional);
+
+    // Un tatami devient satin automatique directionnel au premier barreau.
+    const auto added = addDirectionalBar(f.session, f.tatami, {5.0, 0.0}, {5.0, 4.0});
+    INFO(added.message);
+    CHECK(added.ok);
+    const auto* converted = f.session.project().findEmbroidery(ObjectId{f.tatami});
+    REQUIRE(converted != nullptr);
+    CHECK(converted->is_auto_satin());
+    CHECK(directionalBars(f.session.project(), f.tatami).size() == 1);
+}
+
 TEST_CASE("studio dir bars: refusals are explicit and never mutate", "[desktop_v2][satin_dir]") {
     Fixture f;
     const auto before = f.session.project().findEmbroidery(ObjectId{f.satin})->params;
     const auto depth = f.session.undoNames().size();
-    const auto tatami = addDirectionalBar(f.session, f.tatami, {5.0, 0.0}, {5.0, 4.0});
-    CHECK_FALSE(tatami.ok);
-    CHECK_FALSE(tatami.message.empty());
     CHECK_FALSE(addDirectionalBar(f.session, f.satin, {5.0, 0.0}, {5.0, 0.05}).ok); // dégénéré
     CHECK_FALSE(addDirectionalBar(f.session, f.satin, {5.0, 0.0}, {5'000.0, 4.0}).ok);
     CHECK_FALSE(moveDirectionalBarEnd(f.session, f.satin, 9U, false, {1.0, 0.0}).ok);

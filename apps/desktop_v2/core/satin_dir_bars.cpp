@@ -138,15 +138,36 @@ ServiceResult addDirectionalBar(DocumentSession& session, std::uint64_t objectId
     if (!finitePoint(a) || !finitePoint(b)) {
         return refuse("Position du barreau hors limites.");
     }
+    // Un remplissage (tatami, directionnel) devient d'abord un satin automatique : sans cela
+    // l'outil restait muet sur tout objet qui n'en était pas déjà un.
+    if (!canDirectionalBar(session.project(), objectId)) {
+        const auto* emb = session.project().findEmbroidery(ObjectId{objectId});
+        if (emb == nullptr || !(emb->is_tatami() || emb->is_directional())) {
+            return refuse("Sélectionnez un satin automatique ou un remplissage à convertir.");
+        }
+        const auto converted = session.applyBatch(
+            R"({"schema":"openstitch.batch/1","operations":[{"op":"auto_satin","object":)" +
+                std::to_string(objectId) + R"(,"strategy":"skeleton"}]})",
+            "Convertir en satin automatique");
+        if (!converted.committed) {
+            return refuse(converted.report.outcomes.empty() ||
+                                  converted.report.outcomes.back().message.empty()
+                              ? std::string("Cette forme ne peut pas devenir un satin automatique.")
+                              : converted.report.outcomes.back().message);
+        }
+    }
     std::string why;
     const auto t = target(session.project(), objectId, why);
     if (!t) {
         return refuse(why);
     }
-    return commit(session, objectId,
-                  po::add_satin_dir_guide(t->params, snapped(t->region, a, snapMm),
-                                          snapped(t->region, b, snapMm)),
-                  "Ajouter un barreau directionnel");
+    auto next = po::add_satin_dir_guide(t->params, snapped(t->region, a, snapMm),
+                                        snapped(t->region, b, snapMm));
+    if (next) {
+        // Le barreau ne sert qu'à la méthode directionnelle : on la choisit avec lui.
+        next->strategy = document::AutoSatinStrategy::Directional;
+    }
+    return commit(session, objectId, std::move(next), "Ajouter un barreau directionnel");
 }
 
 ServiceResult moveDirectionalBarEnd(DocumentSession& session, std::uint64_t objectId,

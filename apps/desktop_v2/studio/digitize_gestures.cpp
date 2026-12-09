@@ -490,8 +490,9 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
     } else if (mode_ == QLatin1String("rungs")) {
         drag_ = Drag::NewRung;
     } else if (mode_ == QLatin1String("bars")) {
-        if (!satin_.isAutoSatin()) {
-            note(tr("Sélectionnez un satin automatique."), false);
+        // Un remplissage est converti en satin automatique au premier barreau.
+        if (!satin_.isAutoSatin() && !satin_.canGuideFill()) {
+            note(tr("Sélectionnez un satin automatique ou un remplissage."), false);
             return false;
         }
         // Clic modifié sur un barreau : action immédiate, sans glisser.
