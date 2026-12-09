@@ -34,7 +34,7 @@ Item {
     readonly property int selectedCount: studio.selectedObjectCount
     readonly property var threadController: typeof threads !== "undefined" ? threads : null
 
-    ColorDialog {
+    ThreadColorDialog {
         id: threadColorDialog
         objectName: "pointsThreadColorDialog"
         property string entryId
