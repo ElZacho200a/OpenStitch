@@ -31,7 +31,7 @@ Rectangle {
     border.color: Theme.divider
     radius: Theme.radius
 
-    ColorDialog {
+    ThreadColorDialog {
         id: recolorDialog
         title: qsTr("Couleur du fil")
         onAccepted: {

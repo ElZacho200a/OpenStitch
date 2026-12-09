@@ -194,7 +194,7 @@ Item {
         function onChanged() { root.refresh() }
     }
 
-    ColorDialog {
+    ThreadColorDialog {
         id: colorDialog
         property int colorIndex: -1
         objectName: root.prefix + "ColorDialog"

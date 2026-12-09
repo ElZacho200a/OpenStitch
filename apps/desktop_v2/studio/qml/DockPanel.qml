@@ -92,7 +92,12 @@ Item {
         value: panel._homeWidth
         when: panel._freePositioned && panel._homeWidth > 0
     }
-    Behavior on height { enabled: !Theme.reducedMotion; NumberAnimation { duration: Theme.feedbackFastMs } }
+    // Jamais dans un Layout : il écrit la hauteur lui-même, et une animation encore en cours
+    // l'écraserait ensuite avec l'ancienne valeur (panneau figé après dépli ou retour).
+    Behavior on height {
+        enabled: !Theme.reducedMotion && !(panel._homeParent instanceof ColumnLayout)
+        NumberAnimation { duration: Theme.feedbackFastMs }
+    }
 
     Accessible.role: Accessible.Pane
     Accessible.name: panel.title
