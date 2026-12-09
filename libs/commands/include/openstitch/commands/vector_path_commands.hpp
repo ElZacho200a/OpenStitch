@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "openstitch/commands/command.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/commands/vector_ops.hpp"
 #include "openstitch/core/ids.hpp"
 #include "openstitch/core/units.hpp"
@@ -31,6 +32,10 @@ public:
 
     void apply(document::Project& project) override;
     void revert(document::Project& project) override;
+    // Barreaux de satin directionnel recollés ou invalidés par le dernier `apply`.
+    [[nodiscard]] const std::vector<SatinGuideFollowReport>& satinGuideReports() const {
+        return guides_.reports();
+    }
 
 protected:
     explicit RewriteVectorPathsCommand(std::vector<Entry> entries) : entries_(std::move(entries)) {}
@@ -38,6 +43,7 @@ protected:
 private:
     std::vector<Entry> entries_;
     std::vector<Entry> before_;
+    SatinGuideFollower guides_;
 };
 
 // Lisse les chemins (`geometry::smooth_path_set`, écart maximal `tolerance`).

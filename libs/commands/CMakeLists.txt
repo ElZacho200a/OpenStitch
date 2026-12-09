@@ -12,6 +12,7 @@ add_library(openstitch_commands
     src/outline_ops.cpp
     src/click_to_stitch_commands.cpp
     src/insert_design_command.cpp
+    src/satin_guide_follow.cpp
 )
 add_library(openstitch::commands ALIAS openstitch_commands)
 

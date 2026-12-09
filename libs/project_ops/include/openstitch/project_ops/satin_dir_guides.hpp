@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "openstitch/commands/command.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/core/error.hpp"
 #include "openstitch/core/ids.hpp"
 #include "openstitch/core/units.hpp"
@@ -120,13 +121,9 @@ validate_satin_dir_guides(const document::AutoSatinParams& params,
                           Micrometers edge_tolerance = kGuideEdgeTolerance);
 
 // Résultat de la réassociation (identifiants : 0 pour un barreau sans identifiant) des barreaux sur
-// un contour modifié.
-struct SatinDirReassociation {
-    document::AutoSatinParams params;       // extrémités recollées sur le nouveau bord
-    std::vector<std::uint32_t> moved;       // barreaux dont au moins une extrémité a bougé
-    std::vector<std::uint32_t> invalidated; // barreaux hors tolérance, laissés INCHANGÉS
-};
-
+// un contour modifié. Défini dans libs/commands : les commandes qui réécrivent un contour
+// l'appliquent elles-mêmes (`commands::SatinGuideFollower`).
+using SatinDirReassociation = commands::SatinGuideReassociation;
 // Après modification du contour : recolle chaque extrémité de barreau sur le point le plus
 // proche du nouveau bord si elle en est à moins de `tolerance`, les deux extrémités devant
 // rester sur le même morceau de la forme. Sinon, le barreau n'est PAS

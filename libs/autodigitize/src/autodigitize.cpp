@@ -231,6 +231,8 @@ std::optional<SatinCandidate> best_satin_candidate(const geometry::PathSet& regi
             std::min(std::max(options.satin_max_width.value, options.satin_compact_max_width.value),
                      options.satin_compare_max_stitch.value)) /
         1000.0;
+    // Le satin directionnel (SATIN-DIR-01) n'est jamais candidat : il exige des barreaux posés
+    // par l'utilisateur, et une région neuve de l'auto-numérisation n'en a aucun.
     std::vector<std::pair<S, bool>> plan;
     if (bandLike) {
         plan = {{S::Skeleton, false}, {S::MedialAxis, false}, {S::ParallelSweep, false}};

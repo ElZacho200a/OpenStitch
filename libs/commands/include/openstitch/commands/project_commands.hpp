@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "openstitch/commands/command.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/geometry/path.hpp"
 #include "openstitch/image/ops.hpp"
 #include "openstitch/segmentation/color_merge.hpp"
@@ -624,24 +626,32 @@ public:
         : object_(object), paths_(std::move(paths)), label_(std::move(label)) {}
 
     void apply(document::Project& project) override {
+        guides_.begin();
         if (auto* object = project.findObject(object_)) {
             before_ = object->paths;
             object->paths = paths_;
+            guides_.follow(project, object_);
         }
     }
     void revert(document::Project& project) override {
+        guides_.restore(project);
         if (auto* object = project.findObject(object_)) {
             object->paths = before_;
         }
     }
     [[nodiscard]] std::string name() const override { return label_; }
     [[nodiscard]] bool affectsSegmentation() const override { return false; }
+    // Barreaux de satin directionnel recollés ou invalidés par le dernier `apply`.
+    [[nodiscard]] const std::vector<SatinGuideFollowReport>& satinGuideReports() const {
+        return guides_.reports();
+    }
 
 private:
     ObjectId object_;
     std::vector<geometry::PathSet> paths_;
     std::string label_;
     std::vector<geometry::PathSet> before_;
+    SatinGuideFollower guides_;
 };
 
 // Déplace un objet vectoriel ENTIER (tous les morceaux, tous les trous)
@@ -738,6 +748,14 @@ private:
             if (auto* sat = std::get_if<document::AutoSatinParams>(&emb.params)) {
                 for (auto& guide : sat->guides) {
                     guide.anchor = guide.anchor + delta;
+                    // Barreau directionnel et guide en courbe : toute la géométrie suit (une
+                    // translation ne change pas l'angle).
+                    if (guide.bar_end) {
+                        guide.bar_end = *guide.bar_end + delta;
+                    }
+                    for (auto& point : guide.path) {
+                        point = point + delta;
+                    }
                 }
                 if (sat->entry_point) {
                     sat->entry_point = *sat->entry_point + delta;
@@ -811,6 +829,24 @@ public:
                 for (auto& guide : sat->guides) {
                     guide.anchor = scalePoint(guide.anchor);
                     guide.angle = scaleGuideAngle(guide.angle, guide.absolute);
+                    for (auto& point : guide.path) {
+                        point = scalePoint(point);
+                    }
+                    // Barreau directionnel : l'autre extrémité suit, et l'angle est RECALCULÉ
+                    // depuis les extrémités arrondies (comme transform_ops), sinon il dériverait
+                    // de la direction A → B sous une échelle non uniforme.
+                    if (guide.bar_end) {
+                        guide.bar_end = scalePoint(*guide.bar_end);
+                        double a = std::fmod(
+                            std::atan2(
+                                static_cast<double>(guide.bar_end->y.value - guide.anchor.y.value),
+                                static_cast<double>(guide.bar_end->x.value - guide.anchor.x.value)),
+                            std::numbers::pi);
+                        if (a < 0.0) {
+                            a += std::numbers::pi;
+                        }
+                        guide.angle = Angle{a >= std::numbers::pi ? 0.0 : a};
+                    }
                 }
                 if (sat->entry_point) {
                     sat->entry_point = scalePoint(*sat->entry_point);
@@ -904,12 +940,23 @@ public:
     MoveNodeCommand(ObjectId object, document::NodeRef ref, Vec2um oldPos, Vec2um newPos)
         : object_(object), ref_(ref), oldPos_(oldPos), newPos_(newPos) {}
 
-    void apply(document::Project& project) override { setPos(project, newPos_); }
-    void revert(document::Project& project) override { setPos(project, oldPos_); }
+    void apply(document::Project& project) override {
+        guides_.begin();
+        setPos(project, newPos_);
+        guides_.follow(project, object_);
+    }
+    void revert(document::Project& project) override {
+        guides_.restore(project);
+        setPos(project, oldPos_);
+    }
     [[nodiscard]] std::string name() const override { return "Déplacer un nœud"; }
     [[nodiscard]] bool affectsSegmentation() const override { return false; }
+    [[nodiscard]] const std::vector<SatinGuideFollowReport>& satinGuideReports() const {
+        return guides_.reports();
+    }
 
 private:
+    SatinGuideFollower guides_;
     void setPos(document::Project& project, Vec2um pos) {
         if (auto* object = project.findObject(object_)) {
             if (auto* path = document::path_in(*object, ref_.set, ref_.path)) {
@@ -936,12 +983,20 @@ public:
                          std::optional<Vec2um> oldHandle, std::optional<Vec2um> newHandle)
         : object_(object), ref_(ref), isOut_(isOut), oldHandle_(oldHandle), newHandle_(newHandle) {}
 
-    void apply(document::Project& project) override { setHandle(project, newHandle_); }
-    void revert(document::Project& project) override { setHandle(project, oldHandle_); }
+    void apply(document::Project& project) override {
+        guides_.begin();
+        setHandle(project, newHandle_);
+        guides_.follow(project, object_);
+    }
+    void revert(document::Project& project) override {
+        guides_.restore(project);
+        setHandle(project, oldHandle_);
+    }
     [[nodiscard]] std::string name() const override { return "Déplacer une poignée Bézier"; }
     [[nodiscard]] bool affectsSegmentation() const override { return false; }
 
 private:
+    SatinGuideFollower guides_;
     void setHandle(document::Project& project, std::optional<Vec2um> handle) {
         if (auto* object = project.findObject(object_)) {
             if (auto* path = document::path_in(*object, ref_.set, ref_.path);
@@ -972,8 +1027,11 @@ public:
                 path->nodes[ref_.node].type = type_;
             }
         }
+        guides_.begin();
+        guides_.follow(project, object_);
     }
     void revert(document::Project& project) override {
+        guides_.restore(project);
         if (auto* object = project.findObject(object_)) {
             if (auto* path = document::path_in(*object, ref_.set, ref_.path);
                 path != nullptr && ref_.node < path->nodes.size()) {
@@ -989,6 +1047,7 @@ private:
     document::NodeRef ref_;
     geometry::NodeType type_;
     geometry::NodeType previous_{geometry::NodeType::Corner};
+    SatinGuideFollower guides_;
 };
 
 // Supprime un nœud d'un objet vectoriel — simplification manuelle d'une
@@ -1019,11 +1078,16 @@ public:
                 }
             }
         }
+        guides_.begin();
+        if (removedApplied_) {
+            guides_.follow(project, object_);
+        }
     }
     void revert(document::Project& project) override {
         if (!removedApplied_) {
             return;
         }
+        guides_.restore(project);
         if (auto* object = project.findObject(object_)) {
             if (auto* path = document::path_in(*object, ref_.set, ref_.path);
                 path != nullptr && ref_.node <= path->nodes.size()) {
@@ -1041,6 +1105,7 @@ private:
     document::NodeRef ref_;
     geometry::PathNode removed_{};
     bool removedApplied_{false};
+    SatinGuideFollower guides_;
 };
 
 // Ajoute en une seule opération plusieurs objets vectoriels et de broderie

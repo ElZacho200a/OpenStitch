@@ -631,12 +631,16 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
                 return;
             }
             // Fil qui longe le contour (embout plat : de la pointe aux coins) : largeur nulle,
-            // il ne couvre rien. Écarté comme un fil trop court, pas compté comme défaut.
-            const Vec2um mid{Micrometers{(c.a.x.value + c.b.x.value) / 2},
-                             Micrometers{(c.a.y.value + c.b.y.value) / 2}};
-            if (ring->project(mid).second <= kOnEdgeUm &&
-                !ring->contains(static_cast<double>(mid.x.value),
-                                static_cast<double>(mid.y.value))) {
+            // il ne couvre rien. Écarté comme un fil trop court, pas compté comme défaut. Critère :
+            // le quart, le milieu et les trois quarts du fil sont sur le bord (à 0,1 mm près) ; un
+            // point sur le bord est ambigu pour un test pair-impair, d'où l'absence de ce test.
+            const auto along = [&](double t) {
+                return Vec2um{Micrometers{round_um(c.a.x.value + t * (c.b.x.value - c.a.x.value))},
+                              Micrometers{round_um(c.a.y.value + t * (c.b.y.value - c.a.y.value))}};
+            };
+            if (ring->project(along(0.25)).second <= kOnEdgeUm &&
+                ring->project(along(0.5)).second <= kOnEdgeUm &&
+                ring->project(along(0.75)).second <= kOnEdgeUm) {
                 ++diagnostics.too_short;
                 return;
             }

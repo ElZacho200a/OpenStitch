@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <memory>
+#include <string>
+#include <variant>
 
 #include "document_session.hpp"
 #include "node_edit.hpp"
@@ -592,4 +594,49 @@ TEST_CASE("one chosen hole can be removed in one undo step and the outline stays
     REQUIRE(s.undo());
     CHECK(holeCount(s.project(), ring) == 1);
     CHECK(holeCount(s.project(), 987654) == 0);
+}
+
+TEST_CASE("node edits keep directional satin bars on the contour or say why not",
+          "[desktop_v2][nodes][satin_dir]") {
+    // SATIN-DIR-01 L4 : rectangle 20 x 10 mm converti en satin directionnel à deux barreaux.
+    Fixture f;
+    const std::string batch =
+        R"({"schema":"openstitch.batch/1","operations":[{"op":"auto_satin","object":)" +
+        std::to_string(f.id) +
+        R"(,"strategy":"directional_satin","guides":[{"anchor_mm":[-5,-5],"bar_end_mm":[-5,5]},)"
+        R"({"anchor_mm":[5,-5],"bar_end_mm":[5,5]}]}]})";
+    REQUIRE(f.session.applyBatch(batch, "Satin directionnel").committed);
+    const auto* emb = f.session.project().findEmbroidery(ObjectId{f.id});
+    REQUIRE(emb != nullptr);
+    const auto bars = std::get<document::AutoSatinParams>(emb->params).guides;
+    REQUIRE(bars.size() == 2);
+
+    const auto view = nodeView(f.session.project(), f.id);
+    REQUIRE(view.has_value());
+    const auto* corner = topRight(*view);
+    REQUIRE(corner != nullptr);
+    // Petit déplacement : barreau recollé, aucun avertissement.
+    auto r = moveNodes(f.session, f.id, {corner->ref}, {0.0, 0.4}, false);
+    REQUIRE(r.ok);
+    CHECK(r.message.empty());
+    const auto followed = std::get<document::AutoSatinParams>(
+                              f.session.project().findEmbroidery(ObjectId{f.id})->params)
+                              .guides;
+    CHECK(followed[1].bar_end != bars[1].bar_end);
+    f.session.undo();
+    CHECK(std::get<document::AutoSatinParams>(
+              f.session.project().findEmbroidery(ObjectId{f.id})->params)
+              .guides == bars);
+
+    // Grand déplacement : barreau laissé tel quel, avertissement montrable.
+    r = moveNodes(f.session, f.id, {corner->ref}, {0.0, 8.0}, false);
+    REQUIRE(r.ok);
+    CHECK_FALSE(r.message.empty());
+    CHECK(std::get<document::AutoSatinParams>(
+              f.session.project().findEmbroidery(ObjectId{f.id})->params)
+              .guides[1] == bars[1]);
+    f.session.undo();
+    CHECK(std::get<document::AutoSatinParams>(
+              f.session.project().findEmbroidery(ObjectId{f.id})->params)
+              .guides == bars);
 }

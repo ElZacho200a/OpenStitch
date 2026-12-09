@@ -18,8 +18,6 @@ namespace {
 using document::AutoSatinGuide;
 using document::AutoSatinParams;
 
-// Tolérance d'aplatissement des courbes de Bézier du contour (0,05 mm).
-constexpr Micrometers kFlatten{50};
 // Écart angulaire toléré entre `angle` et la direction du barreau.
 constexpr double kAngleEpsilon = 1e-6;
 
@@ -67,97 +65,20 @@ std::optional<std::size_t> find_bar(const AutoSatinParams& params, std::uint32_t
 
 // --- Géométrie de la région ------------------------------------------------------------------
 
-using Ring = std::vector<Vec2um>;
-
-struct Piece {
-    std::vector<Ring> rings; // contour extérieur puis trous, fermés implicitement
-};
+using Piece = commands::SatinRegionPiece;
+using Ring = commands::SatinRing;
+using Nearest = commands::SatinEdgePoint;
 
 std::vector<Piece> flatten_region(const std::vector<geometry::PathSet>& region) {
-    std::vector<Piece> pieces;
-    pieces.reserve(region.size());
-    for (const geometry::PathSet& set : region) {
-        const geometry::PathSet flat = geometry::flatten_to_polygon(set, kFlatten);
-        Piece piece;
-        auto add = [&](const geometry::Path& path) {
-            Ring ring;
-            ring.reserve(path.nodes.size());
-            for (const auto& node : path.nodes) {
-                if (ring.empty() || ring.back() != node.pos) {
-                    ring.push_back(node.pos);
-                }
-            }
-            if (ring.size() >= 2 && ring.front() == ring.back()) {
-                ring.pop_back();
-            }
-            if (ring.size() >= 3) {
-                piece.rings.push_back(std::move(ring));
-            }
-        };
-        add(flat.outer);
-        for (const auto& hole : flat.holes) {
-            add(hole);
-        }
-        pieces.push_back(std::move(piece));
-    }
-    return pieces;
+    return commands::flatten_satin_region(region);
 }
 
-// Pair-impair sur tous les anneaux du morceau (extérieur et trous).
 bool inside(const Piece& piece, double x, double y) {
-    bool in = false;
-    for (const Ring& ring : piece.rings) {
-        const std::size_t n = ring.size();
-        for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-            const double xi = ring[i].x.value;
-            const double yi = ring[i].y.value;
-            const double xj = ring[j].x.value;
-            const double yj = ring[j].y.value;
-            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
-                in = !in;
-            }
-        }
-    }
-    return in;
+    return commands::satin_piece_contains(piece, x, y);
 }
 
-struct Nearest {
-    Vec2um point{};
-    double distance{std::numeric_limits<double>::infinity()};
-    std::size_t piece{};
-};
-
-// Point du bord (tous morceaux) le plus proche de `p`. Le premier minimum strict gagne :
-// résultat déterministe à égalité.
 Nearest nearest_on_edge(const std::vector<Piece>& pieces, Vec2um p) {
-    Nearest best;
-    const double px = p.x.value;
-    const double py = p.y.value;
-    for (std::size_t k = 0; k < pieces.size(); ++k) {
-        for (const Ring& ring : pieces[k].rings) {
-            const std::size_t n = ring.size();
-            for (std::size_t i = 0; i < n; ++i) {
-                const Vec2um a = ring[i];
-                const Vec2um b = ring[(i + 1) % n];
-                const double ax = a.x.value;
-                const double ay = a.y.value;
-                const double dx = static_cast<double>(b.x.value) - ax;
-                const double dy = static_cast<double>(b.y.value) - ay;
-                const double len2 = dx * dx + dy * dy;
-                double t = len2 > 0.0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0.0;
-                t = std::clamp(t, 0.0, 1.0);
-                const double qx = ax + t * dx;
-                const double qy = ay + t * dy;
-                const double d = std::hypot(px - qx, py - qy);
-                if (d < best.distance) {
-                    best.distance = d;
-                    best.point = Vec2um{Micrometers{round_um(qx)}, Micrometers{round_um(qy)}};
-                    best.piece = k;
-                }
-            }
-        }
-    }
-    return best;
+    return commands::nearest_satin_edge(pieces, p);
 }
 
 // Intersection propre (intérieurs des deux segments) en arithmétique entière exacte. Les
@@ -479,34 +400,7 @@ validate_satin_dir_guides(const AutoSatinParams& params,
 SatinDirReassociation reassociate_satin_dir_guides(const AutoSatinParams& params,
                                                    const std::vector<geometry::PathSet>& region,
                                                    Micrometers tolerance) {
-    SatinDirReassociation out{params, {}, {}};
-    const auto pieces = flatten_region(region);
-    const double limit = static_cast<double>(tolerance.value);
-    for (AutoSatinGuide& g : out.params.guides) {
-        if (!g.bar_end) {
-            continue;
-        }
-        const Nearest na = nearest_on_edge(pieces, g.anchor);
-        const Nearest nb = nearest_on_edge(pieces, *g.bar_end);
-        const std::uint32_t id = g.id.value_or(0U);
-        if (na.distance > limit || nb.distance > limit || na.piece != nb.piece ||
-            na.point == nb.point) {
-            out.invalidated.push_back(id);
-            continue;
-        }
-        if (na.point == g.anchor && nb.point == *g.bar_end) {
-            continue;
-        }
-        auto bar = make_satin_dir_bar(na.point, nb.point, id, g.origin, g.terminal);
-        if (!bar) {
-            out.invalidated.push_back(id);
-            continue;
-        }
-        bar->id = g.id; // conserve l'absence d'identifiant si le fichier n'en avait pas
-        g = std::move(*bar);
-        out.moved.push_back(id);
-    }
-    return out;
+    return commands::reassociate_satin_bars(params, region, tolerance);
 }
 
 std::optional<Vec2um> snap_to_satin_dir_edge(const std::vector<geometry::PathSet>& region, Vec2um p,

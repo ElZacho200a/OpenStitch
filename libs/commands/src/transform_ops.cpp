@@ -235,6 +235,10 @@ private:
             // Chaque extrémité reste sur son bord : un miroir ne permute pas A et B. Un barreau
             // est toujours absolu ; son angle est recalculé ci-dessous depuis ses extrémités.
             transformPoint(guide.bar_end);
+            // Guide en courbe (balayage parallèle) : la polyligne suit aussi.
+            for (auto& point : guide.path) {
+                point = transform_.apply(point);
+            }
             // Absolu : direction du repère, transformée comme un vecteur. Relatif (écart à
             // la perpendiculaire de l'axe, qui suit déjà la forme) : seul un retournement
             // inverse le sens de l'écart.

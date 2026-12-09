@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "op_registry.hpp"
@@ -20,6 +21,7 @@
 #include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/commands/vector_ops.hpp"
 #include "openstitch/document/shape_kind.hpp"
@@ -620,6 +622,67 @@ OpStatus op_add_shape(OpContext& ctx) {
     return OpStatus::success(std::move(result));
 }
 
+// --- Barreaux du satin directionnel après une modification du contour (SATIN-DIR-01 L4) -----
+// Les commandes qui réécrivent un contour recollent ou invalident elles-mêmes les barreaux
+// (`commands::SatinGuideFollower`) ; l'opération en rend compte dans son résultat, sans jamais
+// rien corriger de plus : `satin_guides` = {moved, invalidated, message} si un barreau a bougé ou
+// se trouve à plus de la tolérance de son nouveau bord.
+using BarSnapshot = std::vector<std::pair<ObjectId, std::vector<document::AutoSatinGuide>>>;
+
+BarSnapshot snapshot_bars(const document::Project& project) {
+    BarSnapshot out;
+    for (const auto& emb : project.embroidery_objects) {
+        if (const auto* p = std::get_if<document::AutoSatinParams>(&emb.params)) {
+            out.emplace_back(emb.id, p->guides);
+        }
+    }
+    return out;
+}
+
+// `touched` : objets vectoriels dont l'opération a changé le contour.
+void attach_bar_report(json& result, const document::Project& project, const BarSnapshot& before,
+                       const std::vector<ObjectId>& touched) {
+    json moved = json::array();
+    json invalidated = json::array();
+    std::vector<commands::SatinGuideFollowReport> reports;
+    for (const auto& emb : project.embroidery_objects) {
+        const auto* p = std::get_if<document::AutoSatinParams>(&emb.params);
+        const auto* vec = project.findObject(emb.source_vector);
+        if (p == nullptr || vec == nullptr ||
+            std::find(touched.begin(), touched.end(), emb.source_vector) == touched.end()) {
+            continue;
+        }
+        const auto it = std::find_if(before.begin(), before.end(),
+                                     [&](const auto& item) { return item.first == emb.id; });
+        commands::SatinGuideFollowReport report{emb.id, {}, {}};
+        for (const auto& g : p->guides) {
+            if (!g.bar_end || it == before.end()) {
+                continue;
+            }
+            const auto old = std::find_if(
+                it->second.begin(), it->second.end(),
+                [&](const document::AutoSatinGuide& o) { return o.bar_end && o.id == g.id; });
+            if (old != it->second.end() && (old->anchor != g.anchor || old->bar_end != g.bar_end)) {
+                report.moved.push_back(g.id.value_or(0U));
+                moved.push_back(json{{"object", emb.id.value}, {"guide", g.id.value_or(0U)}});
+            }
+        }
+        for (const std::uint32_t id :
+             commands::reassociate_satin_bars(*p, vec->paths).invalidated) {
+            report.invalidated.push_back(id);
+            invalidated.push_back(json{{"object", emb.id.value}, {"guide", id}});
+        }
+        if (!report.moved.empty() || !report.invalidated.empty()) {
+            reports.push_back(std::move(report));
+        }
+    }
+    if (!moved.empty() || !invalidated.empty()) {
+        result["satin_guides"] = json{{"moved", moved},
+                                      {"invalidated", invalidated},
+                                      {"message", commands::describe_satin_guide_follow(reports)}};
+    }
+}
+
 OpStatus op_set_geometry(OpContext& ctx) {
     Target target;
     if (auto st = resolve_shape_target(ctx, "object", target); !st.ok) {
@@ -668,6 +731,7 @@ OpStatus op_set_geometry(OpContext& ctx) {
         }
     }
     paths.push_back(geometry::PathSet{std::move(outline), {}});
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     ctx.stack.execute(std::make_unique<commands::SetVectorPathsCommand>(
                           target.vector, std::move(paths), "Remplacer le contour"),
                       ctx.project);
@@ -675,6 +739,7 @@ OpStatus op_set_geometry(OpContext& ctx) {
                 {"vector_id", target.vector.value},
                 {"dropped_pieces", dropped_pieces},
                 {"dropped_holes", dropped_holes}};
+    attach_bar_report(result, ctx.project, bars_before, {target.vector});
     if (const auto b = commands::objects_bounds(ctx.project, {target.vector})) {
         result["bounds_mm"] = bounds_json(*b);
     }
@@ -790,6 +855,7 @@ OpStatus op_merge(OpContext& ctx) {
     }
 
     const auto before_emb = embroidery_ids(ctx.project);
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     auto made = commands::make_boolean_command(
         ctx.project, op, vectors,
         Micrometers{static_cast<std::int32_t>(std::lround(weld_mm * 1000.0))});
@@ -827,6 +893,7 @@ OpStatus op_merge(OpContext& ctx) {
         if (const auto b = commands::objects_bounds(ctx.project, {kept_vector})) {
             result["bounds_mm"] = bounds_json(*b);
         }
+        attach_bar_report(result, ctx.project, bars_before, {kept_vector});
     }
     return OpStatus::success(std::move(result));
 }
@@ -927,9 +994,12 @@ OpStatus op_remove_holes(OpContext& ctx) {
         return refused(made.error.empty() ? "aucun trou à retirer" : made.error);
     }
     const std::size_t removed = made.resulting_objects;
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     ctx.stack.execute(std::move(made.command), ctx.project);
-    return OpStatus::success(json{
-        {"id", shape_id(target)}, {"vector_id", target.vector.value}, {"holes_removed", removed}});
+    json result{
+        {"id", shape_id(target)}, {"vector_id", target.vector.value}, {"holes_removed", removed}};
+    attach_bar_report(result, ctx.project, bars_before, {target.vector});
+    return OpStatus::success(std::move(result));
 }
 
 OpStatus op_fill_block_holes(OpContext& ctx) {

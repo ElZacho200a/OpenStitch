@@ -811,6 +811,27 @@ aucune différence avant/après entre barreaux, car l'interpolation géométriqu
 larges et les barreaux rapprochés, pas sur les cas courants. Déterminisme vérifié (deux exécutions
 identiques).
 
+### Satin directionnel dans les outils existants (SATIN-DIR-01 L4, 2026-12-09)
+
+Matrice complète : [satin-directionnel-integration.md](satin-directionnel-integration.md).
+Deux corrections du moteur et des commandes en sont issues :
+
+- **Fils posés le long d'un embout plat** : entre la pointe d'embout et les coins, les traversées
+  interpolées longent le bord droit de l'embout (largeur nulle). Le filtre qui devait les écarter
+  testait « milieu sur le bord ET hors de la forme », mais un point posé sur le bord est ambigu
+  pour un test pair-impair. Ces fils restaient donc en tête de colonne, et le push d'extrémité
+  était sans effet (deux fils de même milieu). Nouveau critère : le quart, le milieu et les trois
+  quarts du fil sont tous à moins de 0,1 mm du bord. Recette (14 formes à barreaux) :
+  - maximum de rotation : rectangle 20,5 → 0,4 °/mm, biseau 20,5 → 2,5, U 20,5 → 4,4 ;
+  - débordement : par exemple 11,9 → 11,1 % sur le rectangle ;
+  - 4 à 20 points de moins par forme ;
+  - couverture mesurée : jusqu'à −0,8 point (bande bruitée 100 → 99,2 %, U 99,6 %, courbe
+    large 99,8 %). C'est la trace de 0,5 mm que ces fils de largeur nulle laissaient le long du
+    bord, pas une matière réellement couverte.
+- **Barreaux cassés par un déplacement** : `TranslateVectorObjectCommand` (déplacement, collage
+  décalé, duplication) et `ScaleVectorObjectCommand` ne transformaient que l'ancre ; l'extrémité B
+  et les guides en courbe suivent désormais.
+
 ### Corrections de relecture (PR d'intégration satin, 2026-12-09)
 
 - **Courbes valides suivies** : la borne de 12°/mm ne s'applique plus là où la perpendiculaire à

@@ -72,7 +72,9 @@ associée** listant les fichiers, classes, fonctions et tests réels.
 - [Numérisation automatique](auto-numerisation.md)
 - [Génération de points](stitch-generation.md) et
   [moteur de points](moteur-de-points.md)
-- [Satin par squelette](satin-squelette.md), [colonne satin](satin.md),
+- [Satin par squelette](satin-squelette.md) (et
+  [intégration du satin directionnel](satin-directionnel-integration.md)),
+  [colonne satin](satin.md),
   [tatami](tatami.md), [remplissage directionnel](directional-fill.md)
 - [Retouche des points](stitch-editing.md)
 - [Palettes et fils](palettes-and-threads.md), [simulation](simulation.md),
