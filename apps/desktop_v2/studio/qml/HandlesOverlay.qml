@@ -92,10 +92,25 @@ Canvas {
                 ctx.moveTo(p[0], p[1])
                 for (j = 2; j + 1 < p.length; j += 2) ctx.lineTo(p[j], p[j + 1])
                 if (it.kind === "closed") ctx.closePath()
-                ctx.lineWidth = 1.5
-                ctx.strokeStyle = String(it.kind === "ghost" ? Theme.muted : Theme.accent)
-                ctx.setLineDash(it.kind === "ghost" || it.kind === "closed" ? [5, 3] : [])
-                ctx.stroke()
+                if (it.kind === "ghost") {
+                    // Fantôme (barreau automatique, prévisualisation) : liseré sombre sous un trait
+                    // clair, sinon il disparaît sur les fils bleus ou clairs.
+                    ctx.lineJoin = "round"
+                    ctx.lineCap = "round"
+                    ctx.setLineDash([])
+                    ctx.lineWidth = 5
+                    ctx.strokeStyle = String(Theme.accentInk)
+                    ctx.stroke()
+                    ctx.lineWidth = 2.5
+                    ctx.strokeStyle = String(Theme.foreground)
+                    ctx.setLineDash([6, 4])
+                    ctx.stroke()
+                } else {
+                    ctx.lineWidth = 1.5
+                    ctx.strokeStyle = String(Theme.accent)
+                    ctx.setLineDash(it.kind === "closed" ? [5, 3] : [])
+                    ctx.stroke()
+                }
             }
         }
     }
