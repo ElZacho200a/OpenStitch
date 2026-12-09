@@ -19,6 +19,12 @@ namespace openstitch::desktop_v2::studio {
 
 namespace {
 
+// Message d'un geste réussi, suivi de l'avertissement du cœur s'il y en a un (SATIN-DIR-01 L4 :
+// barreaux de satin directionnel laissés hors du nouveau contour).
+QString withNotice(const QString& done, const std::string& notice) {
+    return notice.empty() ? done : done + QStringLiteral(". ") + QString::fromStdString(notice);
+}
+
 struct ToolSpec {
     const char* id;
     const char* glyph;
@@ -943,7 +949,8 @@ void ToolController::release(double x, double y, Qt::KeyboardModifiers mods) {
             if (!r.ok) {
                 refuse(QString::fromStdString(r.message));
             } else {
-                inform(QStringLiteral("Contour modifié"));
+                // Message non vide : barreaux de satin directionnel laissés hors du contour.
+                inform(withNotice(QStringLiteral("Contour modifié"), r.message));
             }
         }
         segment_.reset();
@@ -1076,7 +1083,8 @@ bool ToolController::deleteSelectedNodes() {
         return false;
     }
     const auto r = deleteNodes(studio_.session(), nodeObject_, nodeSel_);
-    inform(r.ok ? QStringLiteral("Nœud(s) supprimé(s)") : QString::fromStdString(r.message));
+    inform(r.ok ? withNotice(QStringLiteral("Nœud(s) supprimé(s)"), r.message)
+                : QString::fromStdString(r.message));
     if (r.ok) {
         nodeSel_.clear();
     }
@@ -1103,7 +1111,8 @@ bool ToolController::removeHole() {
         return false;
     }
     const auto r = removeHoleOfNode(studio_.session(), nodeObject_, nodeSel_.front());
-    inform(r.ok ? QStringLiteral("Trou supprimé") : QString::fromStdString(r.message));
+    inform(r.ok ? withNotice(QStringLiteral("Trou supprimé"), r.message)
+                : QString::fromStdString(r.message));
     if (r.ok) {
         nodeSel_.clear();
     }

@@ -35,6 +35,7 @@ Rectangle {
         case "guide": return qsTr("Guide de direction")
         case "break": return qsTr("Ligne de rupture")
         case "rungs": return qsTr("Barreaux")
+        case "bars": return qsTr("Barreaux directionnels")
         case "fade": return qsTr("Fondu")
         default: return qsTr("Geste")
         }

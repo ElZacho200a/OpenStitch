@@ -18,6 +18,7 @@
 #include "openstitch/project_ops/boundary_blend.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_analysis/analyze.hpp"
+#include "openstitch/stitch_analysis/thread_orientation.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/stitch_generation/pull_auto.hpp"
 #include "openstitch/stitch_generation/underlay_auto.hpp"
@@ -35,6 +36,9 @@ double mm(Micrometers um) {
 }
 double mm_of(double um) {
     return um / 1000.0;
+}
+double round3(double v) {
+    return std::round(v * 1000.0) / 1000.0;
 }
 double deg(Angle a) {
     return a.radians * 180.0 / std::numbers::pi;
@@ -340,10 +344,31 @@ json params_json(const document::StitchParams& params, bool full) {
                 j["strategy"] = std::string(document::auto_satin_strategy_id(p.strategy));
                 j["sweep_angle_deg"] = p.sweep_angle ? json(deg(*p.sweep_angle)) : json(nullptr);
                 json guides = json::array();
+                // Mêmes clés que le champ « guides » de set_params : republier l'inspection
+                // ne perd ni courbe ni barreau directionnel (SATIN-DIR-01).
                 for (const auto& g : p.guides) {
-                    guides.push_back(json{{"anchor_mm", point_mm(g.anchor)},
-                                          {"angle_deg", deg(g.angle)},
-                                          {"absolute", g.absolute}});
+                    json item{{"anchor_mm", point_mm(g.anchor)},
+                              {"angle_deg", deg(g.angle)},
+                              {"absolute", g.absolute}};
+                    if (!g.path.empty()) {
+                        item["path_mm"] = json::array();
+                        for (const Vec2um pt : g.path) {
+                            item["path_mm"].push_back(point_mm(pt));
+                        }
+                    }
+                    if (g.bar_end) {
+                        item["bar_end_mm"] = point_mm(*g.bar_end);
+                    }
+                    if (g.id) {
+                        item["id"] = *g.id;
+                    }
+                    if (g.origin == document::GuideOrigin::Automatic) {
+                        item["origin"] = "automatic";
+                    }
+                    if (g.terminal) {
+                        item["terminal"] = true;
+                    }
+                    guides.push_back(std::move(item));
                 }
                 j["guides"] = guides;
             }
@@ -413,6 +438,8 @@ struct ObjectStitches {
     std::size_t jumps{0};
     double thread_um{0.0};
     Bounds bounds;
+    // Orientation des fils réellement émis (SATIN-RECETTE-01) ; publiée pour les satins.
+    stitch_analysis::ThreadOrientationMetrics orientation;
 };
 
 std::map<std::uint64_t, ObjectStitches> per_object_stitches(const stitch::StitchSequence& seq) {
@@ -441,6 +468,9 @@ std::map<std::uint64_t, ObjectStitches> per_object_stitches(const stitch::Stitch
             ++s.jumps;
             last[c.source.value] = c.pos;
         }
+    }
+    for (const auto& [id, metrics] : stitch_analysis::thread_orientation_by_object(seq)) {
+        out[id].orientation = metrics;
     }
     return out;
 }
@@ -574,6 +604,20 @@ json embroidery_json(const document::Project& project, const document::Embroider
                                  {"thread_mm", mm_of(s.thread_um)},
                                  {"first_command_index", s.first_command},
                                  {"bounds", s.bounds.to_json()}};
+            // Vitesse de rotation des fils de satin réellement cousus (°/mm et par fil,
+            // fil i comparé au fil i + 2, modulo 180°) : référence de SATIN-RECETTE-01.
+            if (e.is_satin() || e.is_auto_satin()) {
+                const auto& o = s.orientation;
+                j["stitches"]["orientation"] =
+                    json{{"threads", o.threads},
+                         {"chains", o.chains},
+                         {"comparisons", o.comparisons},
+                         {"max_deg_per_thread", round3(o.max_deg_per_thread)},
+                         {"p95_deg_per_thread", round3(o.p95_deg_per_thread)},
+                         {"max_deg_per_mm", round3(o.max_deg_per_mm)},
+                         {"p95_deg_per_mm", round3(o.p95_deg_per_mm)},
+                         {"over_15_deg_per_mm", o.over_threshold}};
+            }
         } else {
             j["stitches"] = json{{"total", 0}};
         }

@@ -682,3 +682,186 @@ Remplacer la direction sur deux demi-largeurs à chaque bout : jusqu'à 4 % de c
 contour très découpé, le squelette reste fragmenté en branches et la couverture estimée peut
 baisser de quelques points (96,1 à 92,8 % sur la bande crantée de repro) ; l'axe médian y est
 préférable.
+
+## Satin directionnel à barreaux imposés (SATIN-DIR-01 L2, 2026-12-08)
+
+Cinquième méthode, `directional_satin` (`SatinStrategy::Directional`), opt-in : elle ne
+figure ni dans `best` ni dans `available_strategies()` (banc `satin-compare`), car elle exige
+des **barreaux** (`AutoSatinGuide::bar_end`, tracés dans Studio ou passés par `guides` avec
+`bar_end_mm`). Chaque barreau est une traversée **imposée** et cousue telle quelle.
+
+1. **Topologie admissible** : une pièce sans trou, au moins un barreau, chaque extrémité à
+   moins de 0,5 mm du contour. Sinon : refus nommé, aucune colonne.
+2. **Rails déduits** : autour du contour (sens trigonométrique), les extrémités doivent se
+   lire a₁…aₙ bₙ…b₁ (échelle sans croisement) ; ce motif fixe l'ordre des barreaux et les
+   deux bords. Le sens donné par l'utilisateur ne change pas la géométrie ; le bord A est
+   celui qui porte la majorité des extrémités `a`. Sinon : « barreaux croisés ou dans un
+   ordre incompatible avec une seule colonne ».
+3. **Embouts** : au-delà d'un barreau d'extrémité non terminal, les rails se rejoignent au
+   milieu de l'arc d'embout ; les fils qui longent le contour (embout plat) sont écartés
+   comme trop courts. Un barreau **terminal** borne la colonne et la zone au-delà est
+   annoncée non cousue.
+4. **Correspondance monotone** : entre deux contraintes, les abscisses curvilignes avancent
+   linéairement sur les deux rails ; pas = `spacing` sur le bord le plus long de
+   l'intervalle. Pas d'interpolation d'angle indépendante de la géométrie ni de lissage
+   propre : la régularisation est celle du solveur commun SATIN-ORIENT-01, branchée le
+   2026-12-09 (section « Satin directionnel : solveur commun d'orientation » plus bas).
+5. **Contrôle** : traversées voisines qui se croisent et traversées hors de la forme sont
+   comptées et nommées dans les messages ; jamais de correction silencieuse.
+
+Finitions, sous-couches, compensation, fractionnement et arrêts sont ceux de tous les
+auto-satins (en aval). Essais réels (CLI) : rectangle 30 × 4 mm à trois barreaux
+(oblique, droit, oblique) couvert à 99,9 % ; U de 4 mm à trois barreaux (deux jambages, le
+sommet) en satin tournant couvert à 99,8 %, sans message. Restes : validateur commun
+(SATIN-VALID-01), anticipation des virages (SATIN-ORIENT-01), formes trouées ou ramifiées.
+
+## Vitesse de rotation des fils bornée : solveur commun d'orientation (SATIN-ORIENT-01 L2, 2026-12-09)
+
+*État : livré en PR, testé ; non validé sur machine. Seuil non calibré textile.*
+
+**Constat** (recette SATIN-RECETTE-01, baseline c4d5fe9a) : en squelette, l'angle des fils
+réellement émis tournait au-delà de 15°/mm (p95) sur le coude (17,4), la courbe serrée (16,3), la
+bande percée (15,3) et la bande dentée (29,6). Le lissage du 2026-12-07 ôte le bruit de l'axe mais
+ne borne rien : un bout crochu, une courbe resserrée ou deux guides proches font encore pivoter les
+fils d'un coup.
+
+**Solveur** (`libs/auto_satin/src/orientation_solver.{hpp,cpp}`, interne). Stations triées par
+abscisse physique (pas quelconque), orientation souhaitée modulo π, ancres facultatives :
+
+- déroulement modulo π (179° puis 1° = 2°, jamais 178°) ;
+- borne `|Δθ| ≤ ω·Δs`, ω uniforme ou propre à chaque pas (`step_rate_rad_per_um`, prévu pour une
+  borne plus stricte sur colonne large) ;
+- solution = milieu des deux enveloppes de Lipschitz de la cible (McShane-Whitney) : écart maximal
+  minimal ; une cible déjà assez lente est rendue telle quelle, un bruit rapide revient à sa
+  moyenne (plateau), une rupture est étalée symétriquement avant et après (transition anticipée),
+  résultat indépendant du sens de parcours ;
+- ancres (guides) exactes ou à tolérance, appliquées par écrêtage dans leur enveloppe, ce qui
+  conserve la borne. Deux ancres incompatibles : la borne est relevée au minimum, entre elles
+  seulement, et le conflit est rendu (paire, vitesse requise) ; jamais de violation silencieuse ;
+- axe fermé : enroulement (multiple de π) conservé, couture continue (trois périodes déroulées) ;
+  enroulement plus rapide que la borne signalé (`winding_exceeds_rate`) ;
+- O(n) : environ 30 ns par station (Release, conteneur Linux, 400 à 400 000 stations), déterministe.
+
+**Intégration** : `sample_axis` (squelette et axe médian, via `finish_from_chains`) calcule
+l'orientation souhaitée sur une grille de 0,1 mm couvrant les bouts prolongés, y insère les
+abscisses des guides comme ancres exactes, régularise, puis **recalcule chaque corde** depuis
+l'orientation régularisée (pas de correction d'angle sans réintersection ; plancher `min_sin`,
+garde de rayon et limite de convergence inchangés). Le lissage de la direction (`smooth_direction`)
+reste l'étape de débruitage ; le solveur ne s'y empile pas, il borne ce qui reste. Guides
+incompatibles : message « guides d'orientation incompatibles avec la vitesse de rotation
+maximale » dans le diagnostic. Le balayage parallèle garde son limiteur propre (déjà < 5°/mm).
+
+**Réglage** : 12°/mm sur l'axe (`kOrientationMaxRateDegPerMm`), borne κ/r désactivée. La métrique
+mesure la rotation par mm entre milieux de fils, distance plus courte que l'avance sur l'axe du
+côté intérieur et aux bouts écrêtés ; 15°/mm sur l'axe ne faisait presque rien (coude 17,4 → 10,5,
+courbe serrée inchangée). Essais (squelette + axe médian, 32 formes) : 10°/mm perd 0,7 point de
+couverture sur le coude ; κ = 0,5 à 1 n'apporte rien de plus à 12-15°/mm.
+
+**Mesure** (`scripts/satin_recette.py`, baseline → candidat, p95 °/mm, squelette) : coude
+17,4 → 8,4 ; courbe serrée 16,3 → 10,1 ; bande percée 15,3 → 13,8 ; largeur variable 11,1 → 9,6 ;
+axe médian coude 10,5 → 8,8. Paires au-delà de 15°/mm : 116 → 70 (squelette + axe médian).
+Couverture : aucune perte au-delà de la tolérance (bande dentée 98,6 → 98,4 %, S 98,96 → 98,92 %,
+autres égales ou meilleures). `compare` : aucune régression.
+
+**Limites.** Le maximum ponctuel monte sur le coude (38 → 68°/mm) et la bande dentée (44 → 66°/mm) :
+une paire de fils dans le remplissage du coin en onglet et au pied d'une dent, deux défauts de
+topologie (coin, branches du squelette) hors de portée d'un solveur le long d'un axe (lots L5 et
+SATIN-VALID-01). Bande dentée : p95 inchangé (29,8) pour la même raison. Le satin guidé et le satin
+manuel ne consomment pas encore le solveur ; le satin directionnel le consomme depuis le
+2026-12-09 (section suivante).
+
+### Satin directionnel : solveur commun d'orientation (SATIN-DIR-01 L2 suite, 2026-12-09)
+
+*État : livré en PR #521, testé (Catch2, recette géométrique) ; non validé sur machine.*
+
+`generate_directional_satin` consomme désormais `detail::solve_orientation` entre le premier et
+le dernier barreau :
+
+- **Stations** : chaque traversée candidate de l'interpolation monotone (et chaque barreau) ;
+  abscisse physique = longueur cumulée entre milieux ; cible = orientation géométrique de la
+  traversée (modulo π, déroulée). Les traversées plus courtes que `min_thread_length` restent
+  géométriques (pointes, non émises de toute façon).
+- **Barreaux** = ancres exactes (tolérance 0) : jamais déplacés, toujours cousus tels quels.
+- **Borne** : `SkeletonSatinParameters::directional_max_rate_deg_per_mm` (12°/mm, même référence
+  que l'axe en squelette ; 0 = désactivée, comportement antérieur). Comme pour l'axe, la borne
+  suit la rotation géométrique là où le rayon qu'elle implique dépasse 1,5 fois la demi-largeur
+  (les fils voisins ne s'y croisent pas avant le bord).
+- **Réintersection** : chaque traversée dont l'orientation corrigée s'écarte de plus de 0,05° de la
+  cible est recalculée comme la droite de direction corrigée passant par son milieu, recoupée avec
+  chaque rail (racine la plus proche de l'abscisse géométrique). Jamais un angle sans géométrie.
+- **Monotonie** : fenêtre de recherche sur chaque rail = de la traversée précédente (déjà
+  recalculée) au prochain barreau. Une traversée non corrigée dépassée par la précédente est
+  recoupée à sa propre orientation dans la même fenêtre. Sans racine dans la fenêtre, l'extrémité
+  est bornée (correction partielle, comptée dans `diagnostics.orientation_partial`) ; les traversées
+  réorientées sont comptées dans `diagnostics.orientation_adjusted`.
+- **Conflits** : deux barreaux trop proches pour leur écart d'angle → borne relevée entre eux
+  seulement, message « paire(s) de barreaux imposent une rotation plus rapide que la borne ».
+- **Embouts** exclus : au-delà du premier et du dernier barreau, l'éventail vers la pointe est
+  imposé par la forme. Essai (régularisation des embouts aussi, corpus de recette) : résultats
+  mitigés (bande dentée p95 13,6 → 9,5°/mm, courbe serrée 16,1 → 11,6, mais S 9,9 → 12,3 et
+  maximum de la courbe serrée 21 → 29°/mm) ; non retenu.
+
+**Mesures** (2026-12-09). Tests analytiques (`test_directional_satin.cpp`) : bande de 8 mm à deux
+barreaux (116,6° puis 45° en 6,5 mm) : rotation maximale entre barreaux 13,2 → 12,2°/mm, 27
+traversées réorientées (8 partielles), couverture inchangée (99,97 %), aucune traversée voisine
+croisée, extrémités monotones sur les deux bords, barreaux exacts. Barreaux à 45° puis 135° à
+4 mm : conflit déclaré, barreaux exacts. Corpus de recette (14 formes à barreaux, 0,4 mm) :
+aucune différence avant/après entre barreaux, car l'interpolation géométrique y reste sous la borne
+(colonnes de 4 mm : la borne suit la rotation géométrique). Le solveur agit donc sur les colonnes
+larges et les barreaux rapprochés, pas sur les cas courants. Déterminisme vérifié (deux exécutions
+identiques).
+
+### Satin directionnel dans les outils existants (SATIN-DIR-01 L4, 2026-12-09)
+
+Matrice complète : [satin-directionnel-integration.md](satin-directionnel-integration.md).
+Deux corrections du moteur et des commandes en sont issues :
+
+- **Fils posés le long d'un embout plat** : entre la pointe d'embout et les coins, les traversées
+  interpolées longent le bord droit de l'embout (largeur nulle). Le filtre qui devait les écarter
+  testait « milieu sur le bord ET hors de la forme », mais un point posé sur le bord est ambigu
+  pour un test pair-impair. Ces fils restaient donc en tête de colonne, et le push d'extrémité
+  était sans effet (deux fils de même milieu). Nouveau critère : le quart, le milieu et les trois
+  quarts du fil sont tous à moins de 0,1 mm du bord. Recette (14 formes à barreaux) :
+  - maximum de rotation : rectangle 20,5 → 0,4 °/mm, biseau 20,5 → 2,5, U 20,5 → 4,4 ;
+  - débordement : par exemple 11,9 → 11,1 % sur le rectangle ;
+  - 4 à 20 points de moins par forme ;
+  - couverture mesurée : jusqu'à −0,8 point (bande bruitée 100 → 99,2 %, U 99,6 %, courbe
+    large 99,8 %). C'est la trace de 0,5 mm que ces fils de largeur nulle laissaient le long du
+    bord, pas une matière réellement couverte.
+- **Barreaux cassés par un déplacement** : `TranslateVectorObjectCommand` (déplacement, collage
+  décalé, duplication) et `ScaleVectorObjectCommand` ne transformaient que l'ancre ; l'extrémité B
+  et les guides en courbe suivent désormais.
+
+### Corrections de relecture (PR d'intégration satin, 2026-12-09)
+
+- **Courbes valides suivies** : la borne de 12°/mm ne s'applique plus là où la perpendiculaire à
+  l'axe reste valide. Si le rayon de courbure de l'axe (mesuré sur ±1 mm, bruit moyenné) dépasse
+  1,5 fois la demi-largeur locale (`SamplerParams::follow_curve_radius_ratio`), la borne locale
+  vaut 1,1 fois la courbure de l'axe. Les arcs serrés des petites lettres et des micro-régions
+  gardent ainsi des fils perpendiculaires (arc de rayon 2 mm sur une colonne de 1,5 mm : écart à
+  la perpendiculaire < 8°). Les coins, dont le rayon est plus petit que la largeur, et le bruit
+  restent bornés.
+- **Axe fermé avec ancres incompatibles** : un dépassement de la borne à la couture est rendu
+  comme conflit, jamais en silence.
+- **Deux guides à la même abscisse** : déclarés en conflit (vitesse requise infinie), au lieu
+  d'abandonner le second sans le dire.
+- **Message de conflit** : la vitesse est affichée « plus de 1000 deg/mm » au-delà de cette
+  valeur ou si elle est infinie (plus de conversion indéfinie).
+
+Recette après corrections (baseline c4d5fe9a, p95 en °/mm) :
+
+| Forme | Méthode | Avant | Après |
+|---|---|---|---|
+| coude | squelette | 17,4 | 8,4 |
+| courbe serrée | squelette | 16,3 | 10,9 |
+| trou | squelette | 15,3 | 13,2 |
+| coude | axe médian | 10,5 | 9,7 |
+
+Paires de fils au-delà de 15°/mm : 126 → 91. `compare` : aucune régression.
+
+Limites connues :
+- le solveur s'exécute morceau par morceau de squelette ; à une jonction, la borne n'est pas
+  garantie (rattrapage par `junction_fan`) ;
+- un saut de cible d'exactement ±90° dépend du sens de parcours ;
+- le plancher `min_sin` s'applique après le solveur.
+

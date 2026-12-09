@@ -13,15 +13,18 @@ namespace openstitch::commands {
 
 void RewriteVectorPathsCommand::apply(document::Project& project) {
     before_.clear();
+    guides_.begin();
     for (const Entry& entry : entries_) {
         if (auto* object = project.findObject(entry.object)) {
             before_.push_back({entry.object, object->paths});
             object->paths = entry.paths;
+            guides_.follow(project, entry.object);
         }
     }
 }
 
 void RewriteVectorPathsCommand::revert(document::Project& project) {
+    guides_.restore(project);
     for (const Entry& entry : before_) {
         if (auto* object = project.findObject(entry.object)) {
             object->paths = entry.paths;

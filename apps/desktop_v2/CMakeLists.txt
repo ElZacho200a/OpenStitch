@@ -6,6 +6,7 @@
 # la logique de l'application ne dépend d'aucun widget.
 add_library(openstitch_desktop_v2_core STATIC
     core/selection_model.cpp
+    core/satin_dir_bars.cpp
     core/task_manager.cpp
     core/document_session.cpp
     core/tool_registry.cpp

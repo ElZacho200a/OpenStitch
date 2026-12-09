@@ -331,3 +331,62 @@ TEST_CASE("transform: a chosen fill centre follows a move and a turn; auto stays
     CHECK(centre(0) == pt(2'000, 1'000));
     CHECK(centre(2) == pt(-3'000, 0));
 }
+
+TEST_CASE("transform: directional satin bar guides follow both endpoints and keep their sides") {
+    // SATIN-DIR-01 L1 : un barreau bord à bord suit la transformation par ses DEUX extrémités ;
+    // un miroir ne permute pas A et B (chaque extrémité reste sur son bord), l'angle reste la
+    // direction du barreau et l'identité, la provenance et la terminalité sont conservées.
+    document::Project project;
+    document::AutoSatinParams autoSatin;
+    document::AutoSatinGuide bar;
+    bar.anchor = pt(5'000, 0);
+    bar.bar_end = pt(6'000, 4'000);
+    bar.angle = Angle{std::atan2(4'000.0, 1'000.0)};
+    bar.absolute = true;
+    bar.id = 7U;
+    bar.origin = document::GuideOrigin::Automatic;
+    bar.terminal = true;
+    autoSatin.guides.push_back(bar);
+    const ObjectId id = add_shape(project, rect(0, 0, 20'000, 4'000), autoSatin);
+    const auto before = project;
+
+    UndoStack stack;
+    stack.execute(make_transform_command(project, {id},
+                                         AffineTransform::mirror(pt(10'000, 0), true), "Miroir"),
+                  project);
+    const auto& a = std::get<document::AutoSatinParams>(project.embroidery_objects[0].params);
+    REQUIRE(a.guides.size() == 1);
+    const auto& g = a.guides[0];
+    CHECK(g.anchor == pt(15'000, 0));
+    REQUIRE(g.bar_end.has_value());
+    CHECK(*g.bar_end == pt(14'000, 4'000));
+    const double expected = std::atan2(4'000.0, -1'000.0); // direction (14,4)-(15,0)
+    CHECK(g.angle.radians == Catch::Approx(expected).margin(1e-9));
+    CHECK(g.absolute);
+    CHECK(g.id == std::optional<std::uint32_t>{7U});
+    CHECK(g.origin == document::GuideOrigin::Automatic);
+    CHECK(g.terminal);
+
+    stack.undo(project);
+    CHECK(project.embroidery_objects[0].params == before.embroidery_objects[0].params);
+
+    stack.execute(make_transform_command(project, {id},
+                                         AffineTransform::translate(pt(1'000, 2'000)), "Déplacer"),
+                  project);
+    const auto& t = std::get<document::AutoSatinParams>(project.embroidery_objects[0].params);
+    CHECK(t.guides[0].anchor == pt(6'000, 2'000));
+    CHECK(*t.guides[0].bar_end == pt(7'000, 6'000));
+
+    // Rotation de 30° : les extrémités sont arrondies au µm et l'angle est recalculé depuis
+    // elles, jamais transformé à part (sinon il dériverait de la direction A → B).
+    stack.execute(make_transform_command(project, {id},
+                                         AffineTransform::rotation(pt(0, 0), Angle{kPi / 6.0}),
+                                         "Rotation"),
+                  project);
+    const auto& r = std::get<document::AutoSatinParams>(project.embroidery_objects[0].params);
+    const auto& rg = r.guides[0];
+    double direction = std::atan2(static_cast<double>(rg.bar_end->y.value - rg.anchor.y.value),
+                                  static_cast<double>(rg.bar_end->x.value - rg.anchor.x.value));
+    direction = std::fmod(direction + kPi, kPi);
+    CHECK(rg.angle.radians == Catch::Approx(direction).margin(1e-12));
+}

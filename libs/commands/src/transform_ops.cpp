@@ -231,6 +231,14 @@ private:
     void transformParams(document::AutoSatinParams& p) const {
         for (auto& guide : p.guides) {
             guide.anchor = transform_.apply(guide.anchor);
+            // Barreau directionnel (SATIN-DIR-01) : l'autre extrémité suit la même transformation.
+            // Chaque extrémité reste sur son bord : un miroir ne permute pas A et B. Un barreau
+            // est toujours absolu ; son angle est recalculé ci-dessous depuis ses extrémités.
+            transformPoint(guide.bar_end);
+            // Guide en courbe (balayage parallèle) : la polyligne suit aussi.
+            for (auto& point : guide.path) {
+                point = transform_.apply(point);
+            }
             // Absolu : direction du repère, transformée comme un vecteur. Relatif (écart à
             // la perpendiculaire de l'axe, qui suit déjà la forme) : seul un retournement
             // inverse le sens de l'écart.
@@ -238,6 +246,13 @@ private:
                 guide.angle = transform_.apply_direction(guide.angle);
             } else if (transform_.flips()) {
                 guide.angle = Angle{wrap_half_turn(-guide.angle.radians)};
+            }
+            // Barreau : l'angle est RECALCULÉ depuis les extrémités arrondies au µm, sinon il
+            // dériverait de la direction A → B après une rotation ou une échelle non uniforme.
+            if (guide.bar_end) {
+                guide.angle = Angle{wrap_half_turn(std::atan2(
+                    static_cast<double>(guide.bar_end->y.value - guide.anchor.y.value),
+                    static_cast<double>(guide.bar_end->x.value - guide.anchor.x.value)))};
             }
         }
         // Angle des fils du balayage parallèle : direction du repère, comme un guide absolu.

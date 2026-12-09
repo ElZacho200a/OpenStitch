@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "op_registry.hpp"
@@ -20,6 +21,7 @@
 #include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/commands/vector_ops.hpp"
 #include "openstitch/document/shape_kind.hpp"
@@ -27,6 +29,7 @@
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/auto_satin_service.hpp"
+#include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch_analysis/uncovered_pockets.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -619,6 +622,67 @@ OpStatus op_add_shape(OpContext& ctx) {
     return OpStatus::success(std::move(result));
 }
 
+// --- Barreaux du satin directionnel après une modification du contour (SATIN-DIR-01 L4) -----
+// Les commandes qui réécrivent un contour recollent ou invalident elles-mêmes les barreaux
+// (`commands::SatinGuideFollower`) ; l'opération en rend compte dans son résultat, sans jamais
+// rien corriger de plus : `satin_guides` = {moved, invalidated, message} si un barreau a bougé ou
+// se trouve à plus de la tolérance de son nouveau bord.
+using BarSnapshot = std::vector<std::pair<ObjectId, std::vector<document::AutoSatinGuide>>>;
+
+BarSnapshot snapshot_bars(const document::Project& project) {
+    BarSnapshot out;
+    for (const auto& emb : project.embroidery_objects) {
+        if (const auto* p = std::get_if<document::AutoSatinParams>(&emb.params)) {
+            out.emplace_back(emb.id, p->guides);
+        }
+    }
+    return out;
+}
+
+// `touched` : objets vectoriels dont l'opération a changé le contour.
+void attach_bar_report(json& result, const document::Project& project, const BarSnapshot& before,
+                       const std::vector<ObjectId>& touched) {
+    json moved = json::array();
+    json invalidated = json::array();
+    std::vector<commands::SatinGuideFollowReport> reports;
+    for (const auto& emb : project.embroidery_objects) {
+        const auto* p = std::get_if<document::AutoSatinParams>(&emb.params);
+        const auto* vec = project.findObject(emb.source_vector);
+        if (p == nullptr || vec == nullptr ||
+            std::find(touched.begin(), touched.end(), emb.source_vector) == touched.end()) {
+            continue;
+        }
+        const auto it = std::find_if(before.begin(), before.end(),
+                                     [&](const auto& item) { return item.first == emb.id; });
+        commands::SatinGuideFollowReport report{emb.id, {}, {}};
+        for (const auto& g : p->guides) {
+            if (!g.bar_end || it == before.end()) {
+                continue;
+            }
+            const auto old = std::find_if(
+                it->second.begin(), it->second.end(),
+                [&](const document::AutoSatinGuide& o) { return o.bar_end && o.id == g.id; });
+            if (old != it->second.end() && (old->anchor != g.anchor || old->bar_end != g.bar_end)) {
+                report.moved.push_back(g.id.value_or(0U));
+                moved.push_back(json{{"object", emb.id.value}, {"guide", g.id.value_or(0U)}});
+            }
+        }
+        for (const std::uint32_t id :
+             commands::reassociate_satin_bars(*p, vec->paths).invalidated) {
+            report.invalidated.push_back(id);
+            invalidated.push_back(json{{"object", emb.id.value}, {"guide", id}});
+        }
+        if (!report.moved.empty() || !report.invalidated.empty()) {
+            reports.push_back(std::move(report));
+        }
+    }
+    if (!moved.empty() || !invalidated.empty()) {
+        result["satin_guides"] = json{{"moved", moved},
+                                      {"invalidated", invalidated},
+                                      {"message", commands::describe_satin_guide_follow(reports)}};
+    }
+}
+
 OpStatus op_set_geometry(OpContext& ctx) {
     Target target;
     if (auto st = resolve_shape_target(ctx, "object", target); !st.ok) {
@@ -667,6 +731,7 @@ OpStatus op_set_geometry(OpContext& ctx) {
         }
     }
     paths.push_back(geometry::PathSet{std::move(outline), {}});
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     ctx.stack.execute(std::make_unique<commands::SetVectorPathsCommand>(
                           target.vector, std::move(paths), "Remplacer le contour"),
                       ctx.project);
@@ -674,6 +739,7 @@ OpStatus op_set_geometry(OpContext& ctx) {
                 {"vector_id", target.vector.value},
                 {"dropped_pieces", dropped_pieces},
                 {"dropped_holes", dropped_holes}};
+    attach_bar_report(result, ctx.project, bars_before, {target.vector});
     if (const auto b = commands::objects_bounds(ctx.project, {target.vector})) {
         result["bounds_mm"] = bounds_json(*b);
     }
@@ -789,6 +855,7 @@ OpStatus op_merge(OpContext& ctx) {
     }
 
     const auto before_emb = embroidery_ids(ctx.project);
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     auto made = commands::make_boolean_command(
         ctx.project, op, vectors,
         Micrometers{static_cast<std::int32_t>(std::lround(weld_mm * 1000.0))});
@@ -826,6 +893,7 @@ OpStatus op_merge(OpContext& ctx) {
         if (const auto b = commands::objects_bounds(ctx.project, {kept_vector})) {
             result["bounds_mm"] = bounds_json(*b);
         }
+        attach_bar_report(result, ctx.project, bars_before, {kept_vector});
     }
     return OpStatus::success(std::move(result));
 }
@@ -926,9 +994,12 @@ OpStatus op_remove_holes(OpContext& ctx) {
         return refused(made.error.empty() ? "aucun trou à retirer" : made.error);
     }
     const std::size_t removed = made.resulting_objects;
+    const BarSnapshot bars_before = snapshot_bars(ctx.project);
     ctx.stack.execute(std::move(made.command), ctx.project);
-    return OpStatus::success(json{
-        {"id", shape_id(target)}, {"vector_id", target.vector.value}, {"holes_removed", removed}});
+    json result{
+        {"id", shape_id(target)}, {"vector_id", target.vector.value}, {"holes_removed", removed}};
+    attach_bar_report(result, ctx.project, bars_before, {target.vector});
+    return OpStatus::success(std::move(result));
 }
 
 OpStatus op_fill_block_holes(OpContext& ctx) {
@@ -1035,7 +1106,8 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
         }
         for (const auto& [key, value] : g.items()) {
             (void)value;
-            if (key != "anchor_mm" && key != "angle_deg" && key != "absolute" && key != "path_mm") {
+            if (key != "anchor_mm" && key != "angle_deg" && key != "absolute" && key != "path_mm" &&
+                key != "bar_end_mm" && key != "id" && key != "origin" && key != "terminal") {
                 return usage(where + " : clé inconnue « " + key + " »");
             }
         }
@@ -1054,8 +1126,10 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
             guide.angle = Angle{wrap_half_pi(std::atan2(end.y.value - guide.anchor.y.value,
                                                         end.x.value - guide.anchor.x.value))};
             guide.absolute = true;
-        } else if (!g.contains("anchor_mm") || !g.contains("angle_deg")) {
-            return usage(where + " : « path_mm » ou « anchor_mm » et « angle_deg » requis");
+        } else if (!g.contains("anchor_mm") ||
+                   (!g.contains("angle_deg") && !g.contains("bar_end_mm"))) {
+            return usage(where + " : « path_mm », « anchor_mm » et « angle_deg », ou « anchor_mm » "
+                                 "et « bar_end_mm » requis");
         }
         if (const auto anchor = g.find("anchor_mm"); anchor != g.end()) {
             if (auto st = point_from(*anchor, where + ".anchor_mm", guide.anchor); !st.ok) {
@@ -1078,7 +1152,45 @@ OpStatus read_guides(const OpContext& ctx, std::vector<document::AutoSatinGuide>
             }
             guide.absolute = g["absolute"].get<bool>();
         }
+        // SATIN-DIR-01 : mêmes clés que le champ « guides » de set_params et qu'inspect.
+        if (const auto id = g.find("id"); id != g.end()) {
+            if (!id->is_number_unsigned()) {
+                return usage(where + ".id : entier positif attendu");
+            }
+            guide.id = id->get<std::uint32_t>();
+        }
+        if (const auto origin = g.find("origin"); origin != g.end()) {
+            if (!origin->is_string() || (*origin != "manual" && *origin != "automatic")) {
+                return usage(where + ".origin : « manual » ou « automatic » attendu");
+            }
+            guide.origin = *origin == "automatic" ? document::GuideOrigin::Automatic
+                                                  : document::GuideOrigin::Manual;
+        }
+        if (const auto terminal = g.find("terminal"); terminal != g.end()) {
+            if (!terminal->is_boolean()) {
+                return usage(where + ".terminal : booléen attendu");
+            }
+            guide.terminal = terminal->get<bool>();
+        }
+        if (const auto end = g.find("bar_end_mm"); end != g.end()) {
+            if (g.contains("path_mm")) {
+                return usage(where + " : « bar_end_mm » exclut « path_mm »");
+            }
+            Vec2um b{};
+            if (auto st = point_from(*end, where + ".bar_end_mm", b); !st.ok) {
+                return st;
+            }
+            auto bar = make_satin_dir_bar(guide.anchor, b, 0U, guide.origin, guide.terminal);
+            if (!bar) {
+                return usage(where + " : " + bar.error().message);
+            }
+            bar->id = guide.id;
+            guide = std::move(*bar);
+        }
         out.push_back(guide);
+    }
+    if (auto ids = assign_satin_dir_guide_ids(out); !ids) {
+        return usage("argument « guides » : " + ids.error().message);
     }
     return OpStatus::success();
 }
@@ -1118,8 +1230,9 @@ OpStatus op_auto_satin(OpContext& ctx) {
                                 ? document::parse_auto_satin_strategy(it->get<std::string>())
                                 : std::nullopt;
         if (!parsed) {
-            return usage("argument « strategy » : « skeleton », « parallel_sweep » ou "
-                         "« medial_axis », « guided_satin » ou « best » attendu");
+            return usage("argument « strategy » : « skeleton », « parallel_sweep », "
+                         "« medial_axis », « guided_satin », « directional_satin » ou « best » "
+                         "attendu");
         }
         request.strategy = *parsed;
     }
@@ -1380,9 +1493,12 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
           false, ""},
          {"strategy", "string", "",
           "méthode : parallel_sweep (balayage parallèle, défaut), skeleton, medial_axis "
-          "(axe médian vectoriel), guided_satin (guide courbe) ou best (essaie tout et garde "
-          "la mieux couverte ; sur un satin existant, seuls la méthode et l'axe changent)",
-          false, "skeleton | parallel_sweep | medial_axis | guided_satin | best"},
+          "(axe médian vectoriel), guided_satin (guide courbe), directional_satin (barreaux "
+          "bord à bord imposés, `guides` avec `bar_end_mm`) ou best (essaie tout sauf le "
+          "directionnel et garde la mieux couverte ; sur un satin existant, seuls la méthode "
+          "et l'axe changent)",
+          false,
+          "skeleton | parallel_sweep | medial_axis | guided_satin | directional_satin | best"},
          {"sweep_angle_deg", "number", "°",
           "balayage parallèle : angle des traversées (défaut : automatique)", false,
           "[-360 ; 360]"},

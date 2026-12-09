@@ -39,6 +39,16 @@ struct SamplerParams {
     double converge_keep{0.1};
     // Corde > garde × rayon inscrit : écrêtée et comptée en diagnostic.
     double radius_guard{2.5};
+    // Vitesse maximale de rotation des traversées le long de l'axe (°/mm), appliquée par le
+    // solveur commun d'orientation (orientation_solver.hpp, SATIN-ORIENT-01) sur une grille de
+    // 0,1 mm, guides compris (ancres exactes). 0 : pas de régularisation (comportement antérieur).
+    double max_rate_deg_per_mm{0.0};
+    // Borne plus stricte là où la colonne est large : κ / r (rad/mm, r = rayon inscrit en mm).
+    // Au-delà, deux traversées voisines se croisent avant le bord. 0 : désactivée.
+    double converge_rate_factor{0.0};
+    // La borne suit la courbure de l'axe là où son rayon de courbure dépasse ce multiple de la
+    // demi-largeur locale (la perpendiculaire y reste valide). 0 : borne absolue partout.
+    double follow_curve_radius_ratio{1.5};
 };
 
 // Une traversée calculée. `a` est du côté droit de l'axe (−n), `b` du côté gauche.
@@ -57,6 +67,13 @@ struct SamplerDiagnostics {
     int too_short{0};         // corde < min_chord_um, non émise
     int clamped_angle{0};     // g ramené pour respecter min_sin
     int radius_guard_hits{0}; // corde anormalement longue pour le rayon inscrit
+    // Régularisation de l'orientation (si max_rate_deg_per_mm > 0) : stations de la grille
+    // déplacées, plus grand écart à l'orientation souhaitée, guides incompatibles avec la borne
+    // (borne relevée entre eux au minimum nécessaire, jamais violée en silence).
+    int orientation_adjusted{0};
+    double orientation_max_deviation_deg{0.0};
+    int orientation_conflicts{0};
+    double orientation_conflict_rate_deg_per_mm{0.0};
 };
 
 struct SamplerResult {

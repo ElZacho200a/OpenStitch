@@ -101,6 +101,10 @@ std::uint64_t summary_key(const document::VectorObject& source,
         mix(g.anchor.y.value);
         mix(static_cast<std::int64_t>(std::llround(g.angle.radians * 1e6)));
         mix(g.absolute ? 1 : 0);
+        if (g.bar_end) {
+            mix(g.bar_end->x.value);
+            mix(g.bar_end->y.value);
+        }
         for (const Vec2um& point : g.path) {
             mix(point.x.value);
             mix(point.y.value);
@@ -728,6 +732,11 @@ void MainWindow::changeAutoSatinGuide(ObjectId id, int index, double angleDeg, b
     }
     document::AutoSatinParams params = *sat;
     auto& guide = params.guides[static_cast<std::size_t>(index)];
+    // Barreau directionnel (SATIN-DIR-01) : son angle est la direction de ses extrémités, il ne
+    // s'édite pas par une valeur d'angle (sinon le contrat angle = A → B serait rompu).
+    if (guide.bar_end) {
+        return;
+    }
     const Angle next{wrap_half_pi(angleDeg * std::numbers::pi / 180.0)};
     if (guide.angle.radians == next.radians && guide.absolute == absolute) {
         return;
@@ -898,6 +907,9 @@ void MainWindow::renderAutoSatinOverlay(const document::EmbroideryObject& obj,
                 const Vec2um to = toModel(released);
                 if (s->guides[gi].anchor == to) {
                     return; // clic sans déplacement : aucun historique fantôme
+                }
+                if (s->guides[gi].bar_end) {
+                    return; // barreau directionnel : édité par ses deux extrémités (Studio, L3)
                 }
                 auto next = *s;
                 next.guides[gi].anchor = to;

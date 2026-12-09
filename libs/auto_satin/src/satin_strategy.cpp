@@ -49,6 +49,8 @@ std::string_view strategy_id(SatinStrategy strategy) {
         return "medial_axis";
     case SatinStrategy::Guided:
         return "guided_satin";
+    case SatinStrategy::Directional:
+        return "directional_satin";
     }
     return "skeleton";
 }
@@ -63,10 +65,14 @@ std::string_view strategy_label(SatinStrategy strategy) {
         return "Axe médian vectoriel";
     case SatinStrategy::Guided:
         return "Satin guidé";
+    case SatinStrategy::Directional:
+        return "Satin directionnel";
     }
     return "Squelette";
 }
 
+// Méthodes qui se lancent sans donnée utilisateur : le satin directionnel exige des barreaux et
+// n'y figure donc pas (banc `satin-compare`, comparateurs automatiques).
 std::vector<SatinStrategy> available_strategies() {
     return {SatinStrategy::Skeleton, SatinStrategy::ParallelSweep, SatinStrategy::MedialAxis,
             SatinStrategy::Guided};

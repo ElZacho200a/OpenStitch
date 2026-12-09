@@ -4,11 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <tuple>
+#include <variant>
 
 #include "document_session.hpp"
 #include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
+#include "openstitch/commands/satin_guide_follow.hpp"
 #include "openstitch/commands/vector_path_commands.hpp"
 #include "openstitch/geometry/node_transform.hpp"
 #include "openstitch/geometry/polyline.hpp"
@@ -53,6 +56,27 @@ constexpr double kMaxCoordMm = 1000.0;
         return project.findObject(ObjectId{objectId}); // forme vectorielle non convertie
     }
     return project.findObject(object->source_vector);
+}
+
+// Barreaux de satin directionnel restés trop loin du contour modifié (SATIN-DIR-01 L4) : la
+// commande les a laissés tels quels ; phrase à montrer, vide s'il n'y en a pas.
+[[nodiscard]] std::string satinBarNotice(const document::Project& project, ObjectId vector) {
+    const auto* source = project.findObject(vector);
+    if (source == nullptr) {
+        return {};
+    }
+    std::vector<commands::SatinGuideFollowReport> reports;
+    for (const auto& emb : project.embroidery_objects) {
+        const auto* params = std::get_if<document::AutoSatinParams>(&emb.params);
+        if (emb.source_vector != vector || params == nullptr) {
+            continue;
+        }
+        auto check = commands::reassociate_satin_bars(*params, source->paths);
+        if (!check.invalidated.empty()) {
+            reports.push_back({emb.id, {}, std::move(check.invalidated)});
+        }
+    }
+    return commands::describe_satin_guide_follow(reports);
 }
 
 [[nodiscard]] bool sameChain(const std::vector<NodeRef>& nodes) {
@@ -297,8 +321,9 @@ ServiceResult moveNodes(DocumentSession& session, std::uint64_t objectId,
     if (!made.command) {
         return {false, made.error.empty() ? "Déplacement impossible." : made.error};
     }
+    const ObjectId vectorId = vector->id;
     session.execute(std::move(made.command));
-    return {true, {}};
+    return {true, satinBarNotice(session.project(), vectorId)};
 }
 
 std::optional<SegmentHit> nearestSegment(const NodeView& view, PointMm at, double maxDistMm) {
@@ -555,7 +580,11 @@ ServiceResult moveTangent(DocumentSession& session, std::uint64_t objectId, cons
         return {true, {}}; // la poignée n'a pas bougé : aucun pas d'annulation inutile
     }
     session.execute(std::move(composite));
-    return {true, {}};
+    const auto* edited = satinOf(session.project(), objectId) == nullptr
+                             ? sourceOf(session.project(), objectId)
+                             : nullptr;
+    return {true,
+            edited != nullptr ? satinBarNotice(session.project(), edited->id) : std::string{}};
 }
 
 ServiceResult deleteNodes(DocumentSession& session, std::uint64_t objectId,
@@ -606,8 +635,9 @@ ServiceResult deleteNodes(DocumentSession& session, std::uint64_t objectId,
         composite->add(std::make_unique<commands::RemoveNodeCommand>(
             vector->id, document::NodeRef{n.set, n.path, n.node}));
     }
+    const ObjectId vectorId = vector->id;
     session.execute(std::move(composite));
-    return {true, {}};
+    return {true, satinBarNotice(session.project(), vectorId)};
 }
 
 namespace {
@@ -773,9 +803,10 @@ ServiceResult removeHoleOfNode(DocumentSession& session, std::uint64_t objectId,
     std::vector<geometry::PathSet> sets = vector->paths;
     auto& holes = sets[node.set].holes;
     holes.erase(holes.begin() + static_cast<std::ptrdiff_t>(node.path - 1));
+    const ObjectId vectorId = vector->id;
     session.execute(std::make_unique<commands::SetVectorPathsCommand>(vector->id, std::move(sets),
                                                                       "Supprimer un trou"));
-    return {true, {}};
+    return {true, satinBarNotice(session.project(), vectorId)};
 }
 
 ServiceResult reshapeSegment(DocumentSession& session, std::uint64_t objectId,
@@ -793,8 +824,9 @@ ServiceResult reshapeSegment(DocumentSession& session, std::uint64_t objectId,
     if (!made.command) {
         return {false, made.error.empty() ? "Remodelage impossible." : made.error};
     }
+    const ObjectId vectorId = vector->id;
     session.execute(std::move(made.command));
-    return {true, {}};
+    return {true, satinBarNotice(session.project(), vectorId)};
 }
 
 } // namespace openstitch::desktop_v2

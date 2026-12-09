@@ -14,11 +14,13 @@ add_library(openstitch_auto_satin
     src/chord.cpp
     src/axis.cpp
     src/axis_sampler.cpp
+    src/orientation_solver.cpp
     src/skeleton_satin.cpp
     src/coverage.cpp
     src/medial_axis.cpp
     src/parallel_sweep.cpp
     src/guided_satin.cpp
+    src/directional_satin.cpp
     src/satin_strategy.cpp
 )
 add_library(openstitch::auto_satin ALIAS openstitch_auto_satin)
