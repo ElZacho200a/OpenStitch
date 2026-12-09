@@ -481,14 +481,19 @@ int main(int argc, char** argv) {
         });
     }
 #endif
+    QString startupPath;
     if (!parser.positionalArguments().isEmpty()) {
-        files.openPath(QDir::current().absoluteFilePath(parser.positionalArguments().first()));
+        startupPath = QDir::current().absoluteFilePath(parser.positionalArguments().first());
     } else if (!parser.isSet(QStringLiteral("screenshot"))) {
         // Session restore: reopen the file left open at the last quit, if it still exists.
         const auto last = prefs.session().value(QStringLiteral("file")).toString();
         if (!last.isEmpty() && QFileInfo::exists(last)) {
-            files.openPath(last);
+            startupPath = last;
         }
+    }
+    if (!startupPath.isEmpty()) {
+        files.openPath(startupPath);
+        window->setProperty("startupOpening", controller.busy() || files.busy());
     }
     std::unique_ptr<FrameProbe> probe;
     if (parser.isSet(QStringLiteral("frame-stats"))) {

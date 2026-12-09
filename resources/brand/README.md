@@ -31,6 +31,21 @@ Couleurs de base sur fond clair : Nuit `#10132F`, Violet `#7118E8`, Orchidée 
 
 Les versions monochromes servent de point de départ à la numérisation. Les [motifs d’essai de 50 et 100 mm](motif/README.md) comprennent les OSP éditables, les DST, les aperçus et les réglages. L’essai sur tissu permettra d’ajuster la compensation et les réserves.
 
+## Communication
+
+Utiliser la signature horizontale comme bannière, l’icône Neo à 512 px comme avatar et l’ICO comme favicon multi-résolutions. La [variante textile en couleurs](communication/embleme-textile.png) est un rendu du moteur OpenStitch destiné à l’illustration. Elle utilise une copie du projet 100 mm et un [lot de réglages visuels](communication/palette-illustration.json). Ajouter la marge de protection autour du rendu dans le support final.
+
+Pour la régénérer depuis ce dossier :
+
+```powershell
+openstitch-cli project apply motif/openstitch-100mm.osp communication/palette-illustration.json -o illustration-textile.osp
+openstitch-cli project render illustration-textile.osp -o communication/embleme-textile.png --px-per-mm 7 --fabric '#F7F5F9' --thread-mm 0.35
+```
+
+## Démarrage de Studio
+
+Quand Studio ouvre ou restaure un fichier au démarrage et que le chargement dépasse 120 ms, le fil se dessine pendant que le document se charge. L’aiguille et les ventouses apparaissent à la fin de l’animation. Le panneau disparaît dès que l’ouverture est terminée. Le réglage de réduction des mouvements utilise directement l’emblème statique.
+
 ## Régénérer les exports
 
 Depuis la racine du dépôt, dans un environnement Python isolé :

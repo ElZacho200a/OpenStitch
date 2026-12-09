@@ -96,7 +96,7 @@ endif()
 
 set(studio_qml_files
     qml/Main.qml qml/HistoryPanel.qml qml/Theme.qml qml/StudioButton.qml qml/StudioIcon.qml
-    qml/StudioBrand.qml
+    qml/StudioBrand.qml qml/StudioStartupBrand.qml
     qml/StudioLabel.qml qml/StudioPanel.qml qml/StudioToolTip.qml qml/StudioTextField.qml
     qml/StudioCheckBox.qml qml/StudioSwitch.qml qml/StudioSlider.qml qml/StudioSpinBox.qml
     qml/StudioComboBox.qml qml/StudioCard.qml qml/ThemedSurface.qml qml/StudioPopupBackground.qml
@@ -129,8 +129,15 @@ add_executable(openstitch_v2_studio WIN32 main.cpp)
 set_target_properties(openstitch_v2_studio PROPERTIES OUTPUT_NAME openstitch)
 target_link_libraries(openstitch_v2_studio PRIVATE openstitch::studio_ui openstitch::warnings)
 set(studio_brand_dir "${PROJECT_SOURCE_DIR}/resources/brand/exports")
+set(studio_startup_brand_files)
+foreach(theme neo abysse marin clair)
+    list(APPEND studio_startup_brand_files
+        "${studio_brand_dir}/demarrage-embleme-${theme}.png"
+        "${studio_brand_dir}/demarrage-fil-${theme}.png")
+endforeach()
 qt_add_resources(openstitch_studio_ui studio_brand PREFIX "/studio/brand"
     BASE "${studio_brand_dir}" FILES
+        ${studio_startup_brand_files}
         "${studio_brand_dir}/icone-neo-16.png"
         "${studio_brand_dir}/icone-neo-24.png"
         "${studio_brand_dir}/icone-neo-32.png"

@@ -133,6 +133,17 @@ def document_icon():
     return root
 
 
+def splash_mark(name, thread_only=False):
+    _, ink, *stops = THEMES[name]
+    root = mark("minimal", ink, stops)
+    if thread_only:
+        paths = {path.get("id"): path for path in root.findall(f"{{{NS}}}path")}
+        root.remove(paths["needle"])
+        outer, _, _ = paths["tentacle"].get("d").partition("Z")
+        paths["tentacle"].set("d", outer + "Z")
+    return root
+
+
 def serialize(root):
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode") + "\n"
@@ -223,6 +234,11 @@ def generate(output):
     for theme in ("abysse", "marin", "clair"):
         name = f"icone-{theme}"
         render(documents[name], 64).save(output / f"{name}-64.png")
+    for theme in THEMES:
+        for layer, thread_only in (("fil", True), ("embleme", False)):
+            render(serialize(splash_mark(theme, thread_only)), 256).save(
+                output / f"demarrage-{layer}-{theme}.png"
+            )
     preview(documents, output / "planche-recette.png")
 
 

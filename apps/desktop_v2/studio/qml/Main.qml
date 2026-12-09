@@ -99,6 +99,10 @@ Window {
     }
     readonly property var spaceIds: ["image", "segmentation", "vector", "points"]
     property string workspaceNotice: ""
+    property bool startupOpening: false
+    readonly property bool startupBusy: studio.busy
+        || (typeof files !== "undefined" && files !== null && files.busy)
+    onStartupBusyChanged: if (!startupBusy) startupOpening = false
     property string feedbackText: ""
     property string feedbackTone: "info"
     property bool saveConfirmed: false
@@ -916,6 +920,12 @@ Window {
             }
         }
     }
+    StudioStartupBrand {
+        anchors.fill: parent
+        z: 90
+        opening: window.startupOpening
+    }
+
     // Non-modal feedback: does not capture mouse events or keyboard input.
     Rectangle {
         id: feedbackToast
