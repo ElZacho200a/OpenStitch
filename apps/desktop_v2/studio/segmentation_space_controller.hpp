@@ -30,6 +30,12 @@ class SegmentationSpaceController : public QObject {
     Q_OBJECT
     Q_PROPERTY(double opacity READ opacity WRITE setOpacity NOTIFY displayChanged)
     Q_PROPERTY(bool contours READ contours WRITE setContours NOTIFY displayChanged)
+    // Filtre d'affichage (vue seule) : palette {rgb, color, count, shown} et plage d'aire en mm².
+    Q_PROPERTY(QVariantList colors READ colors NOTIFY filterChanged)
+    Q_PROPERTY(double minArea READ minArea WRITE setMinArea NOTIFY filterChanged)
+    Q_PROPERTY(double maxArea READ maxArea WRITE setMaxArea NOTIFY filterChanged)
+    Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY filterChanged)
+    Q_PROPERTY(QVariantList hiddenIds READ hiddenIds NOTIFY filterChanged)
     Q_PROPERTY(bool hasSegmentation READ hasSegmentation NOTIFY stageChanged)
     Q_PROPERTY(int regionCount READ regionCount NOTIFY stageChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY stageChanged)
@@ -53,6 +59,15 @@ public:
     void setOpacity(double value);
     [[nodiscard]] bool contours() const { return contours_; }
     void setContours(bool value);
+    [[nodiscard]] QVariantList colors() const;
+    [[nodiscard]] double minArea() const { return filter_.minAreaMm2; }
+    void setMinArea(double value);
+    [[nodiscard]] double maxArea() const { return filter_.maxAreaMm2; }
+    void setMaxArea(double value);
+    [[nodiscard]] int hiddenCount() const;
+    [[nodiscard]] QVariantList hiddenIds() const;
+    Q_INVOKABLE void toggleColor(int rgb);
+    Q_INVOKABLE void resetFilter();
     [[nodiscard]] bool hasSegmentation() const;
     [[nodiscard]] int regionCount() const;
     [[nodiscard]] int selectedCount() const { return regions_.selectedCount(); }
@@ -89,8 +104,15 @@ signals:
     void stageChanged();
     void confirmChanged();
     void layerChanged();
+    void filterChanged();
 
 private:
+    void applyFilter();
+    // Une région masquée n'est jamais sélectionnée : fusionner l'invisible serait un piège.
+    void dropHiddenSelection();
+    RegionFilter filter_;
+    bool filterDirty_{false};
+    bool dropping_{false};
     void scheduleRefresh();
     void refresh();
     void publish();

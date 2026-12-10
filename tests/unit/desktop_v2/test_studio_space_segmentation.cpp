@@ -291,6 +291,113 @@ private slots:
         QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 
+    // --- filtre d'affichage ---------------------------------------------------------------
+    void colorAndAreaFilterHideRegionsAndDropTheirSelection() {
+        Rig rig;
+        open(rig);
+        const int fill = rig.space.fillRebuilds();
+        QVERIFY(rig.space.colors().size() >= 2);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(20, 20).toPoint());
+        QTRY_COMPARE(rig.regions.selectedCount(), 1);
+
+        // Aire minimale au-delà de l'image : tout est masqué, la sélection tombe.
+        rig.space.setMinArea(1e9);
+        QCOMPARE(rig.space.hiddenCount(), rig.space.regionCount());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        QTRY_COMPARE(rig.space.fillRebuilds(), fill + 1);
+        QCOMPARE(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha(), 0);
+
+        rig.space.resetFilter();
+        QCOMPARE(rig.space.hiddenCount(), 0);
+        QTRY_VERIFY(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha() > 0);
+
+        // Masquer la couleur du bloc rouge : lui seul disparaît et le clic ne le prend plus.
+        int red = -1;
+        for (const auto& value : rig.space.colors()) {
+            const auto entry = value.toMap();
+            const QColor color(entry.value("color").toString());
+            if (color.red() > 150 && color.green() < 100) {
+                red = entry.value("rgb").toInt();
+            }
+        }
+        QVERIFY(red >= 0);
+        rig.space.toggleColor(red);
+        QTRY_COMPARE(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha(), 0);
+        QVERIFY(rig.canvas()->regionLayer()->fill.pixelColor(120, 20).alpha() > 0);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(20, 20).toPoint());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+
+        // La liste suit le filtre, et aucun chemin ne resélectionne une région masquée.
+        const int hidden = rig.space.hiddenCount();
+        QVERIFY(hidden >= 1);
+        auto* list = rig.named("regionList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), rig.space.regionCount() - hidden);
+        rig.regions.selectRegion(rig.space.hiddenIds().front().toDouble());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        rig.space.resetFilter();
+        QTRY_COMPARE(list->property("count").toInt(), rig.space.regionCount());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    // Mêmes filtres, mais par les contrôles à l'écran : pastille, champ d'aire, boutons.
+    void filterControlsWorkByClicking() {
+        Rig rig;
+        open(rig);
+        const int total = rig.space.regionCount();
+        const auto click = [&rig](const QString& name) {
+            auto* item = rig.named(name.toUtf8().constData());
+            QVERIFY2(item && item->isVisible() && item->isEnabled(), qPrintable(name));
+            const QPointF centre(item->width() / 2.0, item->height() / 2.0);
+            QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(centre).toPoint());
+        };
+        const auto shoot = [&rig](const QString& name) {
+            const QString dir = qEnvironmentVariable("OPENSTITCH_UI_SHOT");
+            if (!dir.isEmpty()) {
+                QTest::qWait(400);
+                rig.window->grabWindow().save(dir + "/" + name + ".png");
+            }
+        };
+        const QString first = QStringLiteral("regionColor") +
+                              rig.space.colors().front().toMap().value("color").toString();
+        QTRY_VERIFY(rig.named(first.toUtf8().constData()) != nullptr);
+        // L'aperçu en direct (actif par défaut) recouvre les régions : filtrer doit le fermer.
+        QTRY_VERIFY_WITH_TIMEOUT(rig.images.segPreviewActive(), 10'000);
+        shoot(QStringLiteral("avant"));
+
+        click(first);
+        QVERIFY(!rig.images.segPreviewActive());
+        QTRY_VERIFY(rig.canvas()->layers().value("regions").toBool());
+        QTRY_VERIFY(rig.space.hiddenCount() > 0);
+        QTRY_VERIFY(rig.named("regionHiddenCount")->isVisible());
+        shoot(QStringLiteral("couleur-masquee"));
+        click(QStringLiteral("regionFilterReset"));
+        QTRY_COMPARE(rig.space.hiddenCount(), 0);
+
+        // Saisie clavier dans « Aire min ».
+        click(QStringLiteral("regionMinArea"));
+        QTest::keyClick(rig.window, Qt::Key_A, Qt::ControlModifier);
+        for (int i = 0; i < 7; ++i) {
+            QTest::keyClick(rig.window, Qt::Key_9);
+        }
+        QTest::keyClick(rig.window, Qt::Key_Return);
+        QTRY_VERIFY(rig.space.minArea() > 0.0);
+        QTRY_COMPARE(rig.space.hiddenCount(), total);
+        shoot(QStringLiteral("aire-min"));
+        click(QStringLiteral("regionFilterReset"));
+        QTRY_COMPARE(rig.space.hiddenCount(), 0);
+        QCOMPARE(rig.named("regionMinArea")->property("value").toInt(), 0);
+
+        click(QStringLiteral("regionLayerRegions"));
+        QTRY_VERIFY(!rig.canvas()->layers().value("regions").toBool());
+        click(QStringLiteral("regionLayerRegions"));
+        QTRY_VERIFY(rig.canvas()->layers().value("regions").toBool());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
     // --- sélection au clic ----------------------------------------------------------------
     void clickSelectsRegionsAndSyncsTheList() {
         Rig rig;
