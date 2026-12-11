@@ -6,6 +6,9 @@
 
 #include <QSettings>
 
+#include <QColor>
+#include <functional>
+#include <map>
 #include <set>
 
 #include <algorithm>
@@ -252,6 +255,7 @@ ImageController::ImageController(StudioController& studio, QObject* parent)
                 emit imagesChanged();
             }
         }
+        syncPaletteFromDocument(kind == ChangeKind::Replaced);
         scheduleRefresh();
     });
     scheduleRefresh();
@@ -435,7 +439,29 @@ QVariantMap ImageController::segmentationDefaults() const {
 }
 
 QVariantMap ImageController::lastSegmentationOptions() const {
-    return lastSegmentationOptions_.isEmpty() ? segmentationDefaults() : lastSegmentationOptions_;
+    QVariantMap options =
+        lastSegmentationOptions_.isEmpty() ? segmentationDefaults() : lastSegmentationOptions_;
+    // La palette est celle qui est APPLIQUÉE au document (elle survit à la fermeture et suit
+    // l'annulation), pas celle de la dernière demande.
+    options.remove(QStringLiteral("references"));
+    if (const auto& palette = studio_.session().project().imageSource().palette) {
+        QVariantList references;
+        for (const auto& r : palette->references) {
+            const auto hex = [](const segmentation::PaletteRgb& c) {
+                return QColor(c[0], c[1], c[2]).name();
+            };
+            QStringList samples;
+            for (const auto& s : r.samples) {
+                samples << hex(s);
+            }
+            references.push_back(QVariantMap{{QStringLiteral("id"), r.id},
+                                             {QStringLiteral("rgb"), hex(r.rgb)},
+                                             {QStringLiteral("samples"), samples}});
+        }
+        options.insert(QStringLiteral("references"), references);
+        options.insert(QStringLiteral("max_colors"), palette->max_colors);
+    }
+    return options;
 }
 
 void ImageController::setMessage(const QString& text, bool error) {
@@ -609,6 +635,7 @@ segmentation::SegmentationOptions ImageController::optionsFrom(const QVariantMap
     if (chosen.fine_structures) {
         options.fine_structures = segmentation::FineStructureOptions{};
     }
+    options.references = chosen.references;
     return options;
 }
 
@@ -656,13 +683,21 @@ void ImageController::previewSegmentation(const QVariantMap& optionsMap) {
                 QImage(r->rgba.data(), r->width, r->height, r->width * 4, QImage::Format_RGBA8888)
                     .copy());
             segPreview_ = true;
-            std::set<std::uint32_t> previewColours;
+            std::map<std::uint32_t, std::size_t> previewColours;
             for (std::size_t i = 0; i + 3 < r->rgba.size(); i += 4) {
                 if (r->rgba[i + 3] != 0) {
-                    previewColours.insert((static_cast<std::uint32_t>(r->rgba[i]) << 16) |
-                                          (static_cast<std::uint32_t>(r->rgba[i + 1]) << 8) |
-                                          r->rgba[i + 2]);
+                    ++previewColours[(static_cast<std::uint32_t>(r->rgba[i]) << 16) |
+                                     (static_cast<std::uint32_t>(r->rgba[i + 1]) << 8) |
+                                     r->rgba[i + 2]];
                 }
+            }
+            std::vector<std::pair<std::uint32_t, std::size_t>> byArea(previewColours.begin(),
+                                                                      previewColours.end());
+            std::ranges::stable_sort(byArea, std::greater{},
+                                     &std::pair<std::uint32_t, std::size_t>::second);
+            previewColors_.clear();
+            for (const auto& [colour, area] : byArea) {
+                previewColors_ << QStringLiteral("#%1").arg(colour, 6, 16, QLatin1Char('0'));
             }
             segInfo_ = QStringLiteral("%1 régions, %2 couleurs, la plus petite %3 px (%4 s)")
                            .arg(r->regions)
@@ -684,6 +719,7 @@ void ImageController::cancelSegmentationPreview() {
     if (segPreview_) {
         segPreview_ = false;
         segInfo_.clear();
+        previewColors_.clear();
         images_->set(QStringLiteral("segmentation"), {});
         ++imageRevision_;
         emit imagesChanged();
@@ -726,6 +762,11 @@ void ImageController::startSegmentation(const QVariantMap& optionsMap, bool allL
     cancelSegmentationPreview();
     const auto options = optionsFrom(optionsMap);
     const bool blendZones = segmentationSettingsFrom(optionsMap, {}).blend_zones;
+    // Palette épinglée enregistrée avec la segmentation (rien en zones de fondu).
+    std::optional<segmentation::SegmentationPalette> palette;
+    if (!blendZones && !options.references.empty()) {
+        palette = segmentation::SegmentationPalette{options.max_colors, options.references};
+    }
     // « Mettre à jour les formes » reprend ces réglages (zones de fondu comprises).
     lastSegmentationOptions_ = optionsMap;
     auto& session = studio_.session();
@@ -773,7 +814,7 @@ void ImageController::startSegmentation(const QVariantMap& optionsMap, bool allL
             }
             return result;
         },
-        [this, revision, allLayers](Result<SegmentedLayers>&& result) {
+        [this, revision, allLayers, palette](Result<SegmentedLayers>&& result) {
             applyTask_ = 0;
             setBusy(false);
             if (!result) {
@@ -798,6 +839,8 @@ void ImageController::startSegmentation(const QVariantMap& optionsMap, bool allL
                 for (auto& [source, seg] : result->layers) {
                     command->add(
                         std::make_unique<commands::SetSegmentationCommand>(std::move(seg), source));
+                    command->add(
+                        std::make_unique<commands::SetSegmentationPaletteCommand>(palette, source));
                 }
                 current.execute(std::move(command));
                 auto message = tr("%n calque(s) segmenté(s). Ctrl+Z pour annuler.", nullptr,
@@ -810,8 +853,12 @@ void ImageController::startSegmentation(const QVariantMap& optionsMap, bool allL
             } else {
                 auto& [source, seg] = result->layers.front();
                 const int regions = static_cast<int>(seg.region_count());
-                current.execute(
+                auto command = std::make_unique<commands::CompositeCommand>("Segmenter l'image");
+                command->add(
                     std::make_unique<commands::SetSegmentationCommand>(std::move(seg), source));
+                command->add(
+                    std::make_unique<commands::SetSegmentationPaletteCommand>(palette, source));
+                current.execute(std::move(command));
                 setMessage(tr("Image segmentée en %1 régions (Ctrl+Z pour annuler). Les objets "
                               "sont à régénérer.")
                                .arg(regions));
@@ -885,8 +932,13 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
             }
             auto outcome = std::move(*result);
             const int regions = static_cast<int>(outcome.segmentation.region_count());
-            current.execute(std::make_unique<commands::SetSegmentationCommand>(
+            auto command = std::make_unique<commands::CompositeCommand>("Segmenter l'image");
+            command->add(std::make_unique<commands::SetSegmentationCommand>(
                 std::move(outcome.segmentation), target));
+            // La segmentation IA n'est pas guidée : l'ancienne palette ne la décrit plus.
+            command->add(
+                std::make_unique<commands::SetSegmentationPaletteCommand>(std::nullopt, target));
+            current.execute(std::move(command));
             QString text = tr("%1 : image segmentée en %2 régions (Ctrl+Z pour annuler). Les "
                               "objets sont à régénérer.")
                                .arg(fromUtf8(outcome.engine_label))

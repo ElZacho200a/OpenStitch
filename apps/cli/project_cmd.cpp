@@ -46,6 +46,7 @@
 #include "openstitch/stitch_generation/overrides.hpp"
 
 namespace openstitch_cli {
+namespace segmentation = openstitch::segmentation;
 
 namespace po = openstitch::project_ops;
 namespace fs = std::filesystem;
@@ -334,6 +335,14 @@ void add_digitize_options(CLI::App* cmd, DigitizeOptionValues& v) {
         ->check(CLI::PositiveNumber);
     cmd->add_option("--max-colors", s.max_colors, "Nombre maximal de couleurs (défaut : 8)")
         ->check(CLI::Range(2, 64));
+    cmd->add_option(
+           "--keep-color", v.keepColors,
+           "Couleur « #RRGGBB » à conserver exactement (répétable, au plus --max-colors) ; "
+           "le reste est complété sans doublon")
+        ->check([](const std::string& text) {
+            return segmentation::parse_hex_color(text) ? std::string{}
+                                                       : std::string{"couleur #RRGGBB attendue"};
+        });
     cmd->add_option("--min-region-px", s.min_region_px,
                     "Taille minimale de région en px (défaut : 16)")
         ->check(CLI::PositiveNumber);
@@ -608,6 +617,14 @@ std::optional<int> expand_settings_profile(CLI::App& app, std::vector<std::strin
 
 void finalize_digitize_options(DigitizeOptionValues& v) {
     v.settings.profile_path = v.settingsPath;
+    v.settings.keep_colors.clear();
+    for (const auto& text : v.keepColors) {
+        if (const auto rgb = segmentation::parse_hex_color(text)) {
+            // Au-delà de `max_colors` le moteur refuse (message explicite).
+            (void)segmentation::add_pick(v.settings.keep_colors, *rgb, 64,
+                                         segmentation::PickDecision::KeepSeparate);
+        }
+    }
     const auto& b = v.skipBackground;
     v.settings.skip_background = (b == "auto" || b == "-1")   ? -1
                                  : (b == "yes" || b == "1")   ? 1

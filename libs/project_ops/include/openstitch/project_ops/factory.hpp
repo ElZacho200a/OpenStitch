@@ -92,6 +92,9 @@ struct DigitizeSettings {
     // quantifiée survivent au lissage et au nettoyage des petites régions
     // (`SegmentationOptions::fine_structures`). Sans effet en modes blend et stipple.
     bool fine_structures{false};
+    // SEG-PALETTE-01 : couleurs épinglées (`SegmentationOptions::references`). Sans effet en
+    // modes blend et stipple.
+    std::vector<segmentation::ColorReference> keep_colors;
     // Traitements d'image AVANT la segmentation (non destructifs : stockés dans
     // `project.imageSource().ops`, `original` reste la source). Opérations séparées par `+`,
     // chacune `nom[:arg[:arg…]]` : median[:1|2], bilateral[:1..3], flatten[:1..3], clahe[:C],

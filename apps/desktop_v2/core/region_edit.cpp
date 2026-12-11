@@ -961,6 +961,7 @@ Result<Regeneration> resegmentObjects(std::shared_ptr<const document::Project> p
     if (settings.fine_structures) {
         segOptions.fine_structures = segmentation::FineStructureOptions{};
     }
+    segOptions.references = settings.keep_colors;
     auto seg =
         settings.mode == "blend"
             ? segmentation::segment_blend_zones(working, project->imageSource().mm_per_px,
@@ -974,6 +975,11 @@ Result<Regeneration> resegmentObjects(std::shared_ptr<const document::Project> p
     }
     auto copy = std::make_shared<document::Project>(*project);
     copy->imageSource().segmentation = std::move(*seg);
+    copy->imageSource().palette.reset();
+    if (settings.mode != "blend" && !settings.keep_colors.empty()) {
+        copy->imageSource().palette =
+            segmentation::SegmentationPalette{settings.max_colors, settings.keep_colors};
+    }
     auto regenerated = regenerateObjects(copy, revision, working, settings, task);
     if (regenerated) {
         regenerated->objectsBefore = project->embroidery_objects.size();

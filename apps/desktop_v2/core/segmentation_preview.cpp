@@ -35,6 +35,11 @@ segmentImageSource(const document::ImageSource& source,
     if (task.cancelled()) {
         return cancelled_error();
     }
+    // Palette épinglée (SEG-PALETTE-01) : les couleurs du moteur sont définitives, comme dans
+    // l'aperçu. Les zones de fondu ont leurs propres couleurs : jamais guidées.
+    if (!blendZones && !options.references.empty()) {
+        return segmented;
+    }
     // Même couleur moyenne que l'opération `segment_image` (une seule passe sur l'image).
     segmentation::assign_region_mean_colors(*segmented, *working);
     // La couleur moyenne par région (bruit, anti-aliasing) peut faire exploser le nombre de

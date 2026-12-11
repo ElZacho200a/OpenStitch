@@ -6,6 +6,7 @@ add_library(openstitch_segmentation
     src/color_merge.cpp
     src/region_growing.cpp
     src/blend_zones.cpp
+    src/palette.cpp
 )
 add_library(openstitch::segmentation ALIAS openstitch_segmentation)
 
