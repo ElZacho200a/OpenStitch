@@ -229,6 +229,22 @@ Item {
             }
         }
 
+        // Pipette de palette : l'image de travail passe AU-DESSUS du rendu réaliste (qui recouvre la
+        // couche « image dessous »), pour qu'on voie la couleur qu'on prélève.
+        Image {
+            objectName: "paletteSourceOverlay"
+            visible: root.refPicking && livePreview.wMm > 0
+            enabled: false
+            cache: false
+            smooth: false
+            fillMode: Image.Stretch
+            source: visible ? "image://prepare/after?rev=" + imageTools.imageRevision : ""
+            width: livePreview.width
+            height: livePreview.height
+            x: livePreview.x
+            y: livePreview.y
+        }
+
         // Zones de détail peintes : incrustation orange posée à l'échelle de la caméra, au pas de
         // l'image de travail (comme l'aperçu ci-dessus). Visible tant qu'il y a un masque.
         Image {

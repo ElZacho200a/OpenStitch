@@ -38,6 +38,8 @@ SegmentationSpaceController::SegmentationSpaceController(StudioController& studi
     // l'onglet « Régions » montrent la même question et confirment la même action.
     connect(&regions_, &RegionController::confirmChanged, this,
             &SegmentationSpaceController::confirmChanged);
+    connect(&images_, &ImageController::imagesChanged, this,
+            &SegmentationSpaceController::publishSource);
     refresh();
 }
 
@@ -189,6 +191,7 @@ void SegmentationSpaceController::attach(QObject* canvas) {
     // sélection partagée devient la sélection de l'espace.
     (void)regions_.adoptSessionSelection();
     publish();
+    publishSource();
 }
 
 void SegmentationSpaceController::detach() {
@@ -196,6 +199,7 @@ void SegmentationSpaceController::detach() {
     regions_.setMergeTargetMode(false);
     if (auto* gpu = qobject_cast<GpuCanvas*>(canvas_.data())) {
         gpu->setRegionLayer(nullptr);
+        gpu->setSourceImage({});
     }
     canvas_.clear();
 }
@@ -428,6 +432,25 @@ void SegmentationSpaceController::refresh() {
 void SegmentationSpaceController::publish() {
     if (auto* gpu = qobject_cast<GpuCanvas*>(canvas_.data())) {
         gpu->setRegionLayer(layer_);
+    }
+}
+
+void SegmentationSpaceController::publishSource() {
+    const QImage image = images_.images()->get(QStringLiteral("after"));
+    const double mm = studio_.session().project().imageSource().mm_per_px.value;
+    const bool usable = !image.isNull() && mm > 0.0;
+    const qint64 key = usable ? image.cacheKey() : 0;
+    // Mêmes pixels à la même échelle : pas de texture à reconstruire.
+    if (key != sourceKey_ || (usable && (!source_.data || source_.data->mmPerPx != mm))) {
+        sourceKey_ = key;
+        source_.data =
+            usable ? std::make_shared<const SourceImageData>(SourceImageData{image, image, mm})
+                   : nullptr;
+        ++source_.dataRevision;
+        ++source_.viewRevision;
+    }
+    if (auto* gpu = qobject_cast<GpuCanvas*>(canvas_.data())) {
+        gpu->setSourceImage(source_);
     }
 }
 

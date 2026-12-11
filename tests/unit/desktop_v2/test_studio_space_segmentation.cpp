@@ -1900,6 +1900,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.named("palettePick") != nullptr, 5'000);
         QVERIFY(rig.press("palettePick"));
         QTRY_VERIFY(rig.images.palettePicking());
+        // Régions masquées sous la pipette : le canevas doit montrer l'image, pas un fond vide.
+        QVERIFY(rig.canvas()->layers().value(QStringLiteral("sourceImage")).toBool());
+        QTRY_VERIFY(rig.canvas()->sourceImage().data != nullptr);
+        QCOMPARE(rig.canvas()->sourceImage().data->after.size(), QSize(160, 120));
+        // Et au-dessus d'un éventuel rendu réaliste.
+        QTRY_VERIFY(rig.named("paletteSourceOverlay")->isVisible());
+        QTRY_VERIFY(rig.named("paletteSourceOverlay")->width() > 0);
         QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
                           rig.windowPos(120, 30).toPoint());
         QTRY_COMPARE(rig.images.paletteReferences().size(), 1);

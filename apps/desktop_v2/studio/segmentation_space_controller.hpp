@@ -13,6 +13,7 @@
 
 #include "image_controller.hpp"
 #include "layers/region_layer.hpp"
+#include "layers/source_image_layer.hpp"
 #include "region_controller.hpp"
 #include "studio_controller.hpp"
 
@@ -116,6 +117,8 @@ private:
     void scheduleRefresh();
     void refresh();
     void publish();
+    // « Image dessous » : l'image de travail dans la couche `sourceImage` du canevas.
+    void publishSource();
     void computeStage();
 
     StudioController& studio_;
@@ -139,6 +142,8 @@ private:
     QRect highlightBoundsPx_;
     std::vector<RegionPixelBounds> bounds_;
     std::shared_ptr<const RegionLayerData> layer_;
+    SourceImageView source_;
+    qint64 sourceKey_{0};
     int fillRebuilds_{0};
     int highlightRebuilds_{0};
 };
