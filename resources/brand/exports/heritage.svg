@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 340">
+  <title>OpenStitch — Héritage</title>
+  <defs>
+    <linearGradient id="thread" gradientUnits="userSpaceOnUse" x1="22" y1="250" x2="405" y2="163">
+      <stop stop-color="#7118E8" />
+      <stop offset=".52" stop-color="#B52DD7" />
+      <stop offset="1" stop-color="#F52D78" />
+    </linearGradient>
+  </defs>
+  <path id="grid" fill="none" stroke="#7118E8" stroke-opacity=".38" stroke-width="1.5" stroke-dasharray="6 5" d="M55 64 H316 M44 120 H328 M55 177 H316 M55 233 H316 M55 285 H316       M66 60 V286 M110 41 V308 M180 41 V310 M254 61 V286 M314 61 V286" />
+  <path id="needle" fill="#10132F" fill-rule="evenodd" d="M134 303 L250 32     C259 9 278 7 284 21 C288 29 285 38 281 47 L137 304 C134 309 132 307 134 303 Z     M235 98 L259 37 C263 28 271 27 273 33 C275 37 272 41 270 45     L245 99 C241 108 233 106 235 98 Z" />
+  <path id="loop" fill="#F52D78" d="M250 65 C215 57 190 68 176 85     C162 102 166 122 179 133 C183 136 187 132 183 129     C173 120 174 102 186 91 C202 76 222 72 246 76 Z     M269 70 C297 79 313 103 344 119 L340 128     C310 117 289 91 264 81 Z" />
+  <path id="tentacle" fill="url(#thread)" fill-rule="evenodd" d="M24 247     C70 197 101 199 149 210 C191 220 213 211 242 174     C276 131 315 111 345 119 C383 129 410 156 410 190     C410 234 378 264 343 269 C314 273 290 260 284 237     C278 217 288 198 308 191 C326 185 341 197 338 210     C337 216 332 219 327 218 C322 217 325 214 328 211     C333 204 324 199 316 200 C305 202 301 214 305 224     C309 238 326 239 342 235 C367 227 383 205 381 179     C379 156 360 138 337 134 C306 129 274 154 251 183     C220 223 195 234 146 222 C99 210 71 214 27 252 Z     M320 252 A11 7 0 1 0 342 252 A11 7 0 1 0 320 252 Z     M353 249 A12 8 -32 1 0 373 237 A12 8 -32 1 0 353 249 Z     M380 217 C383 211 389 208 393 210 C398 213 397 220 394 226     C390 232 385 235 380 232 C376 229 377 223 380 217 Z     M394 192 A4.5 9 5 1 0 403 192 A4.5 9 5 1 0 394 192 Z" />
+  <path id="handles" fill="none" stroke="#7118E8" stroke-opacity=".72" stroke-width="3.5" d="M23 249 L47 181 M338 125 L373 74" />
+  <g id="nodes" fill="#7118E8">
+    <circle cx="47" cy="181" r="8" />
+    <circle cx="373" cy="74" r="8" />
+    <g fill="#F7F5F9" stroke="#7118E8" stroke-width="4.5">
+      <rect x="14" y="240" width="18" height="18" rx="1.5" />
+      <rect x="166" y="214" width="18" height="18" rx="1.5" />
+      <rect x="329" y="116" width="18" height="18" rx="1.5" />
+    </g>
+  </g>
+</svg>

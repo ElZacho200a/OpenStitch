@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -66,6 +67,12 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("OpenStitch Studio"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1 experimental"));
+    QIcon appIcon;
+    for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+        appIcon.addFile(QStringLiteral(":/studio/brand/icone-neo-%1.png").arg(size),
+                        QSize(size, size));
+    }
+    QGuiApplication::setWindowIcon(appIcon);
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Prototype Qt Quick / canevas GPU OpenStitch"));
     parser.addHelpOption();
@@ -474,14 +481,19 @@ int main(int argc, char** argv) {
         });
     }
 #endif
+    QString startupPath;
     if (!parser.positionalArguments().isEmpty()) {
-        files.openPath(QDir::current().absoluteFilePath(parser.positionalArguments().first()));
+        startupPath = QDir::current().absoluteFilePath(parser.positionalArguments().first());
     } else if (!parser.isSet(QStringLiteral("screenshot"))) {
         // Session restore: reopen the file left open at the last quit, if it still exists.
         const auto last = prefs.session().value(QStringLiteral("file")).toString();
         if (!last.isEmpty() && QFileInfo::exists(last)) {
-            files.openPath(last);
+            startupPath = last;
         }
+    }
+    if (!startupPath.isEmpty()) {
+        files.openPath(startupPath);
+        window->setProperty("startupOpening", controller.busy() || files.busy());
     }
     std::unique_ptr<FrameProbe> probe;
     if (parser.isSet(QStringLiteral("frame-stats"))) {

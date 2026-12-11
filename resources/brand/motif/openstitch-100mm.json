@@ -1,0 +1,119 @@
+{
+  "schema": "openstitch.batch/1",
+  "operations": [
+    {
+      "op": "auto_satin",
+      "object": 5,
+      "spacing_mm": 0.45,
+      "strategy": "best"
+    },
+    {
+      "op": "auto_satin",
+      "object": 7,
+      "spacing_mm": 0.44,
+      "strategy": "best"
+    },
+    {
+      "op": "set_params",
+      "object": 6,
+      "params": {
+        "angle_deg": 67,
+        "row_spacing_mm": 0.45,
+        "stitch_length_mm": 2.8,
+        "inset_mm": 0,
+        "pull_compensation_mm": 0.14,
+        "underlay_edge": false,
+        "underlay_parallel": true,
+        "underlay_inset_mm": 0.55,
+        "underlay_spacing_mm": 2,
+        "hidden_underpath": true,
+        "row_end_clip_mm": 0.18
+      }
+    },
+    {
+      "op": "set_params",
+      "object": 8,
+      "params": {
+        "angle_deg": 10,
+        "row_spacing_mm": 0.45,
+        "stitch_length_mm": 3.2,
+        "inset_mm": 0,
+        "pull_compensation_mm": 0.17,
+        "underlay_edge": true,
+        "underlay_parallel": true,
+        "underlay_inset_mm": 0.55,
+        "underlay_spacing_mm": 2.1,
+        "hidden_underpath": true,
+        "row_end_clip_mm": 0.18
+      }
+    },
+    {
+      "op": "rename",
+      "object": 5,
+      "name": "Boucle du fil"
+    },
+    {
+      "op": "set_color",
+      "object": 5,
+      "rgb": "#10132F"
+    },
+    {
+      "op": "set_semantic",
+      "object": 5,
+      "role": "boucle",
+      "family": "OpenStitch",
+      "confidence": 1
+    },
+    {
+      "op": "rename",
+      "object": 6,
+      "name": "Aiguille et chas"
+    },
+    {
+      "op": "set_color",
+      "object": 6,
+      "rgb": "#10132F"
+    },
+    {
+      "op": "set_semantic",
+      "object": 6,
+      "role": "aiguille.chas",
+      "family": "OpenStitch",
+      "confidence": 1
+    },
+    {
+      "op": "rename",
+      "object": 7,
+      "name": "Pointe de l’aiguille"
+    },
+    {
+      "op": "set_color",
+      "object": 7,
+      "rgb": "#10132F"
+    },
+    {
+      "op": "set_semantic",
+      "object": 7,
+      "role": "aiguille.pointe",
+      "family": "OpenStitch",
+      "confidence": 1
+    },
+    {
+      "op": "rename",
+      "object": 8,
+      "name": "Tentacule et ventouses"
+    },
+    {
+      "op": "set_color",
+      "object": 8,
+      "rgb": "#10132F"
+    },
+    {
+      "op": "set_semantic",
+      "object": 8,
+      "role": "fil.tentacule",
+      "family": "OpenStitch",
+      "confidence": 1
+    }
+  ]
+}

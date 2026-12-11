@@ -1,0 +1,26 @@
+{
+  "schema": "openstitch.batch/1",
+  "operations": [
+    {
+      "op": "set_color",
+      "object": 5,
+      "rgb": "#B52DD7"
+    },
+    {
+      "op": "set_color",
+      "object": 8,
+      "rgb": "#F52D78"
+    },
+    {
+      "op": "set_params",
+      "object": 8,
+      "params": {
+        "hidden_underpath": false
+      }
+    },
+    {
+      "op": "set_finishing",
+      "hidden_travel_within_object": false
+    }
+  ]
+}
