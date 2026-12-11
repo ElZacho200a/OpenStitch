@@ -40,12 +40,33 @@ ColumnLayout {
     property bool warningsExpanded: false
     // « Voir » : sélectionne la région, cadre le canevas dessus (espace Segmentation) et fait
     // défiler la liste des régions jusqu'à elle.
+    // La liste suit le filtre d'affichage du canevas (couleurs, aire).
+    readonly property var hiddenIds: typeof segmentationSpace !== "undefined" && segmentationSpace
+                                     ? segmentationSpace.hiddenIds : []
+    readonly property var listedRegions: {
+        const hidden = new Set(section.hiddenIds)
+        return regionTools.regions.filter(r => !hidden.has(r.id))
+    }
+    function stepRegion(delta) {
+        if (section.hiddenIds.length === 0) {
+            if (delta > 0)
+                regionTools.selectNextRegion()
+            else
+                regionTools.selectPreviousRegion()
+            return
+        }
+        const all = section.listedRegions
+        let i = all.findIndex(r => regionTools.selected.indexOf(r.id) >= 0)
+        if (i < 0)
+            i = delta > 0 ? -1 : 0
+        section.focusRegion(all[(i + delta + all.length) % all.length].id)
+    }
     function focusRegion(id) {
         if (typeof segmentationSpace !== "undefined" && segmentationSpace)
             segmentationSpace.focusRegion(id)
         else
             regionTools.selectRegion(id, "replace")
-        const all = regionTools.regions
+        const all = section.listedRegions
         for (let i = 0; i < all.length; ++i) {
             if (all[i].id === id) {
                 regionListView.positionViewAtIndex(i, ListView.Contain)
@@ -285,22 +306,27 @@ ColumnLayout {
                   : qsTr("Cliquez une région ou glissez un cadre pour en prendre plusieurs. Ctrl ajoute, Alt prend aussi les régions touchées.")
     }
 
-    SectionLabel { text: qsTr("RÉGIONS (%1)").arg(regionTools.regions.length) }
+    SectionLabel {
+        objectName: "regionListTitle"
+        text: section.hiddenIds.length === 0
+              ? qsTr("RÉGIONS (%1)").arg(regionTools.regions.length)
+              : qsTr("RÉGIONS (%1 sur %2)").arg(section.listedRegions.length).arg(regionTools.regions.length)
+    }
     RowLayout {
         Layout.fillWidth: true
         StudioButton {
             objectName: "regionPrevious"
             text: qsTr("◀ Précédente")
             tooltip: qsTr("Sélectionner la région précédente de la liste")
-            enabled: regionTools.regions.length > 0
-            onClicked: regionTools.selectPreviousRegion()
+            enabled: section.listedRegions.length > 0
+            onClicked: section.stepRegion(-1)
         }
         StudioButton {
             objectName: "regionNext"
             text: qsTr("Suivante ▶")
             tooltip: qsTr("Sélectionner la région suivante de la liste")
-            enabled: regionTools.regions.length > 0
-            onClicked: regionTools.selectNextRegion()
+            enabled: section.listedRegions.length > 0
+            onClicked: section.stepRegion(1)
         }
     }
     Rectangle {
@@ -314,7 +340,7 @@ ColumnLayout {
             anchors.fill: parent
             anchors.margins: 2
             clip: true
-            model: regionTools.regions
+            model: section.listedRegions
             delegate: Rectangle {
                 required property var modelData
                 objectName: "regionRow_" + modelData.id
