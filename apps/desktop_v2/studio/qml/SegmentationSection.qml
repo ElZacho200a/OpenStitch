@@ -208,8 +208,9 @@ ColumnLayout {
         onToggled: { section.liveEnabled = checked; if (checked) livePreview.restart() }
         palette.windowText: Theme.foreground
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
+        spacing: 6
         StudioButton {
             objectName: "segPreviewButton"
             text: qsTr("Aperçu")
@@ -325,7 +326,9 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                     color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
                 }
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
                     StudioButton {
                         objectName: "segRegenerateConfirmYes"
                         text: qsTr("Remplacer les retouches")

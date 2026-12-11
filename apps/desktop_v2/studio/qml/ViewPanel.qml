@@ -258,10 +258,10 @@ Item {
                                 }
                             }
                         }
-                        RowLayout {
+                        Text { text: qsTr("Couleurs de fil"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 4
-                            Text { text: qsTr("Couleurs de fil"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize; Layout.fillWidth: true }
                             StudioButton { objectName: "coloursAllButton"; text: qsTr("Toutes"); quiet: true; onClicked: view.setAllColours("all") }
                             StudioButton { objectName: "coloursNoneButton"; text: qsTr("Aucune"); quiet: true; onClicked: view.setAllColours("none") }
                             StudioButton { objectName: "coloursInvertButton"; text: qsTr("Inverser"); quiet: true; onClicked: view.setAllColours("invert") }
@@ -297,10 +297,10 @@ Item {
                                 }
                             }
                         }
-                        RowLayout {
+                        Text { text: qsTr("Taille min. des zones (mm²)"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 6
-                            Text { text: qsTr("Taille min. des zones (mm²)"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
                             StudioTextField {
                                 id: minAreaField
                                 objectName: "minAreaField"
@@ -343,9 +343,12 @@ Item {
                             StudioCheckBox { objectName: "guidesBox"; text: qsTr("Guides"); checked: view.guidesVisible; onToggled: view.guidesVisible = checked; palette.windowText: Theme.foreground }
                             StudioCheckBox { objectName: "rulersBox"; text: qsTr("Règles"); checked: view.rulersVisible; onToggled: view.rulersVisible = checked; palette.windowText: Theme.foreground }
                         }
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
-                            Text { text: qsTr("Pas (mm)"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
+                            spacing: 6
+                          Row {
+                            spacing: 6
+                            Text { text: qsTr("Pas (mm)"); anchors.verticalCenter: parent.verticalCenter; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
                             StudioTextField {
                                 id: stepField
                                 objectName: "gridStepField"
@@ -363,7 +366,10 @@ Item {
                                         text = String(view.gridStepMm)
                                 }
                             }
-                            Text { text: qsTr("Guide (mm)"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
+                          }
+                          Row {
+                            spacing: 6
+                            Text { text: qsTr("Guide (mm)"); anchors.verticalCenter: parent.verticalCenter; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
                             StudioTextField {
                                 id: guideField
                                 objectName: "guideField"
@@ -373,6 +379,7 @@ Item {
                                 invalid: !hub.validGuidePosition(text)
                                 Accessible.name: qsTr("Position du guide en millimètres")
                             }
+                          }
                         }
                         Flow {
                             Layout.fillWidth: true
@@ -426,12 +433,13 @@ Item {
                             StudioButton { objectName: "zoom100Button"; text: qsTr("100 %"); shortcutLabel: "1"; onClicked: view.zoomActualSize() }
                             StudioButton { objectName: "zoomPreviousButton"; text: qsTr("Précédent"); enabled: hub.canvasItem && hub.canvasItem.canZoomPrevious; onClicked: view.zoomPreviousView() }
                         }
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
+                            spacing: 6
                             StudioTextField {
                                 id: calibField
                                 objectName: "calibrateField"
-                                implicitWidth: 70
+                                implicitWidth: 100
                                 placeholderText: qsTr("mm réels")
                                 invalid: text.trim().length > 0 && !(hub.parseMm(text) >= 1)
                                 Accessible.name: qsTr("Longueur mesurée à l'écran en millimètres")

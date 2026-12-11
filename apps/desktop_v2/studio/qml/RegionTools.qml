@@ -165,8 +165,9 @@ ColumnLayout {
     // OBJETS en tête de l'onglet : le bouton de génération et son résultat (résumé,
     // avertissements) restent visibles sans défilement, même en petite fenêtre.
     SectionLabel { text: qsTr("OBJETS") }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
+        spacing: 6
         StudioButton {
             objectName: "regionRegenerate"
             text: qsTr("Régénérer les objets")
@@ -215,7 +216,9 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
             }
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
                 StudioButton {
                     objectName: "regionConfirmYes"
                     text: qsTr("Remplacer les retouches")
@@ -434,11 +437,17 @@ ColumnLayout {
                 required property var modelData
                 objectName: "paletteRow_" + modelData.color
                 width: ListView.view.width
-                height: 48
+                height: paletteRowColumn.implicitHeight + 8
                 color: Theme.surface
-                RowLayout {
-                    anchors.fill: parent
+                ColumnLayout {
+                    id: paletteRowColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: 4
+                    spacing: 4
+                    RowLayout {
+                    Layout.fillWidth: true
                     spacing: 6
                     Rectangle { width: 16; height: 16; color: modelData.color; border.color: Theme.border }
                     ColumnLayout {
@@ -457,6 +466,10 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                     }
+                    }
+                    Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
                     StudioButton {
                         objectName: "paletteRecolor_" + modelData.color
                         text: qsTr("Recolorer")
@@ -483,6 +496,7 @@ ColumnLayout {
                                 section.colorMergeSource = modelData.color
                         }
                     }
+                    }
                 }
             }
         }
@@ -502,6 +516,7 @@ ColumnLayout {
             id: colorField
             objectName: "regionColorField"
             Layout.fillWidth: true
+            Layout.minimumWidth: 60
             placeholderText: "#rrggbb"
             text: "#cc3344" // lint-ok: default thread colour (document data)
             invalid: !section.validHexColour(text)
@@ -558,30 +573,34 @@ ColumnLayout {
         font.pixelSize: Theme.smallSize
         font.family: Theme.fontFamily
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        Text { text: qsTr("Îlots ≤"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
+        spacing: 6
+        Text { text: qsTr("Îlots ≤"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
         StudioSpinBox { objectName: "regionIslandPx"; from: 1; to: 100000; value: section.islandPx; editable: true; onValueModified: section.islandPx = value }
         StudioButton { objectName: "regionCleanIslands"; text: qsTr("Nettoyer"); enabled: regionTools.hasSegmentation; onClicked: regionTools.cleanIslands(section.islandPx) }
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        Text { text: qsTr("Trous ≤"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
+        spacing: 6
+        Text { text: qsTr("Trous ≤"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
         StudioSpinBox { objectName: "regionHolePx"; from: 1; to: 100000; value: section.holePx; editable: true; onValueModified: section.holePx = value }
         StudioButton { objectName: "regionFillHoles"; text: qsTr("Reboucher"); enabled: regionTools.hasSegmentation; onClicked: regionTools.fillHoles(section.holePx) }
     }
     // Réduction AUTOMATIQUE par distance de couleur : regroupe les teintes proches de la palette
     // ci-dessus en une seule passe, au lieu d'éditer chaque teinte une à une.
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        Text { text: qsTr("Palette ≤"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
+        spacing: 6
+        Text { text: qsTr("Palette ≤"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
         StudioSpinBox { objectName: "regionPaletteColors"; from: 1; to: 64; value: section.paletteColors; editable: true; onValueModified: section.paletteColors = value }
         StudioButton { objectName: "regionReducePalette"; text: qsTr("Réduire"); enabled: regionTools.hasSegmentation && !regionTools.busy
             onClicked: regionTools.reducePalette(section.paletteColors, section.paletteDistance, section.paletteMergeAdjacent) }
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        Text { text: qsTr("Distance couleurs"); color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily }
+        spacing: 6
+        Text { text: qsTr("Distance couleurs"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily }
         StudioSpinBox {
             id: paletteDistanceControl
             objectName: "regionPaletteDistance"

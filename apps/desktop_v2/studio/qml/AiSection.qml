@@ -58,7 +58,7 @@ ColumnLayout {
         Text { text: qsTr("Couleurs maximum par forme"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         StudioSpinBox { objectName: "aiMaxColors"; from: 2; to: 64; value: section.maxColors; editable: true
             onValueModified: section.maxColors = value }
-        Text { text: qsTr("Taille minimale (px)"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily; Layout.fillWidth: true }
+        Text { text: qsTr("Taille minimale (px)"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         StudioSpinBox { objectName: "aiMinRegion"; from: 1; to: 100000; value: section.minRegionPx; editable: true
             onValueModified: section.minRegionPx = value }
     }

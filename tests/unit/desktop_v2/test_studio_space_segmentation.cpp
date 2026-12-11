@@ -185,6 +185,47 @@ struct Rig {
     }
 };
 
+// Contrôles et textes visibles qui dépassent la zone réellement visible (le panneau, resserré par
+// chaque ancêtre qui découpe son contenu : zone de défilement, liste), ou dont le texte est coupé.
+// Les abscisses sont lues dans le repère de `panel`.
+void collectOverflows(QQuickItem* item, QQuickItem* panel, double minX, double maxX,
+                      QStringList& out) {
+    if (!item->isVisible()) {
+        return;
+    }
+    const bool text = item->inherits("QQuickText");
+    if (text || item->inherits("QQuickControl") || item->inherits("QQuickTextInput")) {
+        const double left = item->mapToItem(panel, QPointF(0, 0)).x();
+        double right = item->mapToItem(panel, QPointF(item->width(), 0)).x();
+        if (text) {
+            right = std::max(right, item->mapToItem(panel, QPointF(item->implicitWidth(), 0)).x() -
+                                        (item->property("wrapMode").toInt() != 0 ||
+                                                 item->property("elide").toInt() != Qt::ElideNone
+                                             ? 1e9
+                                             : 0.0));
+        }
+        const bool cut = text && item->property("truncated").toBool();
+        if (item->width() > 0 && (left < minX - 0.5 || right > maxX + 0.5 || cut)) {
+            out << QStringLiteral("%1 \"%2\" x=[%3, %4] / %5%6")
+                       .arg(item->objectName().isEmpty()
+                                ? QString::fromLatin1(item->metaObject()->className())
+                                : item->objectName(),
+                            item->property("text").toString().left(50))
+                       .arg(left)
+                       .arg(right)
+                       .arg(maxX)
+                       .arg(cut ? QStringLiteral(" (texte coupé)") : QString());
+        }
+    }
+    if (item->clip()) {
+        minX = std::max(minX, item->mapToItem(panel, QPointF(0, 0)).x());
+        maxX = std::min(maxX, item->mapToItem(panel, QPointF(item->width(), 0)).x());
+    }
+    for (auto* child : item->childItems()) {
+        collectOverflows(child, panel, minX, maxX, out);
+    }
+}
+
 } // namespace
 
 class StudioSpaceSegmentationTest : public QObject {
@@ -237,6 +278,74 @@ private slots:
         qmlRegisterType<GpuCanvas>("OpenStitch.Studio", 1, 0, "GpuCanvas");
         qmlRegisterUncreatableType<StudioController>("OpenStitch.Studio", 1, 0, "StudioController",
                                                      QStringLiteral("Provided by the application"));
+    }
+
+    // --- largeur des panneaux --------------------------------------------------------------
+    void panelsNeverOverflowTheirWidth_data() {
+        QTest::addColumn<int>("windowWidth");
+        QTest::addColumn<int>("panelWidth");
+        QTest::newRow("1440") << 1440 << 0;
+        QTest::newRow("1000-minimum") << 1000 << 0;
+        QTest::newRow("panneaux-280") << 1440 << 280;
+    }
+    void panelsNeverOverflowTheirWidth() {
+        QFETCH(int, windowWidth);
+        QFETCH(int, panelWidth);
+        Rig rig;
+        open(rig);
+        rig.window->resize(windowWidth, 900);
+        auto* dock = rig.named("segmentationPanelsDock");
+        auto* panels = rig.named("segmentationPanels");
+        QVERIFY(dock && panels);
+        QVERIFY(rig.press("viewPanelButton"));
+        auto* drawer = rig.named("viewDrawer");
+        QVERIFY(drawer);
+        if (panelWidth > 0) {
+            dock->setProperty("width", panelWidth);
+            drawer->setProperty("width", panelWidth);
+        }
+        // Les états les plus larges : filtre actif, fondus, satin et ses réglages avancés.
+        auto* section = rig.named("segmentationSection");
+        QVERIFY(section);
+        rig.studio.setProperty("satinOptions", QVariantMap{{QStringLiteral("satin_bands"), true}});
+        section->setProperty("satinAdvancedOpen", true);
+        // Dossier facultatif ou deposer une capture de chaque etat (controle visuel).
+        const QString shots = qEnvironmentVariable("OPENSTITCH_UX_SHOTS");
+        QStringList overflows;
+        const auto check = [&](const char* label, QQuickItem* panel) {
+            QTest::qWait(250);
+            if (!shots.isEmpty()) {
+                rig.window->grabWindow().save(
+                    QStringLiteral("%1/%2-%3.png")
+                        .arg(shots, QString::fromLatin1(label),
+                             QString::fromLatin1(QTest::currentDataTag())));
+            }
+            QStringList found;
+            collectOverflows(panel, panel, 0.0, panel->width(), found);
+            for (const auto& line : found) {
+                overflows << QString::fromLatin1(label) + QStringLiteral(": ") + line;
+            }
+        };
+        check("vue", drawer);
+        auto* settings = rig.named("viewSettings");
+        QVERIFY(settings);
+        settings->setProperty("contentY",
+                              settings->property("contentHeight").toDouble() - settings->height());
+        check("vue-bas", drawer);
+        QVERIFY(rig.press("viewPanelButton"));
+        check("segmentation", panels);
+        section->setProperty("blendZones", true);
+        check("segmentation-fondus", panels);
+        section->setProperty("blendZones", false);
+        for (int tab = 1; tab < 3; ++tab) {
+            panels->setProperty("tab", tab);
+            check(tab == 1 ? "regions" : "ia", panels);
+        }
+        // Une ligne par contrôle : le message d'échec de QTest est tronqué.
+        for (const auto& line : overflows) {
+            qWarning().noquote() << line;
+        }
+        QCOMPARE(overflows.size(), 0);
     }
 
     // --- couche « regions » ---------------------------------------------------------------
