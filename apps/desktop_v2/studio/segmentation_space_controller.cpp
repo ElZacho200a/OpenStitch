@@ -4,6 +4,7 @@
 #include "perf_log.hpp"
 
 #include <algorithm>
+#include <map>
 
 #include "gpu_canvas.hpp"
 #include "layers/region_layer.hpp"
@@ -27,6 +28,8 @@ SegmentationSpaceController::SegmentationSpaceController(StudioController& studi
             &SegmentationSpaceController::scheduleRefresh);
     connect(&regions_, &RegionController::selectionChanged, this,
             &SegmentationSpaceController::scheduleRefresh);
+    connect(&regions_, &RegionController::selectionChanged, this,
+            &SegmentationSpaceController::dropHiddenSelection);
     connect(&regions_, &RegionController::staleChanged, this,
             &SegmentationSpaceController::scheduleRefresh);
     connect(&regions_, &RegionController::busyChanged, this,
@@ -57,6 +60,110 @@ void SegmentationSpaceController::setContours(bool value) {
     contours_ = value;
     emit displayChanged();
     scheduleRefresh();
+}
+
+QVariantList SegmentationSpaceController::colors() const {
+    const auto& seg = studio_.session().project().imageSource().segmentation;
+    if (!seg) {
+        return {};
+    }
+    std::map<std::uint32_t, int> counts; // ordonné : liste déterministe
+    for (const auto& slot : seg->region_slots) {
+        if (slot) {
+            ++counts[(static_cast<std::uint32_t>(slot->rgb[0]) << 16) |
+                     (static_cast<std::uint32_t>(slot->rgb[1]) << 8) | slot->rgb[2]];
+        }
+    }
+    QVariantList out;
+    for (const auto& [rgb, count] : counts) {
+        const bool shown = std::find(filter_.hiddenColors.begin(), filter_.hiddenColors.end(),
+                                     rgb) == filter_.hiddenColors.end();
+        out.push_back(QVariantMap{
+            {QStringLiteral("rgb"), static_cast<int>(rgb)},
+            {QStringLiteral("color"), QStringLiteral("#%1").arg(rgb, 6, 16, QLatin1Char('0'))},
+            {QStringLiteral("count"), count},
+            {QStringLiteral("shown"), shown}});
+    }
+    return out;
+}
+
+int SegmentationSpaceController::hiddenCount() const {
+    const auto visible = regionVisibility(studio_.session().project(), filter_);
+    const auto shown = std::count(visible.begin(), visible.end(), char{1});
+    return std::max(0, regionCount() - static_cast<int>(shown));
+}
+
+QVariantList SegmentationSpaceController::hiddenIds() const {
+    const auto& seg = studio_.session().project().imageSource().segmentation;
+    if (!seg) {
+        return {};
+    }
+    const auto visible = regionVisibility(studio_.session().project(), filter_);
+    QVariantList out;
+    for (std::size_t i = 0; i < seg->region_slots.size(); ++i) {
+        if (seg->region_slots[i] && !visible[i + 1]) {
+            out.push_back(static_cast<double>(i + 1));
+        }
+    }
+    return out;
+}
+
+void SegmentationSpaceController::setMinArea(double value) {
+    value = std::max(0.0, value);
+    if (value != filter_.minAreaMm2) {
+        filter_.minAreaMm2 = value;
+        applyFilter();
+    }
+}
+
+void SegmentationSpaceController::setMaxArea(double value) {
+    value = std::max(0.0, value);
+    if (value != filter_.maxAreaMm2) {
+        filter_.maxAreaMm2 = value;
+        applyFilter();
+    }
+}
+
+void SegmentationSpaceController::toggleColor(int rgb) {
+    auto& hidden = filter_.hiddenColors;
+    const auto value = static_cast<std::uint32_t>(rgb);
+    const auto found = std::find(hidden.begin(), hidden.end(), value);
+    if (found == hidden.end()) {
+        hidden.push_back(value);
+    } else {
+        hidden.erase(found);
+    }
+    applyFilter();
+}
+
+void SegmentationSpaceController::resetFilter() {
+    filter_ = {};
+    applyFilter();
+}
+
+void SegmentationSpaceController::applyFilter() {
+    filterDirty_ = true;
+    dropHiddenSelection();
+    emit filterChanged();
+    scheduleRefresh();
+}
+
+void SegmentationSpaceController::dropHiddenSelection() {
+    const bool filtering =
+        !filter_.hiddenColors.empty() || filter_.minAreaMm2 > 0.0 || filter_.maxAreaMm2 > 0.0;
+    if (dropping_ || !filtering) {
+        return; // `selectRegion` réémet selectionChanged
+    }
+    dropping_ = true;
+    const auto visible = regionVisibility(studio_.session().project(), filter_);
+    const auto selected = regions_.selected(); // copie : la sélection change pendant la boucle
+    for (const auto& value : selected) {
+        const auto id = static_cast<std::size_t>(value.toDouble());
+        if (id < visible.size() && !visible[id]) {
+            regions_.selectRegion(value.toDouble(), QStringLiteral("toggle"));
+        }
+    }
+    dropping_ = false;
 }
 
 bool SegmentationSpaceController::hasSegmentation() const {
@@ -97,7 +204,14 @@ bool SegmentationSpaceController::pickAt(double xMm, double yMm, bool additive) 
     int px = 0;
     int py = 0;
     const bool inside = scenePointToPixel(studio_.session().project(), xMm, yMm, px, py);
-    if (inside) {
+    const auto& seg = studio_.session().project().imageSource().segmentation;
+    bool hidden = false;
+    if (inside && seg) {
+        const auto label = seg->labels[static_cast<std::size_t>(py) * seg->width + px];
+        const auto visible = regionVisibility(studio_.session().project(), filter_);
+        hidden = label != 0 && label < visible.size() && !visible[label];
+    }
+    if (inside && !hidden) {
         regions_.selectAtPixel(px, py, additive);
     } else if (!additive) {
         regions_.clearSelection();
@@ -158,7 +272,9 @@ int SegmentationSpaceController::selectInZone(const QVariantList& scenePointsMm,
             {QStringLiteral("x"), point.value(QStringLiteral("x")).toDouble() / mm + halfW},
             {QStringLiteral("y"), point.value(QStringLiteral("y")).toDouble() / mm + halfH}});
     }
-    return regions_.selectInZone(pixels, additive, touching);
+    const int found = regions_.selectInZone(pixels, additive, touching);
+    dropHiddenSelection();
+    return std::min(found, regions_.selectedCount());
 }
 
 QVariantMap SegmentationSpaceController::pixelAt(double xMm, double yMm) const {
@@ -245,15 +361,21 @@ void SegmentationSpaceController::refresh() {
     // La revision globale change aussi pour les objets et leurs paramètres.
     // La miniature versionnée suit uniquement les mutations de segmentation.
     const auto revision = static_cast<std::uint64_t>(regions_.mapRevision());
-    if (revision != seenRevision_ || contours_ != fillContours_) {
+    if (revision != seenRevision_ || contours_ != fillContours_ || filterDirty_) {
         const auto fp = segmentationFingerprint(project);
-        if (fp != fingerprint_ || contours_ != fillContours_) {
+        if (fp != fingerprint_ || contours_ != fillContours_ || filterDirty_) {
+            const bool mapChanged = fp != fingerprint_;
             if (fp != fingerprint_) {
                 bounds_ = buildRegionBounds(project);
             }
             fingerprint_ = fp;
             fillContours_ = contours_;
-            fill_ = fp != 0 ? buildRegionFill(project, contours_) : QImage{};
+            filterDirty_ = false;
+            const auto visible = regionVisibility(project, filter_);
+            fill_ = fp != 0 ? buildRegionFill(project, contours_, &visible) : QImage{};
+            if (mapChanged) {
+                emit filterChanged();
+            }
             ++fillRevision_;
             ++fillRebuilds_;
             fillChanged = true;

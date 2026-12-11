@@ -31,6 +31,8 @@ Item {
     readonly property var zone: root.lineworkPainting ? lineworkZones : (root.hasDetail ? detailZones : null)
     readonly property bool zoneErasing: root.zone !== null && root.zone.tool === "erase"
     property bool showSource: true
+    // Affichage seul : masquer les régions pour ne voir que l'image (comparer, vérifier un trait).
+    property bool showRegions: true
     // Couleurs des deux cartes (incrustation, pastille du pinceau, légende) : orange = détail,
     // cyan = traits fins. Identiques à celles de `DetailZoneController` (buildOverlay).
     readonly property color detailColor: Theme.zoneDetail
@@ -60,7 +62,7 @@ Item {
     // Couches dessinées par CE canevas : image dessous (réalisée par l'espace Image), régions.
     // Pendant l'aperçu en direct, l'image prévisualisée remplace les régions du projet.
     readonly property bool previewing: root.hasTools && imageTools.segPreviewActive
-    readonly property var canvasLayers: ({ sourceImage: root.showSource, regions: !root.previewing,
+    readonly property var canvasLayers: ({ sourceImage: root.showSource, regions: !root.previewing && root.showRegions,
                                            stitches: false, selectionOverlays: false })
 
     // --- état publié et action « mettre à jour » du bandeau -----------------------------------
@@ -760,6 +762,8 @@ Item {
                 seg: root.seg
                 showSource: root.showSource
                 onShowSourceChanged: root.showSource = showSource
+                showRegions: root.showRegions
+                onShowRegionsChanged: root.showRegions = showRegions
             }
         }
 

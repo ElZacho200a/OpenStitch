@@ -56,7 +56,19 @@ struct RegionHighlight {
 // Empreinte déterministe de la carte d'étiquettes et des couleurs (clé de reconstruction).
 [[nodiscard]] std::uint64_t segmentationFingerprint(const document::Project& project);
 // Régions colorées + contours ; image nulle sans segmentation.
-[[nodiscard]] QImage buildRegionFill(const document::Project& project, bool contours);
+// `visible` (indexé par étiquette, voir `regionVisibility`) masque les régions filtrées.
+[[nodiscard]] QImage buildRegionFill(const document::Project& project, bool contours,
+                                     const std::vector<char>* visible = nullptr);
+
+// Filtre d'affichage : couleurs masquées (0xRRGGBB) et plage d'aire en mm² (0 = pas de borne).
+struct RegionFilter {
+    std::vector<std::uint32_t> hiddenColors;
+    double minAreaMm2{0.0};
+    double maxAreaMm2{0.0};
+};
+// Une case par étiquette (0 = fond) : 1 si la région passe le filtre.
+[[nodiscard]] std::vector<char> regionVisibility(const document::Project& project,
+                                                 const RegionFilter& filter);
 // Voile + contour des régions `selected` ; image nulle si rien n'est sélectionné.
 [[nodiscard]] RegionHighlight buildRegionHighlight(const document::Project& project,
                                                    const std::vector<std::uint64_t>& selected,
