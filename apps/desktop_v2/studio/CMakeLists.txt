@@ -25,6 +25,7 @@ add_library(openstitch_studio_ui STATIC
     analysis_controller.cpp analysis_controller.hpp
     thread_controller.cpp thread_controller.hpp
     image_controller.cpp image_controller.hpp
+    image_controller_palette.cpp
     region_controller.cpp region_controller.hpp
     detail_zone_controller.cpp detail_zone_controller.hpp
     satin_controller.cpp satin_controller.hpp
@@ -105,7 +106,7 @@ set(studio_qml_files
     qml/Inspector.qml qml/ParamField.qml qml/ParamSection.qml qml/RecipeCatalog.qml
     qml/DockPanel.qml qml/DockPanelRegistry.qml
     qml/ViewPanel.qml qml/SimulationBar.qml qml/AnalysisPanel.qml qml/ThreadPanel.qml
-    qml/PreparePanel.qml qml/ImagePrepSection.qml qml/SegmentationSection.qml
+    qml/PreparePanel.qml qml/ImagePrepSection.qml qml/SegmentationSection.qml qml/SegmentationPalette.qml
     qml/RegionTools.qml qml/ThreadColorDialog.qml qml/AiSection.qml qml/CompanionPanel.qml qml/PreferencesDialog.qml
     qml/HelpDialog.qml qml/ShortcutsSheet.qml
     qml/SatinPanel.qml qml/FadeProperties.qml qml/FadeStylePreview.qml qml/BoundaryBlendPanel.qml qml/BoundaryBlendFrontiers.qml qml/PointEditPanel.qml qml/DigitizeHub.qml qml/CanvasToolRail.qml qml/ToolRail.qml qml/ToolOptions.qml qml/ToolOverlay.qml qml/RealisticToggle.qml qml/HandlesOverlay.qml qml/NeedleOriginMarker.qml qml/FillCenterMarker.qml qml/PullPanel.qml qml/AppliquePanel.qml qml/FixPanel.qml qml/ScriptPanel.qml qml/StudioTextArea.qml qml/qmldir

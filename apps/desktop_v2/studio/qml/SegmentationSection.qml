@@ -10,7 +10,7 @@ ColumnLayout {
     objectName: "segmentationSection"
     spacing: 8
 
-    property int maxColors: imageTools.segmentationDefaults.max_colors
+    property int maxColors: imageTools.paletteMaxColors
     property int minRegionPx: imageTools.segmentationDefaults.min_region_px
     property int smoothing: imageTools.segmentationDefaults.smoothing_radius_px
     // Expérimental : zones de fondu (peintures, ciels, eau), chaque zone cousue en fondu de fils
@@ -23,7 +23,8 @@ ColumnLayout {
     readonly property var options: ({ max_colors: maxColors, min_region_px: minRegionPx,
                                       smoothing_radius_px: smoothing, blend_zones: blendZones,
                                       blend_threads: blendThreads,
-                                      fine_structures: fineStructures })
+                                      fine_structures: fineStructures,
+                                      references: imageTools.paletteReferences })
     // The preview describes a specific parameter tuple. Invalidate/cancel it
     // immediately when colours, island size or smoothing changes.
     // Satin de la génération des objets : état partagé `studio.satinOptions` (onglet Régions et
@@ -102,7 +103,24 @@ ColumnLayout {
                 imageTools.previewSegmentation(section.options)
         }
     }
-    onMaxColorsChanged: invalidatePreview()
+    onMaxColorsChanged: {
+        if (imageTools.paletteMaxColors !== maxColors) {
+            imageTools.paletteMaxColors = maxColors
+            if (imageTools.paletteMaxColors !== maxColors) // refusé : sous le nombre d'épingles
+                maxColors = Qt.binding(() => imageTools.paletteMaxColors)
+        }
+        invalidatePreview()
+    }
+    // Seule la liste des couleurs relance l'aperçu, pas les messages de la pipette.
+    readonly property string paletteKey: JSON.stringify(imageTools.paletteReferences)
+    onPaletteKeyChanged: invalidatePreview()
+    Connections {
+        target: imageTools
+        function onPaletteChanged() {
+            if (section.maxColors !== imageTools.paletteMaxColors)
+                section.maxColors = Qt.binding(() => imageTools.paletteMaxColors)
+        }
+    }
     onMinRegionPxChanged: invalidatePreview()
     onSmoothingChanged: invalidatePreview()
     onBlendZonesChanged: invalidatePreview()
@@ -123,13 +141,18 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    SegmentationPalette {
+        Layout.fillWidth: true
+        guided: !section.blendZones
+    }
+
     SectionLabel { text: qsTr("RÉGLAGES") }
     GridLayout {
         columns: 2
         Layout.fillWidth: true
         columnSpacing: 8
         Text { text: qsTr("Couleurs maximum"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily; Layout.fillWidth: true }
-        StudioSpinBox { objectName: "segMaxColors"; from: 2; to: 64; value: section.maxColors; editable: true
+        StudioSpinBox { objectName: "segMaxColors"; from: Math.max(2, imageTools.paletteReferences.length); to: 64; value: section.maxColors; editable: true
             enabled: !section.blendZones
             onValueModified: section.maxColors = value }
         Text { text: qsTr("Taille minimale (px)"); color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily; Layout.fillWidth: true }

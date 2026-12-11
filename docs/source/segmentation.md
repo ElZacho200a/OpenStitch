@@ -20,6 +20,38 @@ Réduire l'image de travail en **régions de couleur connexes**, sélectionnable
 6. les régions plus petites que la taille minimale sont **absorbées** par leur
    voisine majoritaire (nettoyage).
 
+## Palette épinglée (SEG-PALETTE-01)
+
+*État : présent, testé ; seuils perceptuels provisoires, non calibrés sur images réelles ; aucun
+essai brodé.*
+
+L'utilisateur peut imposer de 0 à *N* couleurs ; le moteur complète jusqu'à *N* sans doublon
+perceptuel. Il n'y a qu'un parcours (pas de sélecteur de mode) et *N* reste un **plafond**.
+
+- **Sans épingle** (`SegmentationOptions::references` vide) : calcul historique inchangé.
+- **Avec épingles** : chaque référence est un centre **fixe**, à sa couleur exacte (aucune moyenne
+  ne la déplace). Les centres libres sont semés par k-means++ (graine fixe) sur les pixels mal
+  représentés, affinés, puis dédoublonnés (CIEDE2000). Des places restent vides plutôt que d'ajouter
+  une teinte déjà présente. *K* = *N* impose la palette ; *K* > *N* est refusé.
+- **Prélèvements** (`palette.hpp`) : voisinage 3 × 3 sans franchir un bord net, pixels transparents
+  ignorés, couleur d'un pixel réel (pas une moyenne). Trois issues avant ajout : *déjà
+  représentée* (aucune place consommée), *nuance proche* (garder à part ou rattacher), *nouvelle*.
+  Les échantillons rattachés (8 au plus) élargissent la classe sans déplacer l'ancre.
+- **Palette pleine** : rien n'est remplacé sans demande (augmenter le maximum ou remplacer).
+- **Traits fins et petites régions** : une teinte rare épinglée est protégée du nettoyage ; les
+  teintes supplémentaires des structures fines n'occupent que les places libres.
+- **Zones de fondu** : incompatibles ; les épingles sont conservées mais non utilisées.
+
+Seuils (`PaletteThresholds`) : doublon ≤ 3, nuance proche ≤ 8, échantillon redondant ≤ 1.
+
+**Studio** : grille unique *Palette* en tête de la section Segmentation, pipette dans la barre du
+canevas (**K**, Échap pour sortir). Le brouillon est distinct de la palette appliquée ;
+**Appliquer** enregistre segmentation et palette en **un seul pas** d'annulation
+(`SetSegmentationPaletteCommand`), conservée dans le `.osp`.
+
+**Sans interface** : `openstitch-cli project digitize … --keep-color "#C81E28"` (répétable),
+`keep_colors` pour l'opération `segment_image` et pour `project_digitize` (MCP).
+
 ## Aperçu avant de segmenter (bureau)
 
 Le dialogue *Segmentation → Segmenter l'image…* (F6) est **non modal** et affiche un **aperçu en
@@ -285,6 +317,10 @@ une copie de la carte entière), ce qui rend l'annulation exacte et peu coûteus
 - `libs/segmentation/include/openstitch/segmentation/segmentation.hpp`
 - `libs/segmentation/src/segmentation.cpp` — `segment`, `merge_regions`,
   `remove_region`, `recolor_region`, `render_map`.
+- `libs/segmentation/{include/openstitch/segmentation/palette.hpp,src/palette.cpp}` — références,
+  prélèvement, comparaison perceptuelle ; test `tests/unit/segmentation/test_palette.cpp`.
+- `apps/desktop_v2/studio/image_controller_palette.cpp`, `qml/SegmentationPalette.qml` — palette
+  et pipette de Studio.
 - `libs/segmentation/src/color_merge.cpp` — fusion de couleurs (plans et application).
 - `libs/commands/.../project_commands.hpp` — commandes de segmentation (dont `MergeColorsCommand`).
 - `apps/desktop/segmentation_colors_panel.*`, `apps/desktop/main_window_colors.cpp` — panneau

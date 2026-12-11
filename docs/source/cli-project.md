@@ -124,7 +124,8 @@ Projet vide : `--width-mm` / `--height-mm` (100), `--margin-mm` (0),
 ### `project digitize <image> -o <projet.osp>`
 
 Numérise l'image (mêmes réglages et défauts que `digitize` : `--mode
-shapes|contours|stipple`, `--max-colors`, `--min-region-px`, `--smoothing-px`,
+shapes|contours|stipple`, `--max-colors`, `--keep-color "#RRGGBB"` (répétable : couleur gardée
+exactement, le reste complété sans doublon), `--min-region-px`, `--smoothing-px`,
 `--skip-background auto|yes|no`, `--min-feature-mm`, `--min-region-mm2`,
 `--curve-tolerance`, `--satin-bands`, `--detail`, `--technique`, `--single-path`,
 `--coherent-lines`, `--pre` (traitements d'image avant segmentation : `median[:1|2]`,

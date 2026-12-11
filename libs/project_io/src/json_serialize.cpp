@@ -1965,6 +1965,20 @@ void write_image_source(json& j, const document::ImageSource& source) {
         }
         j["segmentation"] = s;
     }
+    if (source.palette) { // clé absente par défaut : fichiers existants identiques
+        json references = json::array();
+        for (const auto& reference : source.palette->references) {
+            json samples = json::array();
+            for (const auto& sample : reference.samples) {
+                samples.push_back(rgb_to_json(sample));
+            }
+            references.push_back({{"id", reference.id},
+                                  {"rgb", rgb_to_json(reference.rgb)},
+                                  {"samples", std::move(samples)}});
+        }
+        j["segmentationPalette"] = {{"maxColors", source.palette->max_colors},
+                                    {"references", std::move(references)}};
+    }
 }
 
 Result<void> read_image_source(const json& j, document::ImageSource& source) {
@@ -1996,6 +2010,21 @@ Result<void> read_image_source(const json& j, document::ImageSource& source) {
         }
         // labels remplis plus tard par project_io (binaire).
         source.segmentation = std::move(seg);
+    }
+    if (j.contains("segmentationPalette")) {
+        const auto& p = j.at("segmentationPalette");
+        segmentation::SegmentationPalette palette;
+        palette.max_colors = std::clamp(p.value("maxColors", 8), 2, 64);
+        for (const auto& r : p.at("references")) {
+            segmentation::ColorReference reference;
+            reference.id = r.at("id").get<std::uint32_t>();
+            reference.rgb = rgb_from_json(r.at("rgb"));
+            for (const auto& sample : r.value("samples", json::array())) {
+                reference.samples.push_back(rgb_from_json(sample));
+            }
+            palette.references.push_back(std::move(reference));
+        }
+        source.palette = std::move(palette);
     }
     return {};
 }

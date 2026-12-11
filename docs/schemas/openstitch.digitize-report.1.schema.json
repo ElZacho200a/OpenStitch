@@ -58,6 +58,13 @@
         "max_colors": {
           "type": "integer"
         },
+        "keep_colors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9A-F]{6}$"
+          }
+        },
         "min_region_px": {
           "type": "integer"
         },

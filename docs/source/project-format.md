@@ -221,6 +221,12 @@ a exactement la forme du champ `params` d'un objet de broderie. Absente = aucun 
 entrée sans `params` lisible est ignorée. Aucune montée de `schemaVersion` : un lecteur plus ancien
 ignore la clé sans conséquence sur la couture.
 
+### Palette de segmentation épinglée (SEG-PALETTE-01)
+
+Clé facultative `segmentationPalette` d'une source d'image : `{maxColors, references:[{id, rgb:
+[r,g,b], samples:[[r,g,b]…]}]}`. Absente (projets antérieurs, ou aucune couleur épinglée) =
+segmentation historique. Aucune montée de `schemaVersion` : un lecteur plus ancien ignore la clé.
+
 ## Versionnement et validation
 
 `schemaVersion` vaut **6**, **7** si un auto-satin utilise une méthode autre que le squelette, ou **8** si un texte porte un crénage manuel ou des ligatures, ou **9** si le document définit des calques (v8 → v9 : clés `calques` et `calque`, voir plus haut ; v7 → v8 : `kerningPairs` et `ligatures` d'un texte, voir plus haut ; v6 → v7 : clé `strategy` et `sweepAngle` de l'auto-satin, voir plus haut ; v5 → v6 : fil de nuancier `thread` des objets de broderie (`{chart, code}`, voir *Palettes et fils*) ; objets texte du lettrage, clé `textObjects`

@@ -771,6 +771,7 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
             if (s.fine_structures) {
                 options.fine_structures = segmentation::FineStructureOptions{};
             }
+            options.references = s.keep_colors;
             return segmentation::segment(working, options);
         }();
         if (!seg) {
@@ -781,6 +782,10 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
         report.regions = seg->region_count();
         say(log, "Régions segmentées : " + std::to_string(report.regions));
         project.imageSource().segmentation = std::move(*seg);
+        if (!blending && !s.keep_colors.empty()) {
+            project.imageSource().palette =
+                segmentation::SegmentationPalette{s.max_colors, s.keep_colors};
+        }
         candidate = segmentation::background_candidate(*project.imageSource().segmentation);
     }
     report.background_candidate = candidate;
