@@ -349,6 +349,7 @@ private slots:
         const int total = rig.space.regionCount();
         const auto click = [&rig](const QString& name) {
             auto* item = rig.named(name.toUtf8().constData());
+            QTest::qWait(100); // la carte se réagence quand une ligne apparaît ou disparaît
             QVERIFY2(item && item->isVisible() && item->isEnabled(), qPrintable(name));
             const QPointF centre(item->width() / 2.0, item->height() / 2.0);
             QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
