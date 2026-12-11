@@ -133,6 +133,10 @@ Item {
         anchors.centerIn: parent
         width: Math.min(460, parent ? parent.width - 32 : 460)
         padding: 18
+        // Hauteur maximale du corps : la fenêtre moins marges, remplissage et titre. Au-delà, le
+        // corps défile au lieu de sortir de la fenêtre (dialogue « Rendu photo » : 14 réglages).
+        readonly property real bodyMaxHeight: Math.max(120, (parent ? parent.height : 640) - 32
+                                                       - 2 * padding - headingText.implicitHeight - 12)
         closePolicy: Controls.Popup.CloseOnEscape
         background: StudioPopupBackground { }
         enter: StudioPopupEnter { }
@@ -140,6 +144,7 @@ Item {
         contentItem: ColumnLayout {
             spacing: 12
             Text {
+                id: headingText
                 text: frame.heading
                 color: Theme.foreground
                 font.family: Theme.fontFamily
@@ -148,7 +153,18 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
             }
-            ColumnLayout { id: body; spacing: 10; Layout.fillWidth: true }
+            Flickable {
+                id: bodyFlick
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(body.implicitHeight, frame.bodyMaxHeight)
+                contentHeight: body.implicitHeight
+                contentWidth: width
+                clip: contentHeight > height
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                Controls.ScrollBar.vertical: Controls.ScrollBar { }
+                ColumnLayout { id: body; spacing: 10; width: bodyFlick.width }
+            }
         }
     }
 
