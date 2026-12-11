@@ -409,3 +409,29 @@ TEST_CASE("revectorize: preserve linework removes shapes absorbed by completed f
     // Une seconde mise à jour n'a plus rien à retirer.
     CHECK(project_ops::revectorize(project, {}).absorbed.empty());
 }
+
+TEST_CASE("step ops: segment_image keep_colors pins exact colours and stores the palette",
+          "[project_ops][steps][palette]") {
+    auto project = two_color_project();
+    REQUIRE(
+        run(project,
+            R"({"op":"segment_image","max_colors":4,"min_region_px":4,"keep_colors":["#E01010"]})")
+            .ok);
+    const auto& source = project.imageSource();
+    REQUIRE(source.palette.has_value());
+    CHECK(source.palette->references.size() == 1);
+    bool exact = false;
+    for (const auto& slot : source.segmentation->region_slots) {
+        exact = exact || (slot && slot->rgb == segmentation::PaletteRgb{224, 16, 16});
+    }
+    CHECK(exact);
+
+    // Plus d'epingles que le maximum, ou couleur illisible : refus sans rien modifier.
+    auto refused = two_color_project();
+    CHECK_FALSE(
+        run(refused,
+            R"({"op":"segment_image","max_colors":2,"keep_colors":["#000000","#808080","#FFFFFF"]})")
+            .ok);
+    CHECK_FALSE(run(refused, R"({"op":"segment_image","keep_colors":["rouge"]})").ok);
+    CHECK_FALSE(refused.imageSource().segmentation.has_value());
+}

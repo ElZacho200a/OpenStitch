@@ -1712,6 +1712,95 @@ private slots:
         QCOMPARE(rig.session.undoNames().size(), depth);
         QVERIFY(!rig.detail.hasDetail());
     }
+    // --- SEG-PALETTE-01 : palette epinglee et pipette --------------------------------------
+    // Les prelevements repetes d'une meme couleur ne creent qu'une reference ; « Appliquer »
+    // garde la couleur exacte, enregistre la palette et s'annule en un pas.
+    void paletteIsPinnedAppliedAndUndone() {
+        Rig rig;
+        open(rig);
+        const double mm = rig.session.project().mm_per_px.value;
+        const auto& seg = *rig.session.project().segmentation;
+        const double x = (120 - seg.width / 2.0) * mm; // aplat vert (bruite), en haut a droite
+        const double y = (30 - seg.height / 2.0) * mm;
+        for (int i = 0; i < 20; ++i) {
+            rig.images.pickReferenceAt(x + i * mm * 0.2, y);
+        }
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+        const QString hex =
+            rig.images.paletteReferences().front().toMap().value(QStringLiteral("rgb")).toString();
+        const auto parsed = segmentation::parse_hex_color(hex.toStdString());
+        QVERIFY(parsed.has_value());
+        const segmentation::PaletteRgb green = *parsed;
+        QVERIFY(segmentation::perceptual_distance(green, {30, 160, 60}) < 5.0);
+
+        auto* settings = rig.named("segmentationSection");
+        QVERIFY(settings);
+        QVERIFY(settings->setProperty("liveEnabled", false));
+        const auto options = settings->property("options").toMap();
+        QCOMPARE(options.value(QStringLiteral("references")).toList().size(), 1);
+
+        const auto depth = rig.session.undoNames().size();
+        QSignalSpy applied(&rig.images, &ImageController::segmentationApplied);
+        QVERIFY(rig.press("segApplyButton"));
+        QTRY_COMPARE_WITH_TIMEOUT(applied.count(), 1, 60'000);
+        const auto& source = rig.session.project().imageSource();
+        QVERIFY(source.palette.has_value());
+        QCOMPARE(source.palette->references.size(), 1u);
+        QVERIFY(std::any_of(source.segmentation->region_slots.begin(),
+                            source.segmentation->region_slots.end(),
+                            [&](const auto& s) { return s && s->rgb == green; }));
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        QCOMPARE(rig.images.lastSegmentationOptions()
+                     .value(QStringLiteral("references"))
+                     .toList()
+                     .size(),
+                 1);
+        rig.session.undo();
+        QVERIFY(!rig.session.project().imageSource().palette.has_value());
+        QCOMPARE(rig.images.paletteReferences().size(), 0);
+        rig.session.redo();
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+    }
+
+    // Le plafond ne descend pas sous les epingles ; palette pleine : rien n'est remplace sans
+    // le demander.
+    void fullPaletteAsksBeforeChanging() {
+        Rig rig;
+        open(rig);
+        rig.images.setPaletteMaxColors(2);
+        rig.images.pinColor(QStringLiteral("#ff0000"));
+        rig.images.pinColor(QStringLiteral("#00ff00"));
+        rig.images.pinColor(QStringLiteral("#0000ff"));
+        QCOMPARE(rig.images.paletteReferences().size(), 2);
+        QCOMPARE(rig.images.palettePending(), QStringLiteral("full"));
+        rig.images.resolvePick(QStringLiteral("grow"));
+        QCOMPARE(rig.images.paletteReferences().size(), 3);
+        QCOMPARE(rig.images.paletteMaxColors(), 3);
+        rig.images.setPaletteMaxColors(2);
+        QCOMPARE(rig.images.paletteMaxColors(), 3);
+        rig.images.undoPaletteChange();
+        QCOMPARE(rig.images.paletteReferences().size(), 2);
+        rig.images.clearReferences();
+        QCOMPARE(rig.images.paletteReferences().size(), 0);
+    }
+
+    // Chemin d'interface reel : activer la pipette, cliquer sur le canevas, puis Echap.
+    void paletteEyedropperClicksTheCanvas() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.named("segmentationSection")->setProperty("liveEnabled", false));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("palettePick") != nullptr, 5'000);
+        QVERIFY(rig.press("palettePick"));
+        QTRY_VERIFY(rig.images.palettePicking());
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(120, 30).toPoint());
+        QTRY_COMPARE(rig.images.paletteReferences().size(), 1);
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        QTest::keyClick(rig.window, Qt::Key_Escape);
+        QTRY_VERIFY(!rig.images.palettePicking());
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
 };
 
 QTEST_MAIN(StudioSpaceSegmentationTest)

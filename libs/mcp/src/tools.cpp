@@ -324,7 +324,8 @@ void read_settings(const json& j, po::DigitizeSettings& s) {
                          "valeurs : " + list};
     };
     static constexpr std::string_view kKeys =
-        "dpi, max_colors, min_region_px, smoothing_px, skip_background, min_feature_mm, "
+        "dpi, max_colors, keep_colors, min_region_px, smoothing_px, skip_background, "
+        "min_feature_mm, "
         "min_region_mm2, mode, detail, technique, curve_tolerance_mm, satin_bands, satin_compare, "
         "satin_min_coverage, satin_compact_max_mm, satin_compare_max_stitch_mm, "
         "single_path, "
@@ -338,6 +339,16 @@ void read_settings(const json& j, po::DigitizeSettings& s) {
             s.max_colors = v.get<int>();
             if (s.max_colors < 2 || s.max_colors > 64) {
                 throw UsageError{"« max_colors » doit être dans [2, 64]", ""};
+            }
+        } else if (key == "keep_colors") {
+            // SEG-PALETTE-01 : mêmes couleurs épinglées que `--keep-color`.
+            for (const auto& item : v) {
+                const auto rgb = segmentation::parse_hex_color(item.get<std::string>());
+                if (!rgb) {
+                    throw UsageError{"« keep_colors » : couleur « #RRGGBB » attendue", ""};
+                }
+                (void)segmentation::add_pick(s.keep_colors, *rgb, 64,
+                                             segmentation::PickDecision::KeepSeparate);
             }
         } else if (key == "min_region_px") {
             s.min_region_px = static_cast<int>(positive("min_region_px", v.get<double>()));
@@ -1534,6 +1545,7 @@ const std::vector<Tool> kTools = {
     {"project_digitize",
      "Numérise une image en projet .osp éditable (remplace le projet de la session). Retourne le "
      "rapport de numérisation. « settings » : mode (shapes|contours|stipple), max_colors, "
+     "keep_colors (liste « #RRGGBB » gardées exactement), "
      "min_region_px, smoothing_px, skip_background (auto|yes|no|outer), min_region_mm2, "
      "min_feature_mm, pre, dark_lines, rings_satin, flow_fill, fill_overlap_mm, dpi, lock… "
      "(noms et défauts de la CLI, tirets remplacés par _). Le cadre est ajusté au motif par défaut "

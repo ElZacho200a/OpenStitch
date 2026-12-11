@@ -163,6 +163,210 @@ std::vector<LabQ8> deterministic_kmeans(const std::vector<LabQ8>& samples, int k
     return bestCenters;
 }
 
+// SEG-PALETTE-01 : un point de classement (centre libre, ancre ou prélèvement) et sa classe.
+struct PalettePoint {
+    LabQ8 lab;
+    int cls;
+};
+
+int classify_point(const LabQ8& p, const std::vector<PalettePoint>& points,
+                   std::int64_t* outDist = nullptr) {
+    int best = 0;
+    std::int64_t bestDist = std::numeric_limits<std::int64_t>::max();
+    for (const PalettePoint& point : points) {
+        const std::int64_t d = dist_q8(p, point.lab);
+        if (d < bestDist) {
+            bestDist = d;
+            best = point.cls;
+        }
+    }
+    if (outDist != nullptr) {
+        *outDist = bestDist;
+    }
+    return best;
+}
+
+LabQ8 lab_q8_of_rgb(PaletteRgb rgb) {
+    const cv::Mat in(1, 1, CV_8UC3, cv::Scalar(rgb[0], rgb[1], rgb[2]));
+    cv::Mat out;
+    cv::cvtColor(in, out, cv::COLOR_RGB2Lab);
+    const auto* px = out.ptr<std::uint8_t>(0);
+    return {px[0] * kQ8, px[1] * kQ8, px[2] * kQ8};
+}
+
+PaletteRgb rgb_of_lab_q8(const LabQ8& lab) {
+    cv::Mat in(1, 1, CV_8UC3);
+    auto* src = in.ptr<std::uint8_t>(0);
+    for (std::size_t ch = 0; ch < 3; ++ch) {
+        src[ch] = static_cast<std::uint8_t>((lab[ch] + kQ8 / 2) / kQ8);
+    }
+    cv::Mat out;
+    cv::cvtColor(in, out, cv::COLOR_Lab2RGB);
+    const auto* px = out.ptr<std::uint8_t>(0);
+    return {px[0], px[1], px[2]};
+}
+
+// Itérations de Lloyd où seuls les centres LIBRES bougent. Renvoie leur population.
+std::vector<std::int64_t> refine_free_centers(const std::vector<LabQ8>& samples,
+                                              const std::vector<PalettePoint>& fixed,
+                                              std::vector<LabQ8>& freeCenters,
+                                              std::int64_t* compactness) {
+    constexpr int kMaxIter = 20;
+    const std::size_t count = freeCenters.size();
+    std::vector<std::int64_t> population(count, 0);
+    for (int iter = 0; iter < kMaxIter; ++iter) {
+        std::vector<LabQ8> sums(count, LabQ8{0, 0, 0});
+        std::fill(population.begin(), population.end(), 0);
+        std::int64_t total = 0;
+        for (const LabQ8& s : samples) {
+            std::int64_t best = 0;
+            classify_point(s, fixed, &best);
+            int chosen = -1;
+            for (std::size_t c = 0; c < count; ++c) {
+                const std::int64_t d = dist_q8(s, freeCenters[c]);
+                if (d < best) {
+                    best = d;
+                    chosen = static_cast<int>(c);
+                }
+            }
+            total += best;
+            if (chosen >= 0) {
+                const auto c = static_cast<std::size_t>(chosen);
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    sums[c][ch] += s[ch];
+                }
+                ++population[c];
+            }
+        }
+        if (compactness != nullptr) {
+            *compactness = total;
+        }
+        std::int64_t maxShift = 0;
+        for (std::size_t c = 0; c < count; ++c) {
+            if (population[c] == 0) {
+                continue;
+            }
+            LabQ8 next{};
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                next[ch] = (sums[c][ch] + population[c] / 2) / population[c];
+            }
+            maxShift = std::max(maxShift, dist_q8(next, freeCenters[c]));
+            freeCenters[c] = next;
+        }
+        if (maxShift <= kQ8 * kQ8) {
+            break;
+        }
+    }
+    return population;
+}
+
+// k-means++ sur le RÉSIDU : tire jusqu'à `wanted` centres libres parmi les échantillons, avec
+// une probabilité proportionnelle à D² vis-à-vis des points fixes et des centres déjà tirés.
+void seed_free_centers(const std::vector<LabQ8>& samples, const std::vector<PalettePoint>& fixed,
+                       std::vector<LabQ8>& freeCenters, std::size_t wanted, std::uint64_t& rng) {
+    std::vector<std::int64_t> minDist(samples.size(), 0);
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        classify_point(samples[i], fixed, &minDist[i]);
+        for (const LabQ8& c : freeCenters) {
+            minDist[i] = std::min(minDist[i], dist_q8(samples[i], c));
+        }
+    }
+    while (freeCenters.size() < wanted) {
+        std::uint64_t total = 0;
+        for (const auto d : minDist) {
+            total += static_cast<std::uint64_t>(d);
+        }
+        if (total == 0) {
+            return; // plus rien à représenter : on n'invente pas de couleur
+        }
+        std::uint64_t r = splitmix64(rng) % total;
+        std::size_t pick = 0;
+        while (pick + 1 < samples.size() && r >= static_cast<std::uint64_t>(minDist[pick])) {
+            r -= static_cast<std::uint64_t>(minDist[pick]);
+            ++pick;
+        }
+        freeCenters.push_back(samples[pick]);
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            minDist[i] = std::min(minDist[i], dist_q8(samples[i], samples[pick]));
+        }
+    }
+}
+
+// Retire les centres libres qui doublonnent une référence ou un centre libre plus peuplé.
+std::vector<LabQ8> drop_duplicate_centers(const std::vector<LabQ8>& freeCenters,
+                                          const std::vector<std::int64_t>& population,
+                                          const std::vector<ColorReference>& references) {
+    std::vector<std::size_t> order;
+    for (std::size_t c = 0; c < freeCenters.size(); ++c) {
+        if (population[c] > 0) {
+            order.push_back(c);
+        }
+    }
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return population[a] != population[b] ? population[a] > population[b] : a < b;
+    });
+    const PaletteThresholds thresholds;
+    std::vector<char> keep(freeCenters.size(), 0);
+    std::vector<PaletteRgb> kept;
+    for (const std::size_t c : order) {
+        const PaletteRgb rgb = rgb_of_lab_q8(freeCenters[c]);
+        if (classify_pick(rgb, references, thresholds).kind == PickKind::Duplicate &&
+            !references.empty()) {
+            continue;
+        }
+        if (std::any_of(kept.begin(), kept.end(), [&](const PaletteRgb& other) {
+                return perceptual_distance(rgb, other) <= thresholds.duplicate;
+            })) {
+            continue;
+        }
+        kept.push_back(rgb);
+        keep[c] = 1;
+    }
+    std::vector<LabQ8> result;
+    for (std::size_t c = 0; c < freeCenters.size(); ++c) {
+        if (keep[c] != 0) {
+            result.push_back(freeCenters[c]); // ordre de tirage conservé
+        }
+    }
+    return result;
+}
+
+// Centres automatiques de la segmentation guidée : au plus `wanted`, les ancres immobiles.
+std::vector<LabQ8> guided_free_centers(const std::vector<LabQ8>& samples,
+                                       const std::vector<PalettePoint>& fixed,
+                                       const std::vector<ColorReference>& references,
+                                       std::size_t wanted) {
+    if (wanted == 0 || samples.empty()) {
+        return {};
+    }
+    std::uint64_t rng = 12345;
+    std::vector<LabQ8> best;
+    std::int64_t bestCompactness = std::numeric_limits<std::int64_t>::max();
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        std::vector<LabQ8> centers;
+        seed_free_centers(samples, fixed, centers, wanted, rng);
+        std::int64_t compactness = 0;
+        refine_free_centers(samples, fixed, centers, &compactness);
+        if (compactness < bestCompactness) {
+            bestCompactness = compactness;
+            best = std::move(centers);
+        }
+    }
+    // Les places libérées par un doublon sont retirées au résidu, au plus deux fois.
+    for (int round = 0; round < 2; ++round) {
+        auto population = refine_free_centers(samples, fixed, best, nullptr);
+        auto kept = drop_duplicate_centers(best, population, references);
+        const bool dropped = kept.size() < best.size();
+        best = std::move(kept);
+        if (!dropped) {
+            break;
+        }
+        seed_free_centers(samples, fixed, best, wanted, rng);
+    }
+    const auto population = refine_free_centers(samples, fixed, best, nullptr);
+    return drop_duplicate_centers(best, population, references);
+}
+
 // SEG-FINE-01 : un trait anticrénelé est quantifié en plusieurs classes (noir franc, gris de
 // mélange, parfois la classe du fond) : sans correction il devient un chapelet de régions. Pour
 // chaque composante 8-connexe de la carte des traits, la classe DOMINANTE du trait (hors classe du
@@ -664,6 +868,9 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
     if (options.max_colors < 2 || options.max_colors > 64) {
         return fail(ErrorCategory::UserInput, "Nombre de couleurs invalide (2 à 64)");
     }
+    if (options.references.size() > static_cast<std::size_t>(options.max_colors)) {
+        return fail(ErrorCategory::UserInput, "Plus de couleurs épinglées que de couleurs maximum");
+    }
 
     const auto pixelCount =
         static_cast<std::size_t>(img.width) * static_cast<std::size_t>(img.height);
@@ -789,8 +996,29 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
             --untilNext;
         }
     }
-    const int baseK = std::min<int>(options.max_colors, static_cast<int>(samplesVec.size()));
-    const std::vector<LabQ8> mainCenters = deterministic_kmeans(samplesVec, baseK);
+    const bool guided = !options.references.empty();
+    std::vector<LabQ8> mainCenters;
+    std::vector<PalettePoint> mainPoints; // classement des pixels en mode guidé
+    if (guided) {
+        for (std::size_t r = 0; r < options.references.size(); ++r) {
+            const LabQ8 anchor = lab_q8_of_rgb(options.references[r].rgb);
+            mainCenters.push_back(anchor);
+            mainPoints.push_back({anchor, static_cast<int>(r)});
+            for (const PaletteRgb& sample : options.references[r].samples) {
+                mainPoints.push_back({lab_q8_of_rgb(sample), static_cast<int>(r)});
+            }
+        }
+        const auto wanted =
+            static_cast<std::size_t>(options.max_colors) - options.references.size();
+        for (const LabQ8& c :
+             guided_free_centers(samplesVec, mainPoints, options.references, wanted)) {
+            mainPoints.push_back({c, static_cast<int>(mainCenters.size())});
+            mainCenters.push_back(c);
+        }
+    } else {
+        const int baseK = std::min<int>(options.max_colors, static_cast<int>(samplesVec.size()));
+        mainCenters = deterministic_kmeans(samplesVec, baseK);
+    }
 
     // SEG-FINE-01 : structures fines lues sur l'image non quantifiée. `fine.mask` est vide quand la
     // protection est désactivée (chemin historique, strictement inchangé).
@@ -830,9 +1058,12 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                 rare.push_back(sample);
             }
         }
-        if (!rare.empty()) {
-            const int extraK = std::min<int>(options.fine_structures->max_extra_colors,
-                                             static_cast<int>(rare.size()));
+        // En mode guidé le plafond est respecté : seules les places inoccupées sont prises.
+        const int room = guided ? options.max_colors - static_cast<int>(mainCenters.size())
+                                : options.fine_structures->max_extra_colors;
+        if (!rare.empty() && room > 0) {
+            const int extraK = std::min(
+                {options.fine_structures->max_extra_colors, room, static_cast<int>(rare.size())});
             for (const LabQ8& c : deterministic_kmeans(rare, extraK)) {
                 std::int64_t d = 0;
                 nearest_center(c, mainCenters, &d);
@@ -843,6 +1074,19 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
         }
     }
     const int k = static_cast<int>(centers.size());
+    std::vector<PalettePoint> allPoints = mainPoints;
+    if (guided) {
+        for (std::size_t c = mainCenters.size(); c < centers.size(); ++c) {
+            allPoints.push_back({centers[c], static_cast<int>(c)});
+        }
+    }
+    const auto classOf = [&](const LabQ8& p, bool protectedPixel) {
+        if (guided) {
+            return classify_point(p, protectedPixel ? allPoints : mainPoints);
+        }
+        // Seuls les pixels protégés peuvent rejoindre une couleur rare ajoutée pour les traits.
+        return nearest_center(p, protectedPixel ? centers : mainCenters, nullptr);
+    };
 
     // Couleur RGB représentative de chaque centre Lab (arrondi entier au plus proche).
     cv::Mat centersLab8(1, k, CV_8UC3);
@@ -876,13 +1120,9 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                 continue;
             }
             const std::uint8_t* px = labRow + col * 3;
-            // Seuls les pixels protégés peuvent rejoindre une couleur rare ajoutée pour les traits.
-            const auto& palette = isProtected(rowIndex * static_cast<std::size_t>(img.width) +
-                                              static_cast<std::size_t>(col))
-                                      ? centers
-                                      : mainCenters;
-            out[col] =
-                nearest_center(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8}, palette, nullptr);
+            out[col] = classOf(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8},
+                               isProtected(rowIndex * static_cast<std::size_t>(img.width) +
+                                           static_cast<std::size_t>(col)));
         }
     });
 
@@ -970,12 +1210,9 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                     continue;
                 }
                 const std::uint8_t* px = labRow + x * 3;
-                const auto& palette = isProtected(rowIndex * static_cast<std::size_t>(img.width) +
-                                                  static_cast<std::size_t>(x))
-                                          ? centers
-                                          : mainCenters;
-                row[x] =
-                    nearest_center(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8}, palette, nullptr);
+                row[x] = classOf(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8},
+                                 isProtected(rowIndex * static_cast<std::size_t>(img.width) +
+                                             static_cast<std::size_t>(x)));
             }
         });
     }
@@ -1168,10 +1405,14 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                 continue;
             }
             const auto* rgbPx = centersRgb.ptr<std::uint8_t>(0, c);
+            // Une référence épinglée garde sa couleur exacte (pas l'aller-retour Lab).
+            const PaletteRgb classRgb = static_cast<std::size_t>(c) < options.references.size()
+                                            ? options.references[static_cast<std::size_t>(c)].rgb
+                                            : PaletteRgb{rgbPx[0], rgbPx[1], rgbPx[2]};
             for (int comp = 1; comp < n; ++comp) {
                 Region region;
                 region.id = id_of_slot(bases[b] + static_cast<std::size_t>(comp) - 1);
-                region.rgb = {rgbPx[0], rgbPx[1], rgbPx[2]};
+                region.rgb = classRgb;
                 seg.region_slots.push_back(region);
             }
         }
@@ -1243,7 +1484,15 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
             if (detail != nullptr && weightSum[s] >= 128ULL * seg.region_slots[s]->pixel_count) {
                 return static_cast<std::size_t>(std::max(options.detail_min_region_px, 0));
             }
-            return static_cast<std::size_t>(std::max(options.min_region_px, 0));
+            const auto flat = static_cast<std::size_t>(std::max(options.min_region_px, 0));
+            // Une couleur épinglée, souvent un petit détail voulu, est nettoyée quatre fois
+            // moins fort ; ses pixels isolés restent absorbés.
+            if (std::ranges::any_of(options.references, [&](const ColorReference& r) {
+                    return r.rgb == seg.region_slots[s]->rgb;
+                })) {
+                return std::min(flat, std::max<std::size_t>(2, flat / 4));
+            }
+            return flat;
         };
         std::vector<std::size_t> order;
         for (std::size_t s = 0; s < seg.region_slots.size(); ++s) {
@@ -1334,6 +1583,13 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
         *fine_out = std::move(fine);
     }
     return seg;
+}
+
+void finalize_region_colors(Segmentation& seg, const image::Image& original,
+                            const SegmentationOptions& options) {
+    if (options.references.empty()) {
+        assign_region_mean_colors(seg, original);
+    }
 }
 
 std::optional<RegionId> region_at(const Segmentation& seg, int x, int y) {

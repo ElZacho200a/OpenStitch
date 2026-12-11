@@ -40,6 +40,10 @@ struct ImageSource {
     // toute nouvelle opération de prétraitement.
     std::optional<segmentation::Segmentation> segmentation;
 
+    // SEG-PALETTE-01 : couleurs épinglées de la segmentation APPLIQUÉE (nullopt : automatique).
+    // Conservée quand un prétraitement invalide la segmentation : les couleurs restent voulues.
+    std::optional<segmentation::SegmentationPalette> palette;
+
     // Zones « détail » peintes au pinceau, à la taille de l'image de travail (vide = aucune).
     // Elles pilotent le lissage et le nettoyage de la segmentation (`SegmentationOptions::
     // detail_mask`) ; modifiées par `PaintDetailMaskCommand`, enregistrées dans le projet.

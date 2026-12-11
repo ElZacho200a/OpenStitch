@@ -31,6 +31,8 @@ Item {
     readonly property var zone: root.lineworkPainting ? lineworkZones : (root.hasDetail ? detailZones : null)
     readonly property bool zoneErasing: root.zone !== null && root.zone.tool === "erase"
     property bool showSource: true
+    // Pipette de palette : l'image de travail seule est montrée pendant le prélèvement.
+    readonly property bool refPicking: root.hasTools && imageTools.palettePicking
     // Couleurs des deux cartes (incrustation, pastille du pinceau, légende) : orange = détail,
     // cyan = traits fins. Identiques à celles de `DetailZoneController` (buildOverlay).
     readonly property color detailColor: Theme.zoneDetail
@@ -44,7 +46,8 @@ Item {
     function activateTool(id) {
         if (!root.hasTools) return
         const zoneTool = id === "detail" || id === "detailErase" || id === "linework" || id === "lineworkErase"
-        regionTools.tool = (id === "" || zoneTool) ? "select" : id
+        imageTools.palettePicking = id === "refpick"
+        regionTools.tool = (id === "" || zoneTool || id === "refpick") ? "select" : id
         if (root.hasDetail)
             detailZones.tool = id === "detail" ? "paint" : (id === "detailErase" ? "erase" : "")
         if (root.hasLinework)
@@ -52,6 +55,7 @@ Item {
     }
     readonly property string activeToolId: {
         if (!root.hasTools) return ""
+        if (root.refPicking) return "refpick"
         if (root.lineworkPainting) return lineworkZones.tool === "erase" ? "lineworkErase" : "linework"
         if (root.detailPainting) return detailZones.tool === "erase" ? "detailErase" : "detail"
         return regionTools.tool !== "select" ? regionTools.tool : ""
@@ -60,7 +64,8 @@ Item {
     // Couches dessinées par CE canevas : image dessous (réalisée par l'espace Image), régions.
     // Pendant l'aperçu en direct, l'image prévisualisée remplace les régions du projet.
     readonly property bool previewing: root.hasTools && imageTools.segPreviewActive
-    readonly property var canvasLayers: ({ sourceImage: root.showSource, regions: !root.previewing,
+    readonly property var canvasLayers: ({ sourceImage: root.showSource || root.refPicking,
+                                           regions: !root.previewing && !root.refPicking,
                                            stitches: false, selectionOverlays: false })
 
     // --- état publié et action « mettre à jour » du bandeau -----------------------------------
@@ -161,6 +166,7 @@ Item {
             workspaceActive: root.active
             toolPrefix: "regionTool_"
             entries: [
+                { id: "refpick", icon: "eyedropper", label: qsTr("Pipette de palette : épingler les couleurs de l'image"), shortcut: "K", group: "palette" },
                 { id: "lasso", icon: "lasso", label: qsTr("Lasso : entourer les régions à sélectionner (Ctrl ajoute, Alt prend aussi les régions touchées)"), shortcut: "Maj+V", group: "selection" },
                 { id: "brush", icon: "brush", label: qsTr("Pinceau de frontière : peindre la région choisie"), shortcut: "U", group: "regions" },
                 { id: "erase", icon: "eraser", label: qsTr("Gomme : retirer de la région choisie"), shortcut: "Maj+U", group: "regions" },
@@ -205,7 +211,7 @@ Item {
             readonly property var cam: { cameraTick; return spaceCanvas.viewState() }
             readonly property double wMm: root.hasTools ? imageTools.imageWidth * imageTools.mmPerPx : 0
             readonly property double hMm: root.hasTools ? imageTools.imageHeight * imageTools.mmPerPx : 0
-            visible: root.previewing && wMm > 0
+            visible: root.previewing && !root.refPicking && wMm > 0
             enabled: false
             cache: false
             smooth: true
@@ -274,6 +280,43 @@ Item {
             color: "transparent"
             border.width: 2
             border.color: root.zoneErasing ? Theme.foreground : root.zoneColor
+        }
+
+        // Indication avant clic de la pipette de palette : couleur sous le curseur et ce qu'elle
+        // représente.
+        Rectangle {
+            id: hoverBadge
+            objectName: "paletteHoverBadge"
+            readonly property point scene: pick.containsMouse && root.refPicking
+                                           ? pick.scenePoint(pick.mouseX, pick.mouseY) : Qt.point(0, 0)
+            readonly property string hex: pick.containsMouse && root.refPicking
+                                          ? imageTools.sourceHexAt(scene.x, scene.y) : ""
+            visible: root.refPicking && pick.containsMouse
+            enabled: false
+            x: Math.min(parent.width - width - 4, pick.mouseX + 16)
+            y: Math.min(parent.height - height - 4, pick.mouseY + 16)
+            width: hoverRow.implicitWidth + 16
+            height: Theme.controlHeight
+            radius: Theme.cardRadius
+            color: Theme.panel
+            border.color: Theme.divider
+            RowLayout {
+                id: hoverRow
+                anchors.centerIn: parent
+                spacing: 6
+                Rectangle {
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
+                    radius: 8
+                    color: hoverBadge.hex.length > 0 ? hoverBadge.hex : "transparent"
+                    border.color: Theme.foreground
+                }
+                StudioLabel {
+                    text: root.refPicking ? imageTools.pickHint(hoverBadge.hex) : ""
+                    tone: "foreground"
+                    wrapMode: Text.NoWrap
+                }
+            }
         }
 
         // Options du pinceau de détail : rayon en mm, part de l'image marquée, effacement total et
@@ -595,7 +638,8 @@ Item {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             enabled: root.seg !== null
-            hoverEnabled: root.detailPainting
+            hoverEnabled: root.detailPainting || root.refPicking
+            cursorShape: root.refPicking ? Qt.CrossCursor : Qt.ArrowCursor
             property var stroke: []
             readonly property bool painting: root.hasTools && regionTools.tool !== "select"
                                              && regionTools.tool !== "lasso"
@@ -649,7 +693,9 @@ Item {
                     return
                 }
                 const p = pick.scenePoint(mouse.x, mouse.y)
-                if (root.detailPainting) {
+                if (root.refPicking) {
+                    imageTools.pickReferenceAt(p.x, p.y)
+                } else if (root.detailPainting) {
                     // Zones de détail : points en mm scène, le contrôleur les convertit en pixels
                     // (le masque se peint même sans segmentation).
                     pick.stroke = [{ x: p.x, y: p.y }]

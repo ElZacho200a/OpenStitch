@@ -19,6 +19,16 @@ namespace {
 
 using json = nlohmann::ordered_json;
 
+json keep_colors_json(const std::vector<segmentation::ColorReference>& references) {
+    json out = json::array();
+    for (const auto& r : references) {
+        char buf[8];
+        std::snprintf(buf, sizeof buf, "#%02X%02X%02X", r.rgb[0], r.rgb[1], r.rgb[2]);
+        out.push_back(buf);
+    }
+    return out;
+}
+
 double mm(Micrometers um) {
     return static_cast<double>(um.value) / 1000.0;
 }
@@ -114,6 +124,7 @@ Result<std::string> digitize_report_json(const document::Project& project,
                          {"min_region_px", settings.min_region_px},
                          {"smoothing_px", settings.smoothing_px},
                          {"fine_structures", settings.fine_structures},
+                         {"keep_colors", keep_colors_json(settings.keep_colors)},
                          {"skip_background", settings.skip_background},
                          {"trim_threshold_mm", settings.trim_threshold_mm},
                          {"lock", settings.lock},
