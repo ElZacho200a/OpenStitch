@@ -144,6 +144,14 @@ Rectangle {
                             onTextChanged: if (panel.ready && text !== panel.controller.source) panel.controller.source = text
                             Accessible.name: qsTr("Script Python")
                             Keys.onTabPressed: function(event) { codeEdit.insert(codeEdit.cursorPosition, "    "); event.accepted = true }
+                            // Sorties clavier de l'éditeur : Maj+Tab passe au contrôle précédent, Échap
+                            // rend le focus au Studio (sinon Tab, qui indente, piègerait le clavier).
+                            Keys.onBacktabPressed: function(event) {
+                                const previous = codeEdit.nextItemInFocusChain(false)
+                                if (previous) previous.forceActiveFocus(Qt.BacktabFocusReason)
+                                event.accepted = true
+                            }
+                            Keys.onEscapePressed: function(event) { codeEdit.focus = false; event.accepted = true }
                         }
                     }
                 }

@@ -137,14 +137,22 @@ Item {
     // Parcours séquentiel des régions, région suivante / précédente (audit multicalque
     // segmentation, P2) : `RegionController::selectNextRegion`/`selectPreviousRegion` portent déjà
     // la logique, actif seulement quand l'espace l'est (comme les autres raccourcis de l'appli).
+    // Tab ne parcourt les régions que si le canevas (ou rien) a le focus : dans un champ, un
+    // bouton ou une liste, il garde son rôle de navigation clavier entre les contrôles.
+    readonly property bool regionStepKeysActive: {
+        if (!root.active || !root.hasTools)
+            return false
+        const item = root.Window.window ? root.Window.window.activeFocusItem : null
+        return !item || item === spaceCanvas
+    }
     Shortcut {
         sequence: "Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.regionStepKeysActive
         onActivated: regionTools.selectNextRegion()
     }
     Shortcut {
         sequence: "Shift+Tab"
-        enabled: root.active && root.hasTools
+        enabled: root.regionStepKeysActive
         onActivated: regionTools.selectPreviousRegion()
     }
 

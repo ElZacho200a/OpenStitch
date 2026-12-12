@@ -168,7 +168,10 @@ private slots:
         QVERIFY(
             button.contains(QStringLiteral("button.hovered && button.enabled && !button.quiet")));
         // Focus clavier : anneau du thème, jamais sous 2 px (borne du schéma shape.focusWidth).
-        QVERIFY(button.contains(QStringLiteral("focused: button.activeFocus")));
+        // visualFocus : pas d'anneau collé après un clic souris ; focusBorder contrasté sur un
+        // bouton plein (le fond y vaut déjà la couleur d'accent).
+        QVERIFY(button.contains(QStringLiteral("focused: button.visualFocus")));
+        QVERIFY(button.contains(QStringLiteral("focusBorder: button.emphasized")));
         // The vector space exposes its main action as the filled one.
         QVERIFY(vector.contains(QStringLiteral("emphasized: enabled")));
     }
