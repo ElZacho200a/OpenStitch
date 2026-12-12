@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "openstitch/stitch/sequence.hpp"
+#include "openstitch/stitch/timing.hpp"
 
 namespace openstitch::stitch_render {
 
@@ -29,11 +30,7 @@ enum class SimulationUnit { Stitch, Object, Color };
                                          int current, SimulationUnit unit, int direction);
 
 // Hypothèses de durée (mêmes valeurs par défaut que la fiche de production).
-struct SimulationTiming {
-    double stitches_per_minute{700.0};
-    double color_change_seconds{30.0};
-    double trim_seconds{2.0};
-};
+using SimulationTiming = stitch::MachineTiming;
 
 // Minutes de couture écoulées jusqu'au pas `step` inclus (clampé à la séquence).
 [[nodiscard]] double simulation_elapsed_minutes(const stitch::StitchSequence& sequence, int step,
