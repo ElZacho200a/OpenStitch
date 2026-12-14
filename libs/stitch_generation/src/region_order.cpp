@@ -7,6 +7,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 
 namespace openstitch::stitch_generation {
 
@@ -142,10 +143,18 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
         std::max(1, cfg.cover_thread_width.value) / 2.0 + std::max(0, cfg.cover_margin.value);
 
     // Régions à ne pas déplacer : verrouillées, connecteur choisi à la main.
+    std::map<std::uint64_t, std::size_t> layers;
+    std::set<std::uint64_t> connectors;
     std::map<std::uint64_t, bool> pinnedSource;
     for (const auto& obj : project.embroidery_objects) {
-        pinnedSource[obj.id.value] =
-            obj.locked || obj.connector != document::ConnectorMode::Inherit;
+        pinnedSource[obj.id.value] = obj.locked || project.shapeLockedByCalque(obj.source_vector) ||
+                                     obj.connector != document::ConnectorMode::Inherit;
+        if (obj.connector != document::ConnectorMode::Inherit) {
+            connectors.insert(obj.id.value);
+        }
+        if (project.calques.size() > 1) {
+            layers.emplace(obj.id.value, project.calqueRankOf(obj));
+        }
     }
 
     // Découpe : barrières (changement de fil, arrêt, fin) puis régions = suites de commandes de
@@ -176,7 +185,8 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
             c.end = j;
             c.source = cmds[i].source.value;
             const auto it = pinnedSource.find(c.source);
-            c.pinned = c.source == 0 || (it != pinnedSource.end() && it->second);
+            c.pinned = (!chunks.empty() && connectors.contains(chunks.back().source)) ||
+                       c.source == 0 || (it != pinnedSource.end() && it->second);
             for (std::size_t k = i; k < j; ++k) {
                 // Un raccord saisi manuellement n'est pas déplaçable par l'optimiseur.
                 if (cmds[k].type == CommandType::Trim || cmds[k].pass == StitchPass::Manual) {
@@ -235,7 +245,8 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
                 continue;
             }
             std::size_t e = k;
-            while (e < se && !chunks[e].pinned) {
+            while (e < se && !chunks[e].pinned &&
+                   (layers.empty() || layers[chunks[e].source] == layers[chunks[k].source])) {
                 ++e;
             }
             const std::size_t n = e - k;

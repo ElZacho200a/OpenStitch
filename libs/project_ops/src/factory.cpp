@@ -444,6 +444,7 @@ Result<DigitizedObjects> digitize_objects(const DigitizeSource& source, IdGenera
     // (satin legacy dégradé en point droit).
     autodigitize::ContourOptions co;
     co.mm_per_px = source.mm_per_px;
+    co.trim_threshold = mm_to_um(s.trim_threshold_mm);
     co.skip_largest_region = skipLargest;
     co.detail = s.detail;
     co.routing = s.single_path ? autodigitize::ContourRouting::SinglePath

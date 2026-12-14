@@ -147,7 +147,8 @@ std::vector<RoutedTrail> route_single_path(const ContourComponent& comp,
 
         for (;;) {
             const std::vector<std::int32_t> odd = oddNodes();
-            if (odd.size() < 2) {
+            // Two odd vertices already admit one open trail without a cut.
+            if (odd.size() <= 2) {
                 break;
             }
             // Dijkstra depuis chaque impair sur les longueurs de segments
@@ -200,7 +201,7 @@ std::vector<RoutedTrail> route_single_path(const ContourComponent& comp,
                         continue;
                     }
                     // Un simple saut suffit si les extrémités sont proches.
-                    if (dist_um(nodePos(src), nodePos(dst)) <
+                    if (dist_um(nodePos(src), nodePos(dst)) <=
                         static_cast<double>(params.trim_threshold.value)) {
                         continue;
                     }
@@ -329,12 +330,18 @@ std::vector<RoutedTrail> route_single_path(const ContourComponent& comp,
 
         // --- Découpe aux liaisons virtuelles -----------------------------------
         std::size_t firstVirtual = 0;
+        // Opening the circuit removes one jump. Drop the longest, keeping stable ties.
         bool anyVirtual = false;
+        double longest = -1.0;
         for (std::size_t i = 0; i < circuit.size(); ++i) {
             if (edges[circuit[i].edge].seg == kVirtual) {
-                firstVirtual = i;
-                anyVirtual = true;
-                break;
+                const auto& edge = edges[circuit[i].edge];
+                const double gap = dist_um(nodePos(edge.u), nodePos(edge.v));
+                if (gap > longest) {
+                    firstVirtual = i;
+                    anyVirtual = true;
+                    longest = gap;
+                }
             }
         }
         std::vector<Step> rotated;

@@ -2362,6 +2362,16 @@ couches ; objets verrouillables ; coût estimé ; routage satin multi-colonnes.
   coupes avec les réglages les plus larges sur ce projet). Détail : `docs/source/tatami.md`.
 
 ### HP-SEQ-006.a — Pont caché entre objets en passe finale [P1] — ◐ Partiel (2026-10-13, en PR)
+
+**14 décembre 2026 · F28-02 · audit des coupes.** Nouvelle tentative de simplification des
+ponts aux coordonnées de piqûre en cas de rejet sur la grille. Les contrôles finaux de
+couverture et de longueur restent actifs. Sur 1 751 variantes synthétiques de couloir en L,
+1 435 puis 1 716 raccords acceptés. Les deux limites de saut et de pont sont indépendantes.
+Les points de jonction, les connecteurs et les rangs de calque sont pris en compte lors
+des finitions. SinglePath ouvre le circuit sur son saut le plus long et évite le dernier
+repassage superflu. Studio mesure les déplacements à vide sur les sauts de la séquence.
+La recette physique des raccords et des reprises reste à faire.
+
 - Activé par défaut (2026-11-20, décision de l'utilisateur après mesure) : `HiddenTravel::enabled`
   et `DigitizeSettings::hidden_travel` valent vrai pour tout nouveau projet (trois niveaux, sans
   surface de même fil ni réordonnancement des régions). Un projet enregistré garde son réglage et
