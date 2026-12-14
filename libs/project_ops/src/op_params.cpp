@@ -2188,7 +2188,8 @@ std::vector<optimization::OrderItem> order_items(const document::Project& projec
         item.id = obj.id;
         item.rgb = obj.rgb;
         item.centroid = embroidery_centroid(project, obj);
-        item.locked = obj.locked;
+        item.locked = obj.locked || project.shapeLockedByCalque(obj.source_vector);
+        item.layer = project.calqueRankOf(obj);
         if (const auto it = std::find_if(endpoints.begin(), endpoints.end(),
                                          [&](const auto& e) { return e.id == obj.id; });
             it != endpoints.end()) {

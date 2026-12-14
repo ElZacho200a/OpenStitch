@@ -801,7 +801,10 @@ void MainWindow::applyOrderStrategy() {
     const auto endpoints =
         sequence_ ? stitch::object_endpoints(*sequence_) : std::vector<stitch::ObjectEndpoints>{};
     const auto makeItem = [&](const document::EmbroideryObject& obj) {
-        return makeOrderItem(obj, embroideryCentroid(obj), endpoints);
+        auto item = makeOrderItem(obj, embroideryCentroid(obj), endpoints);
+        item.layer = project_.calqueRankOf(obj);
+        item.locked = item.locked || project_.shapeLockedByCalque(obj.source_vector);
+        return item;
     };
     std::vector<optimization::OrderItem> items;
     for (const std::size_t index : project_.sewingOrder()) {

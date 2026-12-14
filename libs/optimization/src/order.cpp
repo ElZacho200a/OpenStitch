@@ -375,10 +375,25 @@ void improve_sequence(std::vector<OrderItem>& full, const std::vector<std::size_
         return out;
     };
     const auto scoreOf = [&](const std::vector<OrderItem>& cand) {
-        return compute_cost(place(cand), options.start, options.end).score();
+        const auto order = place(cand);
+        // A shared endpoint on the same thread can avoid a trim. Never infer
+        // contact from centroids. Actual cover and connectors are known only at finish.
+        std::size_t contacts = 0;
+        for (std::size_t i = 1; i < order.size(); ++i) {
+            const auto& a = order[i - 1];
+            const auto& b = order[i];
+            if (a.exit && b.entry && a.exit == b.entry && a.rgb == b.rgb) {
+                ++contacts;
+            }
+        }
+        return std::pair{compute_cost(order, options.start, options.end).score(), contacts};
     };
-    double best = scoreOf(fv);
+    auto best = scoreOf(fv);
     constexpr double kEps = 1e-6;
+    const auto better = [&](const auto& sc) {
+        return sc.second >= best.second && (sc.first + kEps < best.first ||
+                                            (sc.first <= best.first && sc.second > best.second));
+    };
     const auto flip = [](OrderItem& it) {
         if (it.reversible) {
             it = oriented(it, true);
@@ -396,8 +411,8 @@ void improve_sequence(std::vector<OrderItem>& full, const std::vector<std::size_
             --budget;
             auto cand = fv;
             flip(cand[i]);
-            const double sc = scoreOf(cand);
-            if (sc + kEps < best) {
+            const auto sc = scoreOf(cand);
+            if (better(sc)) {
                 fv = std::move(cand);
                 best = sc;
                 improved = true;
@@ -413,8 +428,8 @@ void improve_sequence(std::vector<OrderItem>& full, const std::vector<std::size_
                 for (std::size_t k = i; k <= j; ++k) {
                     flip(cand[k]);
                 }
-                const double sc = scoreOf(cand);
-                if (sc + kEps < best) {
+                const auto sc = scoreOf(cand);
+                if (better(sc)) {
                     fv = std::move(cand);
                     best = sc;
                     improved = true;
@@ -435,8 +450,8 @@ void improve_sequence(std::vector<OrderItem>& full, const std::vector<std::size_
                     cand.erase(b, b + static_cast<std::ptrdiff_t>(len));
                     cand.insert(cand.begin() + static_cast<std::ptrdiff_t>(to), seg.begin(),
                                 seg.end());
-                    const double sc = scoreOf(cand);
-                    if (sc + kEps < best) {
+                    const auto sc = scoreOf(cand);
+                    if (better(sc)) {
                         fv = std::move(cand);
                         best = sc;
                         improved = true;
@@ -497,6 +512,35 @@ OrderCost compute_cost(const std::vector<OrderItem>& items, const std::optional<
 
 std::vector<OrderStep> plan_order(const std::vector<OrderItem>& items, OrderStrategy strategy,
                                   const OrderOptions& options) {
+    // Group before planning: sorting after planning can shift a locked slot.
+    if (!items.empty() && std::any_of(items.begin(), items.end(), [&](const auto& it) {
+            return it.layer != items.front().layer;
+        })) {
+        std::map<std::size_t, std::vector<OrderItem>> layers;
+        for (const auto& it : items) {
+            layers[it.layer].push_back(it);
+        }
+        std::vector<OrderStep> result;
+        result.reserve(items.size());
+        std::size_t remaining = options.improve_budget;
+        std::size_t count = items.size();
+        for (const auto& [rank, group] : layers) {
+            auto local = options;
+            if (rank != layers.begin()->first) {
+                local.start.reset();
+            }
+            if (rank != layers.rbegin()->first) {
+                local.end.reset();
+            }
+            local.improve_budget =
+                remaining / count * group.size() + std::min(remaining % count, group.size());
+            remaining -= local.improve_budget;
+            count -= group.size();
+            const auto part = plan_order(group, strategy, local);
+            result.insert(result.end(), part.begin(), part.end());
+        }
+        return result;
+    }
     // Items libres réarrangés ; les verrous gardent leur emplacement et leur sens.
     std::vector<OrderItem> free;
     for (const auto& item : items) {
@@ -519,7 +563,10 @@ std::vector<OrderStep> plan_order(const std::vector<OrderItem>& items, OrderStra
             full.push_back(arranged[freeIdx++]);
         }
     }
-    improve_sequence(full, slots, options);
+    // Unconstrained local permutations can move foreground details under their backing.
+    if (strategy != OrderStrategy::LayeredColorThenProximity) {
+        improve_sequence(full, slots, options);
+    }
 
     std::vector<OrderStep> result;
     result.reserve(items.size());

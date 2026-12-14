@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 
 #include "document_session.hpp"
 #include "openstitch/commands/project_commands.hpp"
@@ -75,16 +76,17 @@ struct Footprint {
     m.trims = stats.trims;
     m.colorChanges = stats.color_changes;
     m.threadM = stats.thread_length_um / 1e6;
-    // Distance à vide entre objets successifs, d'après les extrémités réelles de couture.
-    const auto endpoints = stitch::object_endpoints(sequence);
-    std::vector<optimization::SewnSpan> spans;
-    spans.reserve(endpoints.size());
-    for (const auto& e : endpoints) {
-        spans.push_back({e.first, e.last});
+    // Follow machine motion, including internal jumps but excluding sewn bridges.
+    std::optional<Vec2um> at;
+    for (const auto& command : sequence.commands) {
+        if (command.type == stitch::CommandType::Jump && at) {
+            m.jumpLengthMm += length_um(command.pos - *at) / 1000.0;
+        }
+        if (command.type == stitch::CommandType::Jump ||
+            command.type == stitch::CommandType::Stitch) {
+            at = command.pos;
+        }
     }
-    m.jumpLengthMm =
-        static_cast<double>(optimization::jump_length_um(optimization::jump_segments(spans))) /
-        1000.0;
     return m;
 }
 
@@ -169,6 +171,8 @@ Result<PathProposal> proposeOrder(std::shared_ptr<const document::Project> proje
         const auto footprint = footprintOf(*project, object);
         optimization::OrderItem item{object.id, object.rgb, footprint.centre, object.locked};
         item.area_mm2 = footprint.areaMm2;
+        item.layer = project->calqueRankOf(object);
+        item.locked = item.locked || project->shapeLockedByCalque(object.source_vector);
         for (const auto& e : endpoints) {
             if (e.id == object.id) {
                 item.entry = e.first;

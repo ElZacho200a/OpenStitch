@@ -260,3 +260,39 @@ TEST_CASE("depart et arrivee du design : ByProximity demarre au plus pres du dep
     // 11 mm (depart -> 1er) + 5 + 5 (entre objets) + 10 (dernier -> arrivee).
     CHECK(cost.travel_um == 11'000.0 + 10'000.0 + 10'000.0);
 }
+
+TEST_CASE("amelioration : ne pas perdre une jonction pour gagner un millimetre") {
+    std::vector<OrderItem> items{item(1, red, 0, 0), item(2, red, 3000, 0), item(3, red, 4000, 0)};
+    for (auto& it : items)
+        it.entry = it.centroid;
+    items[0].exit = items[1].entry;
+    items[1].exit = item(4, red, 1000, 0).centroid;
+    items[2].exit = items[0].entry;
+    OrderOptions opt;
+    opt.improve_budget = 1;
+    CHECK(ids(optimize_order(items, OrderStrategy::Document, opt)) ==
+          std::vector<std::uint64_t>{1, 2, 3});
+}
+
+TEST_CASE("ordre : le verrou garde son rang dans le calque") {
+    std::vector<OrderItem> items{item(1, red, 1000, 0), item(2, blue, 2000, 0, true),
+                                 item(3, red, 3000, 0), item(4, blue, 0, 0)};
+    items[3].layer = 1;
+    OrderOptions opt;
+    opt.start = items[3].centroid;
+    opt.improve_budget = 100;
+    CHECK(ids(optimize_order(items, OrderStrategy::ByProximity, opt)) ==
+          std::vector<std::uint64_t>{1, 2, 3, 4});
+}
+
+TEST_CASE("ordre : amelioration conserve le fond avant les details") {
+    auto base = item(1, red, 20000, 0);
+    base.area_mm2 = 1000;
+    auto detail = item(2, red, 0, 0);
+    detail.area_mm2 = 1;
+    OrderOptions opt;
+    opt.start = detail.centroid;
+    opt.improve_budget = 100;
+    CHECK(ids(optimize_order({detail, base}, OrderStrategy::LayeredColorThenProximity, opt)) ==
+          std::vector<std::uint64_t>{1, 2});
+}

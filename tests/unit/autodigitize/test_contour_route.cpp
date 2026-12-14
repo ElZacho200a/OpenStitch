@@ -141,7 +141,7 @@ TEST_CASE("routage eulerien : branches courtes repassees pour eviter les coupes"
     RouteStats st;
     const auto trails = route_single_path(b.comp, b.all(), {}, &st);
     REQUIRE(trails.size() == 1);
-    CHECK(st.retraces >= 1);
+    CHECK(st.retraces == 1);
     CHECK(st.retraced_um > 0.0);
     CHECK(covers(b, trails));
     CHECK(trails_length(trails) ==
@@ -229,4 +229,35 @@ TEST_CASE("routage eulerien : deterministe, couverture complete sur un reseau en
     // 4 impairs -> 2 polylignes.
     CHECK(a.size() == 2);
     CHECK(s1.odd_nodes == 4);
+}
+
+TEST_CASE("routage eulerien : deux impairs ne demandent aucun retour") {
+    Builder b;
+    const auto a = b.node(0, 0);
+    const auto z = b.node(5000, 0);
+    b.segment(a, z);
+    RouteStats st;
+    const auto trails = route_single_path(b.comp, b.all(), {}, &st);
+    REQUIRE(trails.size() == 1);
+    CHECK_FALSE(trails.front().closed);
+    CHECK(st.retraces == 0);
+    CHECK(trails_length(trails) == 5000);
+    CHECK(covers(b, trails));
+}
+
+TEST_CASE("routage eulerien : ouvrir le circuit au saut le plus long") {
+    Builder b;
+    const auto o = b.node(0, 0);
+    for (const auto p : {pt(20000, 0), pt(20000, 100), pt(-20000, 0), pt(-20000, 200), pt(0, 20000),
+                         pt(0, -20000)}) {
+        b.segment(o, b.node(p.x.value, p.y.value));
+    }
+    const auto trails = route_single_path(b.comp, b.all(), {});
+    REQUIRE(trails.size() == 3);
+    CHECK(covers(b, trails));
+    double jumps = 0;
+    for (std::size_t i = 1; i < trails.size(); ++i) {
+        jumps += length_um(trails[i].points.front() - trails[i - 1].points.back());
+    }
+    CHECK(jumps == 300);
 }
