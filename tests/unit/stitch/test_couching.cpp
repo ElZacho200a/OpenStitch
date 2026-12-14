@@ -3,11 +3,13 @@
 // attachés à chaque pénétration.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
 
 #include "openstitch/stitch_generation/couching.hpp"
+#include "openstitch/stitch_generation/crosshatch_fill.hpp"
 #include "openstitch/stitch_generation/generate.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 
@@ -87,4 +89,43 @@ TEST_CASE("couching: the tatami object sews its couching pass after the laid fil
     const auto again = generate_sequence(project);
     REQUIRE(again.has_value());
     CHECK(again->commands == couched->commands);
+}
+
+TEST_CASE("trellis couching: attach straight rows via laid columns without extra jumps") {
+    document::CrosshatchFillParams p;
+    p.row_spacing = Micrometers{4'000};
+    p.inset = Micrometers{0};
+    p.angle = Angle{0.0};
+    const auto base = fill_crosshatch(square(20'000), p);
+    p.tie_down = Micrometers{1'600};
+    const auto tied = fill_crosshatch(square(20'000), p);
+    REQUIRE(tied.size() > base.size());
+    CHECK(std::count_if(tied.begin() + static_cast<std::ptrdiff_t>(base.size()), tied.end(),
+                        [](const FillStitch& f) { return f.jump; }) == 1);
+}
+
+TEST_CASE("trellis: offset rows turn on the grid, never across an open diagonal") {
+    document::CrosshatchFillParams p;
+    p.row_spacing = Micrometers{4'000};
+    p.stitch_length = Micrometers{6'000};
+    p.angle = Angle{0.7853981633974483};
+    p.hidden_underpath = false;
+    const auto region = square(20'000);
+    const auto base = fill_crosshatch(region, p);
+    p.tie_down = Micrometers{1'600};
+    const auto tied = fill_crosshatch(region, p);
+    REQUIRE(tied.size() > base.size());
+    int jumps = 0;
+    for (std::size_t i = base.size(); i < tied.size(); ++i) {
+        if (tied[i].jump) {
+            ++jumps;
+        } else {
+            const int dx = std::abs(tied[i].pos.x.value - tied[i - 1].pos.x.value);
+            const int dy = std::abs(tied[i].pos.y.value - tied[i - 1].pos.y.value);
+            if (dx + dy > 2'000) {
+                CHECK(std::abs(dx - dy) <= 3);
+            }
+        }
+    }
+    CHECK(jumps < 5);
 }

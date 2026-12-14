@@ -2323,6 +2323,13 @@ couches ; objets verrouillables ; coût estimé ; routage satin multi-colonnes.
   `libs/project_io`, `apps/desktop/properties_panel`.
 
 ### HP-SEQ-006 — Minimiser les coupes [P1] — ◐ Partiel (2026-10-13, en PR)
+- 2026-12-14, F28-02, optimisation intra-région, statut partiel. Sur 100 exports DST
+  des 20 recettes de `scripts/recipe_bench.py`, 4 813 coupes avant et 3 263 après,
+  coupe finale comprise. Le seul semis de 240 mm explique 1 321 des 1 550 coupes évitées.
+  Les trajets raccourcis concernent notamment les semis, treillis, croix, Bayeux et fondus.
+  Les passes de sous-couche sont optimisées exactement jusqu'à dix par groupe pour le coût
+  du moteur. Reste à vérifier sur tissu les fils flottants, les reprises de treillis
+  et la visibilité des liaisons. Pas de conclusion de parité.
 - Mesure (2026-11-20, 13 projets réels, `docs/veille-reduction-coupes-2026-10.md` §8) : 5 271
   coupes sans ponts ; 3 764 avec les ponts (désormais par défaut, voir .a) ; 3 072 avec la surface
   de même fil ; 2 841 avec une marge nulle. Sans ponts, 68 % des coupes sont internes à un objet,
@@ -4724,6 +4731,7 @@ ouvrant le lot (§0.1).
 
 | Date | Qui | Changement |
 |---|---|---|
+| 2026-12-14 | Codex (F28-02) | HP-SEQ-006 reste partiel. Optimisation des trajets à l’intérieur des régions et tests de non-régression sur les raccords et les coupes. |
 | 2026-12-11 | Claude (SEG-PALETTE-01 : palette épinglée) | Aucune entrée HP créée ni changée de statut. Segmentation : de 0 à N couleurs imposées (ancres exactes), complétées sans doublon perceptuel (CIEDE2000), N plafond ; sans épingle, calcul historique inchangé. Studio : grille unique Palette, pipette canevas (K), application en un pas d'annulation, palette dans le `.osp`. Parité `--keep-color`, `segment_image` et `project_digitize` (`keep_colors`). Reste : calibration des seuils (doublon 3, proche 8) sur images réelles, recette visuelle de Studio, essai brodé, ancien bureau v1 non câblé. |
 | 2026-12-09 | Claude (SATIN-DIR-01 L5 : recette géométrique du satin directionnel) | HP-STI-018 (statut inchangé). Corpus SATIN-RECETTE-01 porté à 22 formes avec barreaux : bascule 179° → 1°, rotation trop courte (conflit déclaré), barreau traversant un vide, barreaux croisés, barreaux inversés, branches. Nouveau refus nommé du moteur : « le barreau N traverse un vide » (au lieu d'un échec d'enchaînement). Mesures (points émis, 3 exécutions identiques) : 17 formes cousues, couverture 99,2 à 100 %, p95 au plus 16,1 °/mm (embouts en éventail), 5 refus nommés ; `compare` contre main sans régression. Tableau dans `docs/source/satin-directionnel-integration.md`. Recette textile non faite. |
 | 2026-12-09 | Claude (SATIN-DIR-01 L4 : satin directionnel dans les outils existants) | HP-STI-018 (statut inchangé). Nouvelle règle commune `commands::SatinGuideFollower` : toute commande qui réécrit un contour (remplacement, re-vectorisation, booléens, trous, nettoyage, découpe, édition de nœuds, lissage, courbes, pinceau) recolle les barreaux à moins de 1 mm du nouveau bord, laisse intacts et signale ceux au-delà (`satin_guides` dans `set_geometry`/`merge`/`remove_holes`, message Studio V2 après édition de nœuds), annulation exacte. Correctifs : `TranslateVectorObjectCommand` et `ScaleVectorObjectCommand` ignoraient `bar_end` et les guides en courbe (barreaux cassés au déplacement, collage décalé, duplication) ; fils de largeur nulle le long d'un embout plat du satin directionnel retirés (push d'extrémité enfin effectif ; maximum de rotation rectangle 20,5 → 0,4 °/mm). Tests : conversion réversible entre méthodes, chaque réglage satin commun appliqué, DST reproductible et relu, aperçu, statistiques, estimation, parité opérations CLI/MCP ↔ gestes Studio. Matrice `docs/source/satin-directionnel-integration.md` : 24 intégrés, 5 non applicables motivés, 1 restant (barreaux proposés automatiquement). |

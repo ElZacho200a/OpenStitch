@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <numbers>
 
+#include "fill_geometry.hpp"
 #include "openstitch/stitch_generation/motif_run.hpp"
 #include "pull_grow.hpp"
 
@@ -154,6 +155,15 @@ std::vector<FillStitch> fill_motif(const geometry::PathSet& baseRegion,
             }
             flush();
         }
+    }
+    // Ne pas inverser les motifs dont la superposition des traits compte
+    // (nervure de la feuille, contour du cœur ou du losange).
+    using document::MotifId;
+    // Un saut court peut remplacer un pont cousu et créer une coupe en aval.
+    if (!params.hidden_underpath &&
+        (params.motif == MotifId::Seed || params.motif == MotifId::Wave ||
+         params.motif == MotifId::Zigzag || params.motif == MotifId::Scallop)) {
+        detail::shorten_jumps(strokes, scatter > 0.0 && params.motif == MotifId::Seed ? 8U : 1U);
     }
     for (const auto& stroke : strokes) {
         for (std::size_t k = 0; k < stroke.size(); ++k) {

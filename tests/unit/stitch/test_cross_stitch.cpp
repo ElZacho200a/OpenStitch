@@ -156,3 +156,25 @@ TEST_CASE("cross stitch: output is deterministic through the generation pipeline
     REQUIRE(a->commands.size() > 200);
     CHECK(a->commands == b->commands);
 }
+
+TEST_CASE("cross stitch: finish consecutive split rows on one side before jumping the hole") {
+    document::CrossStitchParams p;
+    const auto s = fill_cross_stitch(square_with_hole(), p);
+    CHECK(count_legs(s, 2'500) == 256);
+    CHECK(std::count_if(s.begin(), s.end(), [](const FillStitch& f) { return f.jump; }) == 2);
+}
+
+TEST_CASE("half cross: repeated passes retrace legs without long visible return stitches") {
+    document::CrossStitchParams p;
+    p.full_cross = false;
+    for (int passes : {2, 3}) {
+        p.passes = passes;
+        const auto s = fill_cross_stitch(rect(30, 10), p);
+        CHECK(count_legs(s, 2'500) == 48 * passes);
+        for (std::size_t i = 1; i < s.size(); ++i) {
+            CHECK_FALSE(s[i].jump);
+            CHECK(s[i - 1].pos != s[i].pos);
+            CHECK(length_um(s[i].pos - s[i - 1].pos) < 3'536.0);
+        }
+    }
+}

@@ -18,7 +18,7 @@ namespace openstitch::stitch_generation {
 // coupe (déplacement au-delà de `trim_threshold`) comme très coûteuse. Les points eux-mêmes ne
 // sont ni déplacés, ni ajoutés, ni retirés ; la couche supérieure n'est jamais touchée. Un groupe
 // n'est modifié que si le coût baisse strictement (idempotent). Fonction pure et déterministe :
-// permutations essayées dans l'ordre lexicographique, ou plus proche voisin au-delà de 6 passes.
+// coût exact jusqu'à dix passes, puis plus proche voisin et recherche locale bornée.
 struct UnderlayOrderResult {
     std::vector<stitch::StitchCommand> commands;
     std::size_t blocks{0}; // groupes effectivement réordonnés

@@ -2,7 +2,7 @@
 #include "underlay_order.hpp"
 
 #include <algorithm>
-#include <numeric>
+#include <limits>
 #include <optional>
 
 namespace openstitch::stitch_generation {
@@ -13,7 +13,7 @@ using stitch::CommandType;
 using stitch::StitchCommand;
 using stitch::StitchPass;
 
-constexpr std::size_t kMaxExactRuns = 6;
+constexpr std::size_t kMaxExactRuns = 10;
 
 struct Run {
     std::size_t begin;
@@ -174,22 +174,63 @@ UnderlayOrderResult reorder_underlay_passes(const std::vector<StitchCommand>& cm
         double bestCost = originalCost;
 
         if (n <= kMaxExactRuns) {
-            std::vector<std::size_t> perm(n);
-            std::iota(perm.begin(), perm.end(), std::size_t{0});
-            do {
-                for (std::size_t mask = 0; mask < (std::size_t{1} << n); ++mask) {
-                    std::vector<Choice> cand;
-                    cand.reserve(n);
-                    for (std::size_t k = 0; k < n; ++k) {
-                        cand.push_back({perm[k], ((mask >> k) & 1U) != 0});
+            // Programmation dynamique sur (passes visitées, dernière passe orientée).
+            // Au plus 1024 x 20 états, sans allouer une permutation à chaque essai.
+            // Le bit faible de la dernière passe code son sens de couture.
+            const std::size_t count = 2 * n;
+            const std::size_t all = (std::size_t{1} << n) - 1;
+            const auto choice = [](std::size_t i) { return Choice{i / 2, (i & 1U) != 0}; };
+            const auto bit = [](std::size_t i) { return std::size_t{1} << (i / 2); };
+            struct State {
+                double cost{std::numeric_limits<double>::infinity()};
+                std::size_t previous{0};
+            };
+            std::vector<State> states((all + 1) * count);
+            std::vector<double> links(count * count);
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto start = startOf(choice(i));
+                states[bit(i) * count + i].cost =
+                    before ? move_cost(*before, start, threshold) : 0.0;
+                for (std::size_t j = 0; j < count; ++j) {
+                    links[j * count + i] = move_cost(endOf(choice(j)), start, threshold);
+                }
+            }
+            for (std::size_t mask = 1; mask < all; ++mask) {
+                for (std::size_t i = 0; i < count; ++i) {
+                    if ((mask & bit(i)) == 0) {
+                        continue;
                     }
-                    const double c = costOf(cand);
-                    if (c < bestCost - 1e-9) { // strict : l'ordre d'origine gagne les égalités
-                        bestCost = c;
-                        best = std::move(cand);
+                    const double cost = states[mask * count + i].cost;
+                    for (std::size_t j = 0; j < count; ++j) {
+                        if ((mask & bit(j)) != 0) {
+                            continue;
+                        }
+                        auto& next = states[(mask | bit(j)) * count + j];
+                        const double candidate = cost + links[i * count + j];
+                        if (candidate < next.cost - 1e-9) {
+                            next = {candidate, i};
+                        }
                     }
                 }
-            } while (std::next_permutation(perm.begin(), perm.end()));
+            }
+            std::size_t lastChoice = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                const double tail = after ? move_cost(endOf(choice(i)), *after, threshold) : 0.0;
+                const double score = states[all * count + i].cost + tail;
+                if (score < bestCost - 1e-9) {
+                    bestCost = score;
+                    lastChoice = i;
+                }
+            }
+            if (bestCost < originalCost - 1e-9) {
+                std::size_t mask = all;
+                for (std::size_t k = n; k > 0; --k) {
+                    best[k - 1] = choice(lastChoice);
+                    const auto previous = states[mask * count + lastChoice].previous;
+                    mask ^= bit(lastChoice);
+                    lastChoice = previous;
+                }
+            }
         } else {
             // Plus proche voisin orienté, à partir de l'ancre (ou de la première passe).
             std::vector<bool> used(n, false);
@@ -217,7 +258,7 @@ UnderlayOrderResult reorder_underlay_passes(const std::vector<StitchCommand>& cm
                 cand.push_back({bestRun, bestRev});
                 at = endOf(cand.back());
             }
-            // Au-delà de six passes, le plus proche voisin peut rester bloqué dans un
+            // Au-delà de dix passes, le plus proche voisin peut rester bloqué dans un
             // parcours coûteux. Recherche locale bornée, sur l'ordre ET le sens des passes :
             // retournement seul, 2-opt (segment inversé), puis Or-opt (déplacement).
             // On part du meilleur de l'ordre initial et du parcours glouton. Un gain strict

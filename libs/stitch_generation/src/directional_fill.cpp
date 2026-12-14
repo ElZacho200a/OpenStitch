@@ -10,6 +10,7 @@
 #include <numbers>
 #include <utility>
 
+#include "fill_geometry.hpp"
 #include "openstitch/auto_satin/auto_satin.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/moments.hpp"
@@ -2968,7 +2969,6 @@ std::vector<FillStitch> fill_directional_sectors(const geometry::PathSet& region
             // proche. Égalités départagées par distance puis index.
             std::size_t best = n;
             bool bestReversed = false;
-            bool bestSewable = false;
             int bestReach = 0;
             std::ptrdiff_t bestDegree = 0;
             double bd = std::numeric_limits<double>::max();
@@ -2997,14 +2997,22 @@ std::vector<FillStitch> fill_directional_sectors(const geometry::PathSet& region
                     const double d = dist2(cur, e);
                     const double sew = sewLimit(e);
                     const bool sewable = d <= sew * sew && linkInside(cur, e);
-                    // Rang d'accès : liaison cousue (2), trajet caché sous les couches
-                    // suivantes (1), saut (0). Le test caché n'est fait qu'à portée.
-                    const int reach =
-                        sewable ? 2
-                        : (hiddenUnderLater && d <= kHiddenTravelUm * kHiddenTravelUm &&
-                           hiddenTravel(cur, e))
-                            ? 1
-                            : 0;
+                    // Une extrémité proche derrière un trou peut imposer un saut.
+                    // Si aucune ligne n'est directement cousable, favoriser un
+                    // trajet intérieur réalisable avec le même plafond qu'à l'émission.
+                    // Ne tester que les candidats capables de battre le meilleur.
+                    int reach = sewable ? 2 : 0;
+                    if (!sewable && bestReach < 2 && (bestReach == 0 || d < bd)) {
+                        if (hiddenUnderLater && d <= kHiddenTravelUm * kHiddenTravelUm &&
+                            hiddenTravel(cur, e)) {
+                            reach = 1;
+                        } else if (params.hidden_underpath && !masked) {
+                            const double cap = underpathLimit(e);
+                            if (d <= cap * cap && whole.segment_inside(cur, e)) {
+                                reach = 1;
+                            }
+                        }
+                    }
                     const std::ptrdiff_t degree = sewable ? freeDegree(li) : 0;
                     bool better = false;
                     if (reach != bestReach) {
@@ -3017,7 +3025,6 @@ std::vector<FillStitch> fill_directional_sectors(const geometry::PathSet& region
                     if (best == n || better) {
                         best = li;
                         bestReversed = rev;
-                        bestSewable = sewable;
                         bestReach = reach;
                         bestDegree = degree;
                         bd = d;
@@ -3064,6 +3071,27 @@ std::vector<FillStitch> fill_directional_sectors(const geometry::PathSet& region
                 out.push_back({to_um(emitted[k]), jump, false});
                 cur = rp;
                 hasCur = true;
+            }
+        }
+    }
+    // Fondu clairsemé : les lignes d'un même secteur peuvent changer de sens,
+    // mais pas les fils ni les secteurs. Garder les sauts entre îlots, sans
+    // créer de piqûre dans un masque vide. Ne pas déplacer les ponts cachés.
+    if (masked && lines.size() == 1 && !hiddenUnderLater &&
+        std::none_of(out.begin(), out.end(), [](const FillStitch& p) { return p.travel; }) &&
+        std::count_if(out.begin(), out.end(), [](const FillStitch& p) { return p.jump; }) >= 3) {
+        std::vector<std::vector<Vec2um>> strokes;
+        for (const auto& p : out) {
+            if (p.jump || strokes.empty()) {
+                strokes.emplace_back();
+            }
+            strokes.back().push_back(p.pos);
+        }
+        detail::shorten_jumps(strokes, 8U);
+        out.clear();
+        for (const auto& stroke : strokes) {
+            for (std::size_t k = 0; k < stroke.size(); ++k) {
+                out.push_back({stroke[k], k == 0, false});
             }
         }
     }

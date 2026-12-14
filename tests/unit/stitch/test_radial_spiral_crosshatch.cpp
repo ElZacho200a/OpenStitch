@@ -7,6 +7,7 @@
 #include <numbers>
 #include <vector>
 
+#include "../../../libs/stitch_generation/src/fill_geometry.hpp"
 #include "openstitch/stitch_generation/crosshatch_fill.hpp"
 #include "openstitch/stitch_generation/radial_fill.hpp"
 #include "openstitch/stitch_generation/spiral_fill.hpp"
@@ -57,6 +58,27 @@ bool in_hole(const FillStitch& s) {
 }
 
 } // namespace
+
+TEST_CASE("strip routing: reversing a second run removes its jump and preserves penetrations") {
+    const std::vector<FillStitch> raw{{um(1, 1)},       {um(5, 1)}, {um(9, 1)},
+                                      {um(1, 2), true}, {um(5, 2)}, {um(9, 2)}};
+    const auto routed =
+        openstitch::stitch_generation::detail::route_parts(square(10), 4'000.0, raw, 1'400.0);
+    REQUIRE(routed.size() == raw.size());
+    for (std::size_t k = 0; k < raw.size(); ++k) {
+        CHECK_FALSE(routed[k].jump);
+        CHECK(routed[k].pos == raw[k < 3 ? k : 8 - k].pos);
+    }
+}
+
+TEST_CASE("strip routing: a narrow hole and an overlong bridge both retain the jump") {
+    const std::vector<FillStitch> raw{{um(1, 4)}, {um(4.5, 4)}, {um(5.5, 4), true}, {um(9, 4)}};
+    auto region = square(10);
+    using openstitch::stitch_generation::detail::route_parts;
+    CHECK(route_parts(region, 4'000.0, raw, 900.0) == raw);
+    region.holes.push_back(polygon({um(4.8, 2), um(4.8, 8), um(5.2, 8), um(5.2, 2)}));
+    CHECK(route_parts(region, 4'000.0, raw, 1'400.0) == raw);
+}
 
 TEST_CASE("radial fill: rays stay inside the region and respect the stitch length") {
     document::RadialFillParams p;
