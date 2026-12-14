@@ -81,3 +81,37 @@ TEST_CASE("recipes: every recipe stitches its target shape, deterministically") 
         CHECK(a->commands == b->commands);
     }
 }
+
+TEST_CASE("recipes: Bayeux reaches the next pass without an internal cut on a square") {
+    const auto* recipe = document::find_stitch_recipe("bayeux-stitch");
+    REQUIRE(recipe != nullptr);
+    const auto project = project_for(*recipe);
+    const auto seq = stitch_generation::effective_sequence(project);
+    REQUIRE(seq.has_value());
+    bool trimmed = false;
+    for (const auto& cmd : seq->commands) {
+        if (cmd.type == stitch::CommandType::Trim) {
+            trimmed = true;
+        }
+        if (cmd.type == stitch::CommandType::Stitch) {
+            REQUIRE_FALSE(trimmed);
+        }
+    }
+    CHECK(trimmed);
+    CHECK(stitch_count(*seq) > 300);
+}
+
+TEST_CASE("recipes: sparse seed jumps stay separate and avoid excessive trims") {
+    const auto* recipe = document::find_stitch_recipe("seeding-stitch");
+    REQUIRE(recipe != nullptr);
+    const auto seq = stitch_generation::effective_sequence(project_for(*recipe));
+    REQUIRE(seq.has_value());
+    std::size_t islands = 0;
+    std::size_t cuts = 0;
+    for (const auto& cmd : seq->commands) {
+        islands += cmd.type == stitch::CommandType::Jump ? 1U : 0U;
+        cuts += cmd.type == stitch::CommandType::Trim ? 1U : 0U;
+    }
+    CHECK(islands == 40);
+    CHECK(cuts <= 23); // 29 before routing, including the final trim.
+}

@@ -35,7 +35,7 @@ struct PathMetrics {
     std::size_t jumps{0};
     std::size_t trims{0};
     std::size_t colorChanges{0};
-    double jumpLengthMm{0.0}; // distance totale parcourue à vide entre les objets
+    double jumpLengthMm{0.0}; // distance des sauts après la première position connue
     double threadM{0.0};
 };
 

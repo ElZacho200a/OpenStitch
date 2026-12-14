@@ -279,6 +279,17 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
                             pipeline_profile::Stage::HiddenTravel);
                         travelPlan = planner->plan(prev->end - 1, last.pos, cmds[run.begin].pos);
                     }
+                    // An entry lock alone can turn a shared endpoint into a cut.
+                    // Without a cut there is no lock and no thread crossing to hide.
+                    // Preserve manual waypoints and never certify a detour from its chord.
+                    const bool direct = run.begin == cursor + 1 && arrivesByJump &&
+                                        cmds[cursor].pass != StitchPass::Manual;
+                    if (direct && last.pos == cmds[run.begin].pos) {
+                        travelPlan.decision = TravelDecision::HiddenJump;
+                    } else if (!direct && travelPlan.decision != TravelDecision::Keep) {
+                        travelPlan.decision = TravelDecision::Keep;
+                        travelPlan.refusal = TravelRefusal::NoPath;
+                    }
                     switch (travelPlan.refusal) {
                     case TravelRefusal::TooLong:
                         ++report.refused_too_long;

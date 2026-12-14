@@ -121,3 +121,15 @@ TEST_CASE("underlap : l'export impose son debord, deterministe") {
     REQUIRE(c.has_value());
     CHECK(max_x(c->sequence, scene.first) <= 10'000);
 }
+
+TEST_CASE("underlap : finitions desactivees meme avec debord force a l'export") {
+    Scene scene = make_scene(0);
+    scene.project.finishing.enabled = false;
+    document::HiddenTravel travel;
+    travel.underlap = Micrometers{600};
+    const auto a = effective_sequence_report(scene.project, &travel);
+    const auto b = effective_sequence_report(scene.project, nullptr);
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    CHECK(a->sequence.commands == b->sequence.commands);
+}
