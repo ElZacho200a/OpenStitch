@@ -251,7 +251,7 @@ std::vector<FillStitch> fill_radial(const geometry::PathSet& region,
         }
         done[next] = true;
     }
-    return emit.take();
+    return route_parts(linkRegion, maxLen, emit.take(), kStripBridgeUm);
 }
 
 } // namespace openstitch::stitch_generation

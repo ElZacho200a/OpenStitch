@@ -94,18 +94,44 @@ void append_tie_downs(const geometry::PathSet& region, const std::vector<FillSti
         forward = !forward;
         for (std::size_t k = 0; k < ties.size(); ++k) {
             const Vec2um p = ties[k].second;
-            if (k == 0 || !inside.stays_inside(ties[k - 1].second, p)) {
-                out.push_back({p, true, false});
-            } else {
-                // Liaison cousue le long du fil posé : invisible sous lui, aucune coupe.
-                const Vec2um q = ties[k - 1].second;
-                const double dx = double(p.x.value - q.x.value);
-                const double dy = double(p.y.value - q.y.value);
+            // Une liaison suit uniquement les axes du treillis. Quand deux rangées
+            // finissent à des colonnes différentes, essayer les deux coins du rectangle
+            // dans la base (d0, d1). Ne jamais couper en diagonale ni traverser un trou.
+            const Vec2um q = out.empty() ? p : out.back().pos;
+            const auto follow = [&](Vec2um from, Vec2um to) {
+                const double dx = double(to.x.value) - from.x.value;
+                const double dy = double(to.y.value) - from.y.value;
                 const int n = std::max(1, int(std::ceil(std::hypot(dx, dy) / stitchLen)));
-                for (int s = 1; s <= n; ++s) {
-                    const double t = double(s) / double(n);
-                    out.push_back({at(q.x.value + t * dx, q.y.value + t * dy), false, false});
+                for (int step = 1; step <= n; ++step) {
+                    const double t = double(step) / double(n);
+                    out.push_back({at(from.x.value + t * dx, from.y.value + t * dy), false, false});
                 }
+            };
+            const double dx = double(p.x.value) - q.x.value;
+            const double dy = double(p.y.value) - q.y.value;
+            const double along0 = (dx * d1.y - dy * d1.x) / det;
+            const double along1 = (dy * d0.x - dx * d0.y) / det;
+            bool linked = false;
+            if (!out.empty() && (k != 0 || std::abs(along0) <= 2.0)) {
+                if (inside.stays_inside(q, p)) {
+                    follow(q, p);
+                    linked = true;
+                }
+            } else if (!out.empty() && std::abs(along0) >= 500.0 && std::abs(along1) >= 500.0 &&
+                       std::abs(along0) + std::abs(along1) <= 2.0 * stitchLen) {
+                for (const Vec2um corner :
+                     {at(q.x.value + along0 * d0.x, q.y.value + along0 * d0.y),
+                      at(q.x.value + along1 * d1.x, q.y.value + along1 * d1.y)}) {
+                    if (inside.stays_inside(q, corner) && inside.stays_inside(corner, p)) {
+                        follow(q, corner);
+                        follow(corner, p);
+                        linked = true;
+                        break;
+                    }
+                }
+            }
+            if (!linked) {
+                out.push_back({p, true, false});
             }
             const double cx = p.x.value;
             const double cy = p.y.value;

@@ -33,7 +33,8 @@ using FillStitches = std::vector<FillStitch>;
 
 namespace detail {
 
-FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillStitches raw) {
+FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillStitches raw,
+                         double maxBridgeUm) {
     struct Run {
         std::size_t begin;
         std::size_t end; // exclusif
@@ -47,7 +48,7 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
         }
     }
     // Une spirale convexe est déjà continue ; pas de bruit.
-    if (runs.size() < 4 || runs.size() > kMaxRoutedRuns) {
+    if (runs.size() < 2 || runs.size() > kMaxRoutedRuns) {
         return raw;
     }
 
@@ -76,11 +77,11 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
         const double dy = double(a.y.value) - double(b.y.value);
         return dx * dx + dy * dy;
     };
-    const auto point = [](Vec2um v) { return detail::P2{double(v.x.value), double(v.y.value)}; };
-    const double bridge = std::min(kMaxBridgeUm, 2.0 * maxLen);
+    const double bridge = std::min(maxBridgeUm, 2.0 * maxLen);
     const double bridge2 = bridge * bridge;
     const RegionSegmentTester tester(region);
-    detail::FillEmitter output(region, maxLen, 0.0);
+    FillStitches routed;
+    routed.reserve(raw.size());
     std::vector<bool> used(runs.size(), false);
 
     // Extrémité `2·j + sens` : début (sens 0) ou fin (sens 1, portion parcourue à l'envers).
@@ -144,23 +145,21 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
 
     const auto append = [&](const Run& run, bool reversed, bool jump) {
         const std::size_t start = reversed ? run.end - 1 : run.begin;
-        if (jump) {
-            output.jump_to(point(raw[start].pos));
-        } else if (output.empty()) {
-            output.start_at(point(raw[start].pos));
-        } else {
-            // Déjà validé avec tolérance de frontière de 25 µm : le linker
-            // générique (strict) rejetterait à tort un rognage arrondi au bord.
-            output.line_to(point(raw[start].pos));
+        // Recopier exactement les pénétrations de chaque portion. Seul un pont
+        // neuf peut exiger un point intermédiaire (bridge <= 2 * maxLen).
+        const Vec2um target = raw[start].pos;
+        if (routed.empty() || target != routed.back().pos) {
+            if (!jump && !routed.empty() &&
+                distance2(routed.back().pos, target) > maxLen * maxLen) {
+                const Vec2um from = routed.back().pos;
+                routed.push_back({to_um({(double(from.x.value) + target.x.value) * 0.5,
+                                         (double(from.y.value) + target.y.value) * 0.5}),
+                                  false, false});
+            }
+            routed.push_back({target, jump, false});
         }
-        if (reversed) {
-            for (std::size_t i = run.end - 1; i-- > run.begin;) {
-                output.line_to(point(raw[i].pos));
-            }
-        } else {
-            for (std::size_t i = run.begin + 1; i < run.end; ++i) {
-                output.line_to(point(raw[i].pos));
-            }
+        for (std::size_t k = 1; k < run.end - run.begin; ++k) {
+            routed.push_back({raw[reversed ? start - k : start + k].pos, false, false});
         }
     };
 
@@ -211,20 +210,37 @@ FillStitches route_parts(const geometry::PathSet& region, double maxLen, FillSti
         }
         const Choice best = inside.found ? inside : nearest;
         if (!best.found) {
-            break;
+            return raw;
         }
         append(runs[best.run], best.reverse, !inside.found);
         used[best.run] = true;
         current = raw[best.reverse ? runs[best.run].begin : runs[best.run].end - 1].pos;
     }
 
-    std::vector<FillStitch> routed = output.take();
-    const auto jumps = [](const std::vector<FillStitch>& stitches) {
-        return std::count_if(stitches.begin(), stitches.end(),
-                             [](const FillStitch& s) { return s.jump; });
+    // Éviter de remplacer plusieurs petits sauts par une grande traversée.
+    struct Cost {
+        std::size_t jumps = 0;
+        double total = 0.0;
+        double longest = 0.0;
     };
-    // Ne jamais dégrader un motif dont le parcours initial serait déjà meilleur.
-    return jumps(routed) < jumps(raw) ? std::move(routed) : std::move(raw);
+    const auto cost = [&](const FillStitches& stitches) {
+        Cost c;
+        for (std::size_t i = 1; i < stitches.size(); ++i) {
+            if (stitches[i].jump) {
+                const double d = std::sqrt(distance2(stitches[i - 1].pos, stitches[i].pos));
+                ++c.jumps;
+                c.total += d;
+                c.longest = std::max(c.longest, d);
+            }
+        }
+        return c;
+    };
+    const Cost next = cost(routed);
+    const Cost prev = cost(raw);
+    if (next.jumps < prev.jumps && next.total <= prev.total && next.longest <= prev.longest) {
+        return routed;
+    }
+    return raw;
 }
 
 } // namespace detail
@@ -443,7 +459,7 @@ std::vector<FillStitch> fill_spiral(const geometry::PathSet& baseRegion,
         }
         done[next] = true;
     }
-    return emit.take();
+    return route_parts(region, maxLen, emit.take(), kStripBridgeUm);
 }
 
 } // namespace openstitch::stitch_generation

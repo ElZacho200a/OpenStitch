@@ -143,6 +143,23 @@ TEST_CASE("contour fill: holes are surrounded by growing rings and never crossed
     CHECK(nearestToHole < 0.6);
 }
 
+TEST_CASE("contour fill: closed rings around a hole stay together instead of alternating") {
+    auto shape = rect_mm(0, 0, 40, 40);
+    shape.holes.push_back(polygon({um(12, 12), um(12, 28), um(28, 28), um(28, 12)}));
+    auto p = params();
+    p.spiral = false;
+    const auto stitches = fill_contour(shape, p);
+    REQUIRE(stitches.size() > 500);
+    CHECK(stitches == fill_contour(shape, p));
+    const auto jumps =
+        std::count_if(stitches.begin(), stitches.end(), [](const FillStitch& s) { return s.jump; });
+    CHECK(jumps <= 4);
+    CHECK(std::any_of(stitches.begin(), stitches.end(),
+                      [](const FillStitch& s) { return s.pos == um(0, 0); }));
+    CHECK(std::any_of(stitches.begin(), stitches.end(),
+                      [](const FillStitch& s) { return s.pos == um(12, 12); }));
+}
+
 TEST_CASE("contour fill: non spiral rings are closed loops linked by a short step") {
     auto p = params();
     p.spiral = false;

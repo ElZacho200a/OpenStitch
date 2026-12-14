@@ -185,3 +185,39 @@ TEST_CASE("motif fill scatter: seeds move and turn deterministically, stay insid
     }
     CHECK(directions.size() > 8);
 }
+
+TEST_CASE("motif fill: isolated seeds use short return jumps without sewing between seeds") {
+    document::MotifFillParams p;
+    p.motif = document::MotifId::Seed;
+    p.size = Micrometers{1'500};
+    p.spacing = Micrometers{3'000};
+    p.stagger = false;
+    p.scatter = 0.0;
+    p.hidden_underpath = false;
+    p.stitch_length = Micrometers{2'000};
+    const auto fill = fill_motif(rect_mm(0, 0, 27, 15), p);
+    REQUIRE(fill.size() == 9 * 5 * 4);
+    int longJumps = 0;
+    for (std::size_t i = 0; i < fill.size(); ++i) {
+        CHECK(fill[i].jump == (i % 4 == 0));
+        if (fill[i].jump) {
+            if (i && dist_um(fill[i - 1].pos, fill[i].pos) > 3'000.0) {
+                ++longJumps;
+            }
+        } else {
+            CHECK(dist_um(fill[i - 1].pos, fill[i].pos) == 1'500.0);
+        }
+    }
+    CHECK(longJumps < 16); // 2 return rows of 8 long jumps before orientation.
+}
+
+TEST_CASE("motif run: a seed retraces the same corner on the return pass") {
+    document::MotifRunParams p;
+    p.motif = document::MotifId::Seed;
+    p.spacing = Micrometers{4'000};
+    p.stitch_length = Micrometers{2'000};
+    const auto pts = motif_run_points(polygon({um(0, 0), um(2, 0), um(2, 2)}, false), p);
+    const std::vector<Vec2um> expected{um(0, 0), um(2, 0), um(2, 2), um(2, 0),
+                                       um(0, 0), um(2, 0), um(2, 2)};
+    CHECK(pts == expected);
+}

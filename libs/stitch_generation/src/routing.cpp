@@ -163,7 +163,7 @@ RoutePlan route_columns(const std::vector<RouteColumn>& columns, Vec2um origin,
     OrientationCost cost = best_orientation(columns, order, origin, config.underpath_max, reversed);
 
     // 2-opt : inversion de sous-segments tant que le coût diminue (borné).
-    if (config.two_opt && n >= 3) {
+    if (config.two_opt && n >= 2) {
         bool improved = true;
         int guard = 0;
         while (improved && guard++ < 64) {
@@ -176,6 +176,19 @@ RoutePlan route_columns(const std::vector<RouteColumn>& columns, Vec2um origin,
                     std::vector<char> rev2;
                     const OrientationCost c2 =
                         best_orientation(columns, cand, origin, config.underpath_max, rev2);
+                    // À deux colonnes, ne pas sacrifier un raccord cousu pour raccourcir
+                    // le seul trajet d'approche. Les vraies jonctions restent prioritaires.
+                    if (n == 2 && cost.junction_links == 0 && c2.junction_links == 0) {
+                        const auto gap = [&](const auto& pair, const auto& rev) {
+                            return length_um(entry_of(columns[pair[1]], rev[1] != 0) -
+                                             exit_of(columns[pair[0]], rev[0] != 0));
+                        };
+                        const double limit =
+                            static_cast<double>(config.underpath_max_without_junction.value);
+                        if (gap(order, reversed) <= limit && gap(cand, rev2) > limit) {
+                            continue;
+                        }
+                    }
                     if (better(c2, cost, 1.0)) { // marge anti-oscillation (1 µm)
                         order = std::move(cand);
                         reversed = std::move(rev2);

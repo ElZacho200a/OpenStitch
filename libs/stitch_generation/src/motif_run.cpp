@@ -136,11 +136,16 @@ std::vector<Vec2um> motif_run_points(const geometry::Path& path,
 
     std::vector<Vec2um> out;
     out.reserve(local.size() * static_cast<std::size_t>(reps));
-    std::size_t seg = 0; // les abscisses croissent : le segment courant ne recule jamais
+    std::size_t seg = 0;
     for (long long k = 0; k < reps; ++k) {
         const bool flip = params.alternate && (k % 2) != 0;
         for (std::size_t i = (k == 0 ? 0 : 1); i < local.size(); ++i) {
             const double s = std::clamp(static_cast<double>(k) * pitch + local[i].u, 0.0, total);
+            // Feuille, losange, coeur et graine reviennent sur leurs pas.
+            // Retrouver la normale du bon segment, y compris au retour.
+            while (seg > 0 && cum[seg] >= s) {
+                --seg;
+            }
             while (seg + 2 < pts.size() && cum[seg + 1] < s) {
                 ++seg;
             }
