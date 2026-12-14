@@ -27,6 +27,7 @@ struct OrderItem {
     std::optional<Vec2um> exit{};
     bool reversible{false};
     bool reversed{false};
+    std::size_t layer{0}; // Rang de couture, optimisation indépendante par calque.
 };
 
 // Début / fin effectifs d'un objet (extrémité déclarée, sinon centre).
@@ -56,6 +57,7 @@ struct OrderOptions {
     // stratégie. Borne DETERMINISTE : nombre maximal de candidats évalués (jamais un temps mur).
     // 0 : désactivée, résultat strictement identique à l'historique. Les objets verrouillés
     // gardent leur emplacement ; seuls les libres sont déplacés / retournés (si `reversible`).
+    // Sans permutation locale en mode fond d'abord, pour conserver les superpositions.
     std::size_t improve_budget{0};
 
     // HP-SEQ-008 -- points de départ et d'arrivée du design. Quand ils sont renseignés, le trajet

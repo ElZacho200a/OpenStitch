@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "document_session.hpp"
@@ -176,4 +178,28 @@ TEST_CASE("a proposal that trades travel for fewer colour changes is not called 
     CHECK(proposal->after.colorChanges < proposal->before.colorChanges);
     CHECK(proposal->after.jumpLengthMm > proposal->before.jumpLengthMm);
     CHECK_FALSE(proposal->improves()); // l'utilisateur voit le compromis et décide
+}
+
+TEST_CASE("proposal measures empty motion from actual jump commands", "[desktop_v2][path]") {
+    Fixture f;
+    TaskContext task;
+    const auto proposal = proposeOrder(f.session.snapshot(), f.session.revision(),
+                                       PathStrategy::ByColor, false, task);
+    REQUIRE(proposal.has_value());
+    const auto seq = stitch_generation::effective_sequence(f.session.project());
+    REQUIRE(seq.has_value());
+    std::optional<Vec2um> last;
+    double distance = 0;
+    for (const auto& cmd : seq->commands) {
+        if (cmd.type == stitch::CommandType::Stitch) {
+            last = cmd.pos;
+        } else if (cmd.type == stitch::CommandType::Jump) {
+            if (last) {
+                distance += length_um(cmd.pos - *last);
+            }
+            last = cmd.pos;
+        }
+    }
+    CHECK(distance > 0);
+    CHECK(std::abs(proposal->before.jumpLengthMm - distance / 1000.0) < 1e-6);
 }

@@ -272,12 +272,14 @@ Result<FinishResult> effective_sequence_report(const document::Project& project,
                                                const TaskContext* task) {
     // Débord orienté : l'export impose ses propres réglages de trajets (comme pour les finitions).
     const TaskContext noTask;
-    auto sequence = hiddenTravel != nullptr
-                        ? generate_sequence(project, task != nullptr ? *task : noTask,
-                                            hiddenTravel->between_objects ? hiddenTravel->underlap
-                                                                          : Micrometers{0})
-                    : task != nullptr ? generate_sequence(project, *task)
-                                      : generate_sequence(project);
+    auto sequence =
+        hiddenTravel != nullptr
+            ? generate_sequence(project, task != nullptr ? *task : noTask,
+                                project.finishing.enabled && hiddenTravel->between_objects
+                                    ? hiddenTravel->underlap
+                                    : Micrometers{0})
+        : task != nullptr ? generate_sequence(project, *task)
+                          : generate_sequence(project);
     if (!sequence) {
         return std::unexpected(sequence.error());
     }
