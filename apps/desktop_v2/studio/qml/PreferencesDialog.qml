@@ -35,7 +35,11 @@ Controls.Popup {
     }
 
     Flickable {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: footer.top
+        anchors.bottomMargin: 8
         contentHeight: column.implicitHeight
         clip: true
         Controls.ScrollBar.vertical: Controls.ScrollBar { }
@@ -244,23 +248,28 @@ Controls.Popup {
                 font.pixelSize: Theme.smallSize
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                StudioButton {
-                    objectName: "prefsReset"
-                    text: qsTr("Valeurs par défaut")
-                    quiet: true
-                    onClicked: prefs.resetDefaults()
-                }
-                Item { Layout.fillWidth: true }
-                StudioButton {
-                    id: closeButton
-                    objectName: "prefsClose"
-                    text: qsTr("Fermer")
-                    emphasized: true
-                    onClicked: dialog.close()
-                }
-            }
+        }
+    }
+
+    // Pied fixe : « Fermer » reste visible quel que soit le défilement du contenu.
+    RowLayout {
+        id: footer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        StudioButton {
+            objectName: "prefsReset"
+            text: qsTr("Valeurs par défaut")
+            quiet: true
+            onClicked: prefs.resetDefaults()
+        }
+        Item { Layout.fillWidth: true }
+        StudioButton {
+            id: closeButton
+            objectName: "prefsClose"
+            text: qsTr("Fermer")
+            emphasized: true
+            onClicked: dialog.close()
         }
     }
 }

@@ -6,8 +6,12 @@ import "."
 
 Controls.ToolTip {
     id: tip
-    visible: parent && (parent.hovered === true || parent.activeFocus === true) && text.length > 0
-    delay: parent && parent.activeFocus === true ? 0 : 600
+    // Focus clavier seulement (visualFocus) : après un clic souris, l'infobulle ne reste pas collée.
+    readonly property bool keyboardFocused: parent && (parent.visualFocus !== undefined
+                                                         ? parent.visualFocus === true
+                                                         : parent.activeFocus === true)
+    visible: parent && (parent.hovered === true || keyboardFocused) && text.length > 0
+    delay: keyboardFocused ? 0 : 600
     padding: 6
     readonly property var themeStyle: Theme.style("tooltip", "default", "normal")
     contentItem: Text {
