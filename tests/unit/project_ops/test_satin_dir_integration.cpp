@@ -137,6 +137,23 @@ TEST_CASE("satin-dir integration: switching method and back keeps bars and stitc
     CHECK(params_of(env, obj).guides == bars);
 }
 
+TEST_CASE("satin-dir integration: directional method without bars still sews",
+          "[project_ops][satin_dir][integration]") {
+    Env env;
+    const auto shape = env.run("add_shape", json{{"shape", "ellipse"},
+                                                 {"width_mm", 30},
+                                                 {"height_mm", 10},
+                                                 {"center_mm", json::array({0, 0})}});
+    REQUIRE(shape.ok);
+    const ObjectId obj{shape.result["id"].get<std::uint64_t>()};
+    REQUIRE(env.run("auto_satin", json{{"object", obj.value}, {"strategy", "skeleton"}}).ok);
+    REQUIRE(env.run("set_params",
+                    json{{"object", obj.value}, {"params", {{"strategy", "directional_satin"}}}})
+                .ok);
+    // Sans barreau le moteur directionnel refuse : repli squelette, jamais zero fil.
+    CHECK(sequence(env.project).commands.size() > 10);
+}
+
 TEST_CASE("satin-dir integration: every common satin setting reaches the directional stitches",
           "[project_ops][satin_dir][integration]") {
     Env env;

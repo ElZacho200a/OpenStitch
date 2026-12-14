@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "fill_geometry.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 
 using namespace openstitch;
@@ -102,4 +103,14 @@ TEST_CASE("directional links: valid edge links stay sewn on a comb shape") {
     // Mesure HP-SEQ-006 : 1 saut avec le test strict, 0 avec une tolerance de bord ; la borne
     // large protege seulement contre la perte de liaisons valides.
     CHECK(count_jumps(fill) <= 6);
+}
+
+TEST_CASE("sparse fill: two islands can swap without moving either external anchor") {
+    const std::vector<Vec2um> start{um(-1, 0), um(0, 0)};
+    const std::vector<Vec2um> end{um(10, 0), um(11, 0)};
+    std::vector<std::vector<Vec2um>> traces{start, {um(9, 0), um(8, 0)}, {um(2, 0), um(1, 0)}, end};
+    stitch_generation::detail::shorten_jumps(traces, 8);
+    const std::vector<std::vector<Vec2um>> expected{
+        start, {um(1, 0), um(2, 0)}, {um(8, 0), um(9, 0)}, end};
+    CHECK(traces == expected);
 }

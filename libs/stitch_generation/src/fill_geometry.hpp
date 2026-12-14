@@ -17,6 +17,36 @@
 
 namespace openstitch::stitch_generation::detail {
 
+// Un retournement de bloc inverse aussi le sens de chaque tracé. Seuls les deux
+// sauts externes changent de longueur. Ne jamais allonger ni le plus court ni le
+// plus long des deux : quel que soit le seuil, aucun saut brut de plus à couper.
+// Garder les ancres de la région et borner le travail même sur les grands semis et les fondus.
+inline void shorten_jumps(std::vector<std::vector<Vec2um>>& strokes, std::size_t window) {
+    const auto distance = [](Vec2um a, Vec2um b) {
+        const double x = double(a.x.value) - b.x.value;
+        const double y = double(a.y.value) - b.y.value;
+        return x * x + y * y;
+    };
+    for (std::size_t i = 1; i + 1 < strokes.size(); ++i) {
+        const Vec2um before = strokes[i - 1].back();
+        for (std::size_t j = i; j < i + window && j + 1 < strokes.size(); ++j) {
+            const Vec2um after = strokes[j + 1].front();
+            const Vec2um a = strokes[i].front();
+            const Vec2um b = strokes[j].back();
+            const auto oldCost = std::minmax({distance(before, a), distance(b, after)});
+            const auto newCost = std::minmax({distance(before, b), distance(a, after)});
+            if (newCost.first <= oldCost.first && newCost.second <= oldCost.second &&
+                newCost != oldCost) {
+                for (std::size_t k = i; k <= j; ++k) {
+                    std::ranges::reverse(strokes[k]);
+                }
+                std::reverse(strokes.begin() + static_cast<std::ptrdiff_t>(i),
+                             strokes.begin() + static_cast<std::ptrdiff_t>(j + 1));
+            }
+        }
+    }
+}
+
 struct P2 {
     double x{0};
     double y{0};
@@ -235,6 +265,11 @@ struct Polar {
 // proche, indexé en grille (quasi linéaire jusqu'à des centaines de milliers de portions). Rend
 // `raw` inchangé si le parcours réordonné n'a pas moins de sauts (défini dans spiral_fill.cpp).
 [[nodiscard]] std::vector<FillStitch> route_parts(const geometry::PathSet& region, double maxLen,
-                                                  std::vector<FillStitch> raw);
+                                                  std::vector<FillStitch> raw,
+                                                  double maxBridgeUm = 5'000.0);
+
+// Les bandes déjà assemblées ne doivent pas gagner de longues diagonales visibles.
+// Limiter les nouveaux raccords à moins de 1,5 mm (seuil des fils hors direction).
+constexpr double kStripBridgeUm = 1'400.0;
 
 } // namespace openstitch::stitch_generation::detail

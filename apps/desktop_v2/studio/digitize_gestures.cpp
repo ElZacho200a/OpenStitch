@@ -51,9 +51,23 @@ DigitizeGestures::DigitizeGestures(StudioController& studio, PointEditController
             setMode({});
         } else if (mode_ == QLatin1String("satin") || isGuideMode() ||
                    mode_ == QLatin1String("break") || mode_ == QLatin1String("bars")) {
+            proposeBarsIfNeeded();
             rebuildStatic();
         }
     });
+}
+
+// Outil des barreaux actif sur un satin sans barreau : montrer ceux que le calcul utilise déjà
+// (automatiques, modifiables) plutôt qu'un canevas vide. Une fois par objet.
+void DigitizeGestures::proposeBarsIfNeeded() {
+    if (mode_ != QLatin1String("bars") || !satin_.isAutoSatin() ||
+        satin_.directionalBarCount() > 0 || satinId() == 0 || barsProposedFor_ == satinId()) {
+        return;
+    }
+    barsProposedFor_ = satinId();
+    if (satin_.proposeDirectionalBars()) {
+        note(satin_.message(), true);
+    }
 }
 
 void DigitizeGestures::setMode(const QString& mode) {
@@ -78,6 +92,7 @@ void DigitizeGestures::setMode(const QString& mode) {
         pointsTurnedOn_ = false;
     }
     mode_ = mode;
+    barsProposedFor_ = 0;
     hoverGuide_ = -1;
     guidedTarget_ = mode_ == QLatin1String("guided") ? satinId() : 0;
     if (mode_ == QLatin1String("points") && !points_.active()) {
@@ -85,6 +100,7 @@ void DigitizeGestures::setMode(const QString& mode) {
         pointsTurnedOn_ = true;
     }
     emit modeChanged();
+    proposeBarsIfNeeded();
     rebuildStatic();
 }
 
@@ -490,8 +506,9 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
     } else if (mode_ == QLatin1String("rungs")) {
         drag_ = Drag::NewRung;
     } else if (mode_ == QLatin1String("bars")) {
-        if (!satin_.isAutoSatin()) {
-            note(tr("Sélectionnez un satin automatique."), false);
+        // Un remplissage est converti en satin automatique au premier barreau.
+        if (!satin_.isAutoSatin() && !satin_.canGuideFill()) {
+            note(tr("Sélectionnez un satin automatique ou un remplissage."), false);
             return false;
         }
         // Clic modifié sur un barreau : action immédiate, sans glisser.

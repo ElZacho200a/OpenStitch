@@ -1088,3 +1088,23 @@ numérotation : non tenté. Lissage (8-30 ms) : déjà par bandes. Le bureau V1 
 
 **Reste.** Réduction de palette à milliers de teintes : la boucle de fusion séquentielle
 (~1 s sur `tentabrode`) ; elle ne concerne que la recoloration de photos sans nettoyage.
+
+## 2026-12-11 : « la sélection est lente » en Segmentation (SEG-PALETTE-01)
+
+Mesure temporaire (QTest headless, rendu logiciel, image 1000 x 1000, 52 régions ; pas le chemin
+GPU, pas le projet de l'utilisateur).
+
+| Geste | Release | Debug |
+|---|---|---|
+| Sélection d'une région (logique) | 1,6 ms | 94 ms |
+| dont `segmentation.refresh` (moyenne) | 1,0 ms | 84 ms |
+| Lasso sur la moitié de l'image | 17 ms | non mesuré |
+| Survol de la pipette | 0,004 ms | non mesuré |
+| `segmentation::segment`, 0 / 1 / 4 épingles | 17 / 13 / 13 ms | 70 / 52 / 50 ms |
+
+- Cause du ressenti : l'exécutable lancé était une build **Debug** (environ 55 fois plus lente sur
+  la sélection).
+- Écarté : la couche « image dessous » ajoutée au canevas (1,64 ms avec, 1,62 ms sans) et la grille
+  de palette (1,57 ms sans). Aucun code modifié.
+- Règle : pour juger la fluidité, lancer
+  `build\msvc\apps\desktop_v2\studio\Release\openstitch.exe` (preset `msvc-release`).

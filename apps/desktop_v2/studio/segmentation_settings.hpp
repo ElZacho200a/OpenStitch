@@ -7,10 +7,12 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <vector>
 
 #include "openstitch/autodigitize/autodigitize.hpp"
 #include "openstitch/core/units.hpp"
 #include "openstitch/project_ops/factory.hpp"
+#include "openstitch/segmentation/palette.hpp"
 
 namespace openstitch::desktop_v2::studio {
 
@@ -28,7 +30,33 @@ struct SegmentationSettings {
     // Expérimental (SEG-FINE-01) : les traits fins (cordages, nervures) lus sur l'image
     // survivent au lissage et au nettoyage des petites régions.
     bool fine_structures{false};
+    // SEG-PALETTE-01 : couleurs épinglées, clé "references" : liste de
+    // {id, rgb: "#rrggbb", samples: ["#rrggbb", …]}.
+    std::vector<segmentation::ColorReference> references;
 };
+
+[[nodiscard]] inline std::vector<segmentation::ColorReference>
+referencesFrom(const QVariant& value) {
+    std::vector<segmentation::ColorReference> out;
+    const auto rgbOf = [](const QVariant& v) {
+        return segmentation::parse_hex_color(v.toString().toStdString());
+    };
+    for (const auto& item : value.toList()) {
+        const auto map = item.toMap();
+        const auto rgb = rgbOf(map.value(QLatin1String("rgb")));
+        if (!rgb) {
+            continue;
+        }
+        segmentation::ColorReference reference{map.value(QLatin1String("id")).toUInt(), *rgb, {}};
+        for (const auto& sample : map.value(QLatin1String("samples")).toList()) {
+            if (const auto s = rgbOf(sample)) {
+                reference.samples.push_back(*s);
+            }
+        }
+        out.push_back(std::move(reference));
+    }
+    return out;
+}
 
 [[nodiscard]] inline SegmentationSettings segmentationSettingsFrom(const QVariantMap& map,
                                                                    SegmentationSettings defaults) {
@@ -52,6 +80,9 @@ struct SegmentationSettings {
         map.value(QLatin1String("fine_structures"), defaults.fine_structures).toBool();
     out.blend_threads =
         std::clamp(static_cast<int>(number("blend_threads", defaults.blend_threads)), 2, 16);
+    out.references = referencesFrom(map.value(QLatin1String("references")));
+    // Jamais plus d'épingles que le plafond : le plafond monte, aucune épingle n'est perdue.
+    out.max_colors = std::max(out.max_colors, static_cast<int>(out.references.size()));
     return out;
 }
 
@@ -94,6 +125,7 @@ objectDigitizeSettingsFrom(const QVariantMap& map) {
     digitize.min_region_px = chosen.min_region_px;
     digitize.smoothing_px = chosen.smoothing_radius_px;
     digitize.fine_structures = chosen.fine_structures;
+    digitize.keep_colors = chosen.references;
     if (chosen.blend_zones) {
         // Expérimental : zones de fondu, chaque zone cousue en fondu de fils mélangés.
         digitize.mode = "blend";

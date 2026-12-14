@@ -143,6 +143,8 @@ private:
     SatinController& satin_;
     QString mode_;
     std::uint64_t guidedTarget_{0};
+    std::uint64_t barsProposedFor_{0}; // objet dont les barreaux automatiques ont été proposés
+    void proposeBarsIfNeeded();
     bool pointsTurnedOn_{false};
 
     double scale_{1.0};

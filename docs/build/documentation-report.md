@@ -2,8 +2,8 @@
 
 - **PDF** : `docs/build/OpenStitch-Studio-Documentation.pdf`
 - **Existe** : oui
-- **Pages** : 356
-- **Taille** : 2613.3 Kio (2676066 octets)
+- **Pages** : 361
+- **Taille** : 2633.6 Kio (2696851 octets)
 - **Chaîne** : python-markdown -> HTML/CSS -> xhtml2pdf (reportlab), SVG via svglib
 - **Commande** : `docs\scripts\build-docs.ps1` (ou `python docs/scripts/build-docs.py`)
 - **Chapitres produits** : 56
@@ -69,3 +69,5 @@
 ## Contrôles de cohérence
 **Problèmes (bloquants) :**
 - ⛔ Lien vers un chapitre inconnu (index.md) : scripting.md
+- ⛔ Lien vers un chapitre inconnu (index.md) : satin-directionnel-integration.md
+- ⛔ Lien vers un chapitre inconnu (satin-squelette.md) : satin-directionnel-integration.md

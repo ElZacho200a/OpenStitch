@@ -74,6 +74,12 @@ void SatinController::refresh() {
             }
         }
     }
+    if (autoStrategy_ == document::AutoSatinStrategy::Directional && dirBars_ == 0) {
+        // Sans barreau le moteur directionnel ne peut rien coudre : le dire au lieu de laisser
+        // un objet muet (le squelette est cousu en attendant).
+        refuse(tr("Satin directionnel : tracez au moins un barreau d'un bord à l'autre "
+                  "(outil Barreaux directionnels). En attendant, le satin squelette est cousu."));
+    }
     emit changed();
 }
 
@@ -353,6 +359,14 @@ bool SatinController::addDirectionalBar(double ax, double ay, double bx, double 
     return report(
         desktop_v2::addDirectionalBar(studio_.session(), id_, PointMm{ax, ay}, PointMm{bx, by}),
         QStringLiteral("Barreau directionnel tracé."));
+}
+
+bool SatinController::proposeDirectionalBars() {
+    if (id_ == 0 || !isAutoSatin()) {
+        return refuse(QStringLiteral("Sélectionnez un satin automatique."));
+    }
+    return report(desktop_v2::proposeDirectionalBars(studio_.session(), id_),
+                  tr("Barreaux proposés : glissez une extrémité pour les modifier."));
 }
 
 bool SatinController::moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm) {

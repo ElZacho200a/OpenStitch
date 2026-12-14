@@ -114,7 +114,31 @@ bool scenePointToPixel(const document::Project& project, double xMm, double yMm,
     return true;
 }
 
-QImage buildRegionFill(const document::Project& project, bool contours) {
+std::vector<char> regionVisibility(const document::Project& project, const RegionFilter& filter) {
+    if (!project.imageSource().segmentation) {
+        return {};
+    }
+    const auto& seg = *project.imageSource().segmentation;
+    const double mm = project.imageSource().mm_per_px.value;
+    std::vector<char> visible(seg.region_slots.size() + 1, 0);
+    for (std::size_t i = 0; i < seg.region_slots.size(); ++i) {
+        const auto& slot = seg.region_slots[i];
+        if (!slot) {
+            continue;
+        }
+        const auto rgb = (static_cast<std::uint32_t>(slot->rgb[0]) << 16) |
+                         (static_cast<std::uint32_t>(slot->rgb[1]) << 8) | slot->rgb[2];
+        const double area = static_cast<double>(slot->pixel_count) * mm * mm;
+        visible[i + 1] = std::find(filter.hiddenColors.begin(), filter.hiddenColors.end(), rgb) ==
+                             filter.hiddenColors.end() &&
+                         area >= filter.minAreaMm2 &&
+                         (filter.maxAreaMm2 <= 0.0 || area <= filter.maxAreaMm2);
+    }
+    return visible;
+}
+
+QImage buildRegionFill(const document::Project& project, bool contours,
+                       const std::vector<char>* visible) {
     if (!project.imageSource().segmentation) {
         return {};
     }
@@ -127,7 +151,8 @@ QImage buildRegionFill(const document::Project& project, bool contours) {
     QImage image(seg.width, seg.height, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     const auto colour = [&](std::uint32_t label, bool edge) -> QRgb {
-        if (label == 0 || label > seg.region_slots.size() || !seg.region_slots[label - 1]) {
+        if (label == 0 || label > seg.region_slots.size() || !seg.region_slots[label - 1] ||
+            (visible && (label >= visible->size() || !(*visible)[label]))) {
             return 0;
         }
         const auto& rgb = seg.region_slots[label - 1]->rgb;

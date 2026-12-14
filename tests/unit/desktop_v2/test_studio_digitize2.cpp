@@ -464,6 +464,12 @@ void StudioDigitize2Test::directionalBarsByMouse() {
     rig.digitizer.setMode(QStringLiteral("bars"));
     QCOMPARE(rig.digitizer.mode(), QStringLiteral("bars"));
     QVERIFY(!rig.digitizer.hint().isEmpty());
+    // Satin sans barreau : l'outil propose les barreaux automatiques (une étape). On l'annule
+    // pour éprouver le tracé à la main ; la proposition n'est faite qu'une fois par objet.
+    QTRY_VERIFY(rig.satin.directionalBarCount() > 1);
+    QVERIFY(rig.session.undo());
+    QTRY_COMPARE(rig.satin.directionalBarCount(), 0);
+    QVERIFY(dstBytes(rig.session) == base);
     const auto depth = rig.steps();
     // Tracé d'un bord à l'autre, un peu en retrait : aimanté sur les bords (y = -3 et 3 mm).
     drag(rig, at(rig, -5, -2.6), at(rig, -5, 2.6));

@@ -12,6 +12,7 @@
 #include "openstitch/core/ids.hpp"
 #include "openstitch/image/image.hpp"
 #include "openstitch/segmentation/fine_structures.hpp"
+#include "openstitch/segmentation/palette.hpp"
 
 namespace openstitch::segmentation {
 
@@ -150,7 +151,18 @@ struct SegmentationOptions {
     // HP-AUTO-015 (DÉSACTIVÉ par défaut) : rattachement des pixels de transition des bords flous,
     // voir `TransitionPixelOptions`. Sans valeur, résultat strictement celui d'avant.
     std::optional<TransitionPixelOptions> transition_pixels{};
+    // SEG-PALETTE-01 : couleurs épinglées (voir palette.hpp). Vide : chemin automatique, octet
+    // pour octet celui d'avant. Sinon : au plus `max_colors` références (erreur au-delà), leurs
+    // couleurs sont conservées exactement, les `max_colors - N` places restantes sont complétées
+    // automatiquement sans doublon perceptuel, et aucune couleur de trait fin n'est ajoutée
+    // au-delà de `max_colors`.
+    std::vector<ColorReference> references{};
 };
+
+// Couleurs finales des régions d'une segmentation tout juste calculée : la couleur moyenne dans
+// l'image en mode automatique ; en mode guidé les couleurs de la palette restent telles quelles.
+void finalize_region_colors(Segmentation& seg, const image::Image& original,
+                            const SegmentationOptions& options);
 
 // Quantifie l'image en CIELAB (k-means déterministe) puis extrait les
 // composantes connexes (4-connexité). Les pixels d'alpha < `alpha_threshold` (128 par défaut)

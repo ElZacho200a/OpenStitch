@@ -17,6 +17,7 @@
 
 #include "op_registry.hpp"
 #include "openstitch/commands/cleanup_ops.hpp"
+#include "openstitch/commands/composite_command.hpp"
 #include "openstitch/commands/project_commands.hpp"
 #include "openstitch/commands/vector_ops.hpp"
 #include "openstitch/image/ops.hpp"
@@ -394,14 +395,36 @@ OpStatus op_segment_image(OpContext& ctx) {
     if (fine_structures) {
         options.fine_structures = segmentation::FineStructureOptions{};
     }
+    if (const auto it = ctx.args.find("keep_colors"); it != ctx.args.end() && !it->is_null()) {
+        if (!it->is_array() || it->size() > static_cast<std::size_t>(options.max_colors)) {
+            return usage("argument « keep_colors » : liste d'au plus max_colors couleurs "
+                         "« #RRGGBB »");
+        }
+        for (const auto& item : *it) {
+            const auto rgb = item.is_string()
+                                 ? segmentation::parse_hex_color(item.get<std::string>())
+                                 : std::nullopt;
+            if (!rgb) {
+                return usage("argument « keep_colors » : couleurs au format « #RRGGBB »");
+            }
+            (void)segmentation::add_pick(options.references, *rgb, options.max_colors,
+                                         segmentation::PickDecision::KeepSeparate);
+        }
+    }
     auto seg = segmentation::segment(working, options);
     if (!seg) {
         return refused("segmentation impossible : " + seg.error().message);
     }
-    segmentation::assign_region_mean_colors(*seg, working);
+    segmentation::finalize_region_colors(*seg, working, options);
     const std::size_t regions = seg->region_count();
-    ctx.stack.execute(std::make_unique<commands::SetSegmentationCommand>(std::move(*seg)),
-                      ctx.project);
+    std::optional<segmentation::SegmentationPalette> palette;
+    if (!options.references.empty()) {
+        palette = segmentation::SegmentationPalette{options.max_colors, options.references};
+    }
+    auto command = std::make_unique<commands::CompositeCommand>("Segmenter l'image");
+    command->add(std::make_unique<commands::SetSegmentationCommand>(std::move(*seg)));
+    command->add(std::make_unique<commands::SetSegmentationPaletteCommand>(std::move(palette)));
+    ctx.stack.execute(std::move(command), ctx.project);
     return OpStatus::success(json{{"regions", regions}});
 }
 
@@ -596,6 +619,10 @@ void register_cleanup_ops(std::vector<OpSpec>& out) {
          {"fine_structures", "boolean", "",
           "expérimental : garde les traits fins (cordages, nervures) au lissage et au nettoyage "
           "(défaut faux)",
+          false, ""},
+         {"keep_colors", "array", "",
+          "couleurs « #RRGGBB » conservées exactement ; le reste est complété jusqu'à max_colors "
+          "sans doublon",
           false, ""}},
         R"({"op":"segment_image","max_colors":6,"min_region_px":30,"fine_structures":true})",
         op_segment_image});

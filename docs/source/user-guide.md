@@ -375,6 +375,10 @@ l'original) :
   carte des régions sur l'image, avec le nombre de régions et de couleurs et celles trop petites
   pour un remplissage. Rien n'est modifié tant que vous ne cliquez pas **Segmenter** ; fermer le
   dialogue abandonne l'aperçu. La case *Aperçu sur l'image* le masque ;
+- **Palette (Studio)** — choisir des couleurs à garder telles quelles : **Prélever sur l'image**
+  (ou l'outil pipette, **K**) puis cliquer ; ou épingler d'un clic une couleur proposée par
+  l'aperçu. Les autres places sont complétées automatiquement, sans quasi-doublon. Un clic sur une
+  couleur épinglée la libère ; **Échap** quitte la pipette. *Couleurs* reste un maximum ;
 - **Zones de fondu (expérimental)** — case du panneau de segmentation de Studio, pour les
   peintures (ciels, eau, brume) : l'image est découpée à ses seuls bords nets au lieu d'être
   réduite à N couleurs ; *Fils de la palette* (2 à 16, 12 par défaut). Après **Appliquer**,

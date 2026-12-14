@@ -78,6 +78,17 @@ class ImageController : public QObject {
     Q_PROPERTY(int colorCount READ colorCount NOTIFY changed)
     Q_PROPERTY(QVariantList prepCatalog READ prepCatalog CONSTANT)
     Q_PROPERTY(QVariantMap segmentationDefaults READ segmentationDefaults CONSTANT)
+    // SEG-PALETTE-01 : brouillon de la palette épinglée et pipette.
+    Q_PROPERTY(QVariantList paletteReferences READ paletteReferences NOTIFY paletteChanged)
+    Q_PROPERTY(
+        bool palettePicking READ palettePicking WRITE setPalettePicking NOTIFY paletteChanged)
+    Q_PROPERTY(
+        int paletteMaxColors READ paletteMaxColors WRITE setPaletteMaxColors NOTIFY paletteChanged)
+    Q_PROPERTY(QString paletteMessage READ paletteMessage NOTIFY paletteChanged)
+    Q_PROPERTY(QString palettePending READ palettePending NOTIFY paletteChanged)
+    Q_PROPERTY(bool paletteCanUndo READ paletteCanUndo NOTIFY paletteChanged)
+    // Couleurs de l'aperçu courant (« #rrggbb »), les plus étendues d'abord.
+    Q_PROPERTY(QStringList previewColors READ previewColors NOTIFY previewChanged)
     Q_PROPERTY(QVariantList aiBackends READ aiBackends NOTIFY aiChanged)
     Q_PROPERTY(QString aiSummary READ aiSummary NOTIFY aiChanged)
     Q_PROPERTY(bool aiBusy READ aiBusy NOTIFY aiChanged)
@@ -125,6 +136,26 @@ public:
     // Réglages de la dernière segmentation appliquée (défauts sinon) : « Mettre à jour les formes »
     // numérise avec eux (zones de fondu expérimentales comprises).
     [[nodiscard]] QVariantMap lastSegmentationOptions() const;
+    [[nodiscard]] QStringList previewColors() const { return previewColors_; }
+    [[nodiscard]] QVariantList paletteReferences() const;
+    [[nodiscard]] bool palettePicking() const { return palettePicking_; }
+    void setPalettePicking(bool picking);
+    [[nodiscard]] int paletteMaxColors() const { return paletteMaxColors_; }
+    void setPaletteMaxColors(int value);
+    [[nodiscard]] QString paletteMessage() const { return paletteMessage_; }
+    [[nodiscard]] QString palettePending() const { return pendingKind_; }
+    [[nodiscard]] bool paletteCanUndo() const { return !paletteHistory_.empty(); }
+    // Point de la scène en mm. Couleur de l'image de travail (« » hors image), libellé d'avant
+    // clic, prélèvement.
+    Q_INVOKABLE [[nodiscard]] QString sourceHexAt(double xMm, double yMm) const;
+    Q_INVOKABLE [[nodiscard]] QString pickHint(const QString& hex) const;
+    Q_INVOKABLE void pickReferenceAt(double xMm, double yMm);
+    Q_INVOKABLE void pinColor(const QString& hex);
+    // choice : separate, attach (nuance proche) ; grow, replace (palette pleine) ; cancel.
+    Q_INVOKABLE void resolvePick(const QString& choice);
+    Q_INVOKABLE void removeReference(int id);
+    Q_INVOKABLE void clearReferences();
+    Q_INVOKABLE void undoPaletteChange();
     [[nodiscard]] QVariantList aiBackends() const { return ai_; }
     [[nodiscard]] QString aiSummary() const { return aiSummary_; }
     [[nodiscard]] bool aiBusy() const { return aiBusy_; }
@@ -166,6 +197,7 @@ signals:
     void busyChanged();
     void messageChanged();
     void previewChanged();
+    void paletteChanged();
     void aiChanged();
     // Une opération d'image ou une segmentation a changé le document : les objets sont obsolètes.
     void prepApplied(const QString& label);
@@ -183,6 +215,23 @@ private:
     void startSegmentation(const QVariantMap& options, bool allLayers,
                            std::vector<ObjectId> explicitSources = {});
     [[nodiscard]] segmentation::SegmentationOptions optionsFrom(const QVariantMap& map) const;
+    [[nodiscard]] std::optional<segmentation::PaletteRgb> sourceColorAt(double xMm,
+                                                                        double yMm) const;
+    void applyPick(segmentation::PaletteRgb rgb, segmentation::PickDecision decision);
+    void commitPalette(std::vector<segmentation::ColorReference> next);
+    void clearPendingPick();
+    void syncPaletteFromDocument(bool replaced);
+
+    std::vector<segmentation::ColorReference> palette_;
+    std::vector<std::vector<segmentation::ColorReference>> paletteHistory_;
+    std::optional<segmentation::SegmentationPalette> appliedPalette_;
+    std::optional<segmentation::PaletteRgb> pendingPick_;
+    ObjectId paletteSource_;
+    QString pendingKind_;
+    QString paletteMessage_;
+    QStringList previewColors_;
+    int paletteMaxColors_{8};
+    bool palettePicking_{false};
 
     StudioController& studio_;
     QVariantMap lastSegmentationOptions_;

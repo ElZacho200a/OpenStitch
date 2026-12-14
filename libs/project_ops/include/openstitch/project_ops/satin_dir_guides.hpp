@@ -162,6 +162,16 @@ satin_dir_guide_region(const document::Project& project, ObjectId embroidery);
 [[nodiscard]] Result<document::AutoSatinParams>
 satin_dir_guide_params(const document::Project& project, ObjectId embroidery);
 
+// Barreaux que le calcul actuel (méthode squelette) utilise déjà, proposés comme barreaux
+// AUTOMATIQUES éditables : une traversée toutes les `spacing` environ (au plus
+// kMaxSatinDirGuides, au moins 2), validée contre la région ; une traversée en défaut est
+// écartée. Ne propose rien s'il y a déjà des barreaux. La méthode n'est pas modifiée : éditer
+// un barreau (qui le rend manuel) choisit le directionnel côté Studio. Erreur si aucune
+// traversée n'est exploitable.
+[[nodiscard]] Result<document::AutoSatinParams>
+propose_satin_dir_bars(const document::Project& project, ObjectId embroidery,
+                       Micrometers spacing = Micrometers{3'000});
+
 // Commande annulable qui pose `params` sur l'objet (un geste = un pas d'historique). `label`
 // est le libellé français du geste (« Ajouter un guide directionnel »…).
 [[nodiscard]] std::unique_ptr<commands::ICommand>

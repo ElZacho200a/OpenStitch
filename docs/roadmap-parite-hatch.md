@@ -2323,6 +2323,13 @@ couches ; objets verrouillables ; coût estimé ; routage satin multi-colonnes.
   `libs/project_io`, `apps/desktop/properties_panel`.
 
 ### HP-SEQ-006 — Minimiser les coupes [P1] — ◐ Partiel (2026-10-13, en PR)
+- 2026-12-14, F28-02, optimisation intra-région, statut partiel. Sur 100 exports DST
+  des 20 recettes de `scripts/recipe_bench.py`, 4 813 coupes avant et 3 263 après,
+  coupe finale comprise. Le seul semis de 240 mm explique 1 321 des 1 550 coupes évitées.
+  Les trajets raccourcis concernent notamment les semis, treillis, croix, Bayeux et fondus.
+  Les passes de sous-couche sont optimisées exactement jusqu'à dix par groupe pour le coût
+  du moteur. Reste à vérifier sur tissu les fils flottants, les reprises de treillis
+  et la visibilité des liaisons. Pas de conclusion de parité.
 - Mesure (2026-11-20, 13 projets réels, `docs/veille-reduction-coupes-2026-10.md` §8) : 5 271
   coupes sans ponts ; 3 764 avec les ponts (désormais par défaut, voir .a) ; 3 072 avec la surface
   de même fil ; 2 841 avec une marge nulle. Sans ponts, 68 % des coupes sont internes à un objet,
@@ -2355,6 +2362,16 @@ couches ; objets verrouillables ; coût estimé ; routage satin multi-colonnes.
   coupes avec les réglages les plus larges sur ce projet). Détail : `docs/source/tatami.md`.
 
 ### HP-SEQ-006.a — Pont caché entre objets en passe finale [P1] — ◐ Partiel (2026-10-13, en PR)
+
+**14 décembre 2026 · F28-02 · audit des coupes.** Nouvelle tentative de simplification des
+ponts aux coordonnées de piqûre en cas de rejet sur la grille. Les contrôles finaux de
+couverture et de longueur restent actifs. Sur 1 751 variantes synthétiques de couloir en L,
+1 435 puis 1 716 raccords acceptés. Les deux limites de saut et de pont sont indépendantes.
+Les points de jonction, les connecteurs et les rangs de calque sont pris en compte lors
+des finitions. SinglePath ouvre le circuit sur son saut le plus long et évite le dernier
+repassage superflu. Studio mesure les déplacements à vide sur les sauts de la séquence.
+La recette physique des raccords et des reprises reste à faire.
+
 - Activé par défaut (2026-11-20, décision de l'utilisateur après mesure) : `HiddenTravel::enabled`
   et `DigitizeSettings::hidden_travel` valent vrai pour tout nouveau projet (trois niveaux, sans
   surface de même fil ni réordonnancement des régions). Un projet enregistré garde son réglage et
@@ -4714,6 +4731,8 @@ ouvrant le lot (§0.1).
 
 | Date | Qui | Changement |
 |---|---|---|
+| 2026-12-14 | Codex (F28-02) | HP-SEQ-006 reste partiel. Optimisation des trajets à l’intérieur des régions et tests de non-régression sur les raccords et les coupes. |
+| 2026-12-11 | Claude (SEG-PALETTE-01 : palette épinglée) | Aucune entrée HP créée ni changée de statut. Segmentation : de 0 à N couleurs imposées (ancres exactes), complétées sans doublon perceptuel (CIEDE2000), N plafond ; sans épingle, calcul historique inchangé. Studio : grille unique Palette, pipette canevas (K), application en un pas d'annulation, palette dans le `.osp`. Parité `--keep-color`, `segment_image` et `project_digitize` (`keep_colors`). Reste : calibration des seuils (doublon 3, proche 8) sur images réelles, recette visuelle de Studio, essai brodé, ancien bureau v1 non câblé. |
 | 2026-12-09 | Claude (SATIN-DIR-01 L5 : recette géométrique du satin directionnel) | HP-STI-018 (statut inchangé). Corpus SATIN-RECETTE-01 porté à 22 formes avec barreaux : bascule 179° → 1°, rotation trop courte (conflit déclaré), barreau traversant un vide, barreaux croisés, barreaux inversés, branches. Nouveau refus nommé du moteur : « le barreau N traverse un vide » (au lieu d'un échec d'enchaînement). Mesures (points émis, 3 exécutions identiques) : 17 formes cousues, couverture 99,2 à 100 %, p95 au plus 16,1 °/mm (embouts en éventail), 5 refus nommés ; `compare` contre main sans régression. Tableau dans `docs/source/satin-directionnel-integration.md`. Recette textile non faite. |
 | 2026-12-09 | Claude (SATIN-DIR-01 L4 : satin directionnel dans les outils existants) | HP-STI-018 (statut inchangé). Nouvelle règle commune `commands::SatinGuideFollower` : toute commande qui réécrit un contour (remplacement, re-vectorisation, booléens, trous, nettoyage, découpe, édition de nœuds, lissage, courbes, pinceau) recolle les barreaux à moins de 1 mm du nouveau bord, laisse intacts et signale ceux au-delà (`satin_guides` dans `set_geometry`/`merge`/`remove_holes`, message Studio V2 après édition de nœuds), annulation exacte. Correctifs : `TranslateVectorObjectCommand` et `ScaleVectorObjectCommand` ignoraient `bar_end` et les guides en courbe (barreaux cassés au déplacement, collage décalé, duplication) ; fils de largeur nulle le long d'un embout plat du satin directionnel retirés (push d'extrémité enfin effectif ; maximum de rotation rectangle 20,5 → 0,4 °/mm). Tests : conversion réversible entre méthodes, chaque réglage satin commun appliqué, DST reproductible et relu, aperçu, statistiques, estimation, parité opérations CLI/MCP ↔ gestes Studio. Matrice `docs/source/satin-directionnel-integration.md` : 24 intégrés, 5 non applicables motivés, 1 restant (barreaux proposés automatiquement). |
 | 2026-12-09 | Claude (SATIN-DIR-01 L2 suite : solveur commun dans le satin directionnel) | HP-STI-018 (statut inchangé). Le satin directionnel consomme le solveur commun SATIN-ORIENT-01 entre le premier et le dernier barreau : barreaux en ancres exactes, cible = orientation géométrique de l'interpolation monotone, borne 12°/mm (`directional_max_rate_deg_per_mm`, 0 = désactivée) qui suit la rotation géométrique sur colonne étroite ; chaque traversée corrigée est recalculée en recoupant les deux rails par la droite corrigée passant par son milieu, dans une fenêtre qui conserve la monotonie ; conflits de barreaux déclarés ; compteurs `orientation_adjusted` / `orientation_partial`. Mesure : bande de 8 mm à rotation rapide 13,2 → 12,2°/mm entre barreaux, couverture inchangée ; corpus de recette (14 formes à barreaux, nouveau champ `bars_mm` et stratégie `directional_satin` dans `scripts/satin_recette.py`) inchangé, déjà sous la borne. Embouts non régularisés (essai mitigé, documenté). Reste : SATIN-VALID-01, recette textile. |
@@ -5036,3 +5055,5 @@ ouvrant le lot (§0.1).
 | 2026-12-07 | Claude (masquage commun Points / Vecteur) | HP-UX-065 / HP-OBJ-024 : les filtres d'affichage (couleur, type, taille, œil) et les calques cachés masquent désormais aussi les formes de l'espace Vecteur, au dessin, à la sélection (clic, cadre, tout, inverser), au pot de peinture et à l'aimantation sur nœuds. Règle unique `shapesHiddenByDisplay` : calque caché, ou toutes les broderies de la forme cachées. Reste : le lasso ne saisit que des formes brodées (inchangé). Statuts inchangés. |
 | 2026-12-07 | Claude (courbes dès la première vectorisation) | HP-AUTO-004 précisé (statut inchangé). Studio : les courbes de Bézier (1,5 px) sont actives par défaut dès la génération des objets depuis la segmentation ; la case de l'espace Vecteurs pilote aussi cette génération. CLI et `digitize` inchangés. |
 | 2026-12-07 | Claude (outillage build) | Roadmap : aucune entrée de parité concernée. `scripts/worktree-seed-build.ps1` va au bout sous Windows PowerShell 5.1 : le stderr de `cmake` n’interrompt plus le seed avant le renommage des `.tlog` (seul le code de sortie compte), et la taille de la source est affichée avant la copie. |
+| 2026-12-10 | Claude (filtres de la segmentation) | HP-UX-065 : l'espace Segmentation filtre l'affichage des regions (interrupteur, couleur, plage d'aire en mm2) ; le canevas et la liste suivent, une region masquee n'est pas selectionnable, et regler un filtre ferme l'apercu en direct qui recouvrait les regions. Vue seule. Statuts inchanges. |
+| 2026-12-11 | Claude (panneaux coupés à droite) | HP-UX-065 (statut inchangé) : les panneaux « Vue » et Segmentation (onglets Segmentation, Régions, IA) ne coupent plus leurs contrôles. Cause : un enfant incompressible (rangée, libellé de case, titre de section) élargissait toute la colonne. Cases et titres passent à la ligne, les rangées se replient ; QTest de largeur à 340 et 280 px. Pas de recette Studio ni les autres panneaux vérifiés. |

@@ -89,6 +89,39 @@ private:
     std::optional<ObjectId> source_;
 };
 
+// SEG-PALETTE-01 : palette épinglée de la segmentation appliquée. À composer avec
+// `SetSegmentationCommand` (une seule étape d'annulation).
+class SetSegmentationPaletteCommand final : public ICommand {
+public:
+    explicit SetSegmentationPaletteCommand(std::optional<segmentation::SegmentationPalette> next,
+                                           std::optional<ObjectId> source = std::nullopt)
+        : stored_(std::move(next)), source_(source) {}
+
+    void apply(document::Project& project) override { std::swap(target(project).palette, stored_); }
+    void revert(document::Project& project) override { apply(project); }
+    [[nodiscard]] std::string name() const override { return "Palette de segmentation"; }
+    [[nodiscard]] bool affectsEmbroidery() const override { return false; }
+
+private:
+    document::ImageSource& target(document::Project& project) const {
+        if (!source_) {
+            return project.imageSource();
+        }
+        if (!source_->valid()) {
+            return project;
+        }
+        const auto entry =
+            std::ranges::find(project.image_sources, *source_, &document::ImageSourceLayer::calque);
+        if (entry == project.image_sources.end()) {
+            throw std::logic_error("Source de segmentation absente");
+        }
+        return entry->source;
+    }
+
+    std::optional<segmentation::SegmentationPalette> stored_;
+    std::optional<ObjectId> source_;
+};
+
 // Un trait de pinceau « zones de détail » (suite de disques peints ou effacés). Ne touche ni la
 // segmentation ni les objets : le masque n'agit qu'à la prochaine segmentation. L'annulation
 // rétablit les pixels modifiés (indices + anciennes valeurs, pas de copie du masque entier).

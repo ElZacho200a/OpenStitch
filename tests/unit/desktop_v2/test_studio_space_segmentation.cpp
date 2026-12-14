@@ -185,6 +185,47 @@ struct Rig {
     }
 };
 
+// Contrôles et textes visibles qui dépassent la zone réellement visible (le panneau, resserré par
+// chaque ancêtre qui découpe son contenu : zone de défilement, liste), ou dont le texte est coupé.
+// Les abscisses sont lues dans le repère de `panel`.
+void collectOverflows(QQuickItem* item, QQuickItem* panel, double minX, double maxX,
+                      QStringList& out) {
+    if (!item->isVisible()) {
+        return;
+    }
+    const bool text = item->inherits("QQuickText");
+    if (text || item->inherits("QQuickControl") || item->inherits("QQuickTextInput")) {
+        const double left = item->mapToItem(panel, QPointF(0, 0)).x();
+        double right = item->mapToItem(panel, QPointF(item->width(), 0)).x();
+        if (text) {
+            right = std::max(right, item->mapToItem(panel, QPointF(item->implicitWidth(), 0)).x() -
+                                        (item->property("wrapMode").toInt() != 0 ||
+                                                 item->property("elide").toInt() != Qt::ElideNone
+                                             ? 1e9
+                                             : 0.0));
+        }
+        const bool cut = text && item->property("truncated").toBool();
+        if (item->width() > 0 && (left < minX - 0.5 || right > maxX + 0.5 || cut)) {
+            out << QStringLiteral("%1 \"%2\" x=[%3, %4] / %5%6")
+                       .arg(item->objectName().isEmpty()
+                                ? QString::fromLatin1(item->metaObject()->className())
+                                : item->objectName(),
+                            item->property("text").toString().left(50))
+                       .arg(left)
+                       .arg(right)
+                       .arg(maxX)
+                       .arg(cut ? QStringLiteral(" (texte coupé)") : QString());
+        }
+    }
+    if (item->clip()) {
+        minX = std::max(minX, item->mapToItem(panel, QPointF(0, 0)).x());
+        maxX = std::min(maxX, item->mapToItem(panel, QPointF(item->width(), 0)).x());
+    }
+    for (auto* child : item->childItems()) {
+        collectOverflows(child, panel, minX, maxX, out);
+    }
+}
+
 } // namespace
 
 class StudioSpaceSegmentationTest : public QObject {
@@ -239,6 +280,74 @@ private slots:
                                                      QStringLiteral("Provided by the application"));
     }
 
+    // --- largeur des panneaux --------------------------------------------------------------
+    void panelsNeverOverflowTheirWidth_data() {
+        QTest::addColumn<int>("windowWidth");
+        QTest::addColumn<int>("panelWidth");
+        QTest::newRow("1440") << 1440 << 0;
+        QTest::newRow("1000-minimum") << 1000 << 0;
+        QTest::newRow("panneaux-280") << 1440 << 280;
+    }
+    void panelsNeverOverflowTheirWidth() {
+        QFETCH(int, windowWidth);
+        QFETCH(int, panelWidth);
+        Rig rig;
+        open(rig);
+        rig.window->resize(windowWidth, 900);
+        auto* dock = rig.named("segmentationPanelsDock");
+        auto* panels = rig.named("segmentationPanels");
+        QVERIFY(dock && panels);
+        QVERIFY(rig.press("viewPanelButton"));
+        auto* drawer = rig.named("viewDrawer");
+        QVERIFY(drawer);
+        if (panelWidth > 0) {
+            dock->setProperty("width", panelWidth);
+            drawer->setProperty("width", panelWidth);
+        }
+        // Les états les plus larges : filtre actif, fondus, satin et ses réglages avancés.
+        auto* section = rig.named("segmentationSection");
+        QVERIFY(section);
+        rig.studio.setProperty("satinOptions", QVariantMap{{QStringLiteral("satin_bands"), true}});
+        section->setProperty("satinAdvancedOpen", true);
+        // Dossier facultatif ou deposer une capture de chaque etat (controle visuel).
+        const QString shots = qEnvironmentVariable("OPENSTITCH_UX_SHOTS");
+        QStringList overflows;
+        const auto check = [&](const char* label, QQuickItem* panel) {
+            QTest::qWait(250);
+            if (!shots.isEmpty()) {
+                rig.window->grabWindow().save(
+                    QStringLiteral("%1/%2-%3.png")
+                        .arg(shots, QString::fromLatin1(label),
+                             QString::fromLatin1(QTest::currentDataTag())));
+            }
+            QStringList found;
+            collectOverflows(panel, panel, 0.0, panel->width(), found);
+            for (const auto& line : found) {
+                overflows << QString::fromLatin1(label) + QStringLiteral(": ") + line;
+            }
+        };
+        check("vue", drawer);
+        auto* settings = rig.named("viewSettings");
+        QVERIFY(settings);
+        settings->setProperty("contentY",
+                              settings->property("contentHeight").toDouble() - settings->height());
+        check("vue-bas", drawer);
+        QVERIFY(rig.press("viewPanelButton"));
+        check("segmentation", panels);
+        section->setProperty("blendZones", true);
+        check("segmentation-fondus", panels);
+        section->setProperty("blendZones", false);
+        for (int tab = 1; tab < 3; ++tab) {
+            panels->setProperty("tab", tab);
+            check(tab == 1 ? "regions" : "ia", panels);
+        }
+        // Une ligne par contrôle : le message d'échec de QTest est tronqué.
+        for (const auto& line : overflows) {
+            qWarning().noquote() << line;
+        }
+        QCOMPARE(overflows.size(), 0);
+    }
+
     // --- couche « regions » ---------------------------------------------------------------
     void regionsAreDrawnOnTheCanvas() {
         Rig rig;
@@ -288,6 +397,114 @@ private slots:
         // Contours : une reconstruction du remplissage.
         rig.space.setContours(false);
         QTRY_COMPARE(rig.space.fillRebuilds(), fill + 1);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    // --- filtre d'affichage ---------------------------------------------------------------
+    void colorAndAreaFilterHideRegionsAndDropTheirSelection() {
+        Rig rig;
+        open(rig);
+        const int fill = rig.space.fillRebuilds();
+        QVERIFY(rig.space.colors().size() >= 2);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(20, 20).toPoint());
+        QTRY_COMPARE(rig.regions.selectedCount(), 1);
+
+        // Aire minimale au-delà de l'image : tout est masqué, la sélection tombe.
+        rig.space.setMinArea(1e9);
+        QCOMPARE(rig.space.hiddenCount(), rig.space.regionCount());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        QTRY_COMPARE(rig.space.fillRebuilds(), fill + 1);
+        QCOMPARE(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha(), 0);
+
+        rig.space.resetFilter();
+        QCOMPARE(rig.space.hiddenCount(), 0);
+        QTRY_VERIFY(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha() > 0);
+
+        // Masquer la couleur du bloc rouge : lui seul disparaît et le clic ne le prend plus.
+        int red = -1;
+        for (const auto& value : rig.space.colors()) {
+            const auto entry = value.toMap();
+            const QColor color(entry.value("color").toString());
+            if (color.red() > 150 && color.green() < 100) {
+                red = entry.value("rgb").toInt();
+            }
+        }
+        QVERIFY(red >= 0);
+        rig.space.toggleColor(red);
+        QTRY_COMPARE(rig.canvas()->regionLayer()->fill.pixelColor(20, 20).alpha(), 0);
+        QVERIFY(rig.canvas()->regionLayer()->fill.pixelColor(120, 20).alpha() > 0);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(20, 20).toPoint());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+
+        // La liste suit le filtre, et aucun chemin ne resélectionne une région masquée.
+        const int hidden = rig.space.hiddenCount();
+        QVERIFY(hidden >= 1);
+        auto* list = rig.named("regionList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), rig.space.regionCount() - hidden);
+        rig.regions.selectRegion(rig.space.hiddenIds().front().toDouble());
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        rig.space.resetFilter();
+        QTRY_COMPARE(list->property("count").toInt(), rig.space.regionCount());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    // Mêmes filtres, mais par les contrôles à l'écran : pastille, champ d'aire, boutons.
+    void filterControlsWorkByClicking() {
+        Rig rig;
+        open(rig);
+        const int total = rig.space.regionCount();
+        const auto click = [&rig](const QString& name) {
+            auto* item = rig.named(name.toUtf8().constData());
+            QTest::qWait(100); // la carte se réagence quand une ligne apparaît ou disparaît
+            QVERIFY2(item && item->isVisible() && item->isEnabled(), qPrintable(name));
+            const QPointF centre(item->width() / 2.0, item->height() / 2.0);
+            QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(centre).toPoint());
+        };
+        const auto shoot = [&rig](const QString& name) {
+            const QString dir = qEnvironmentVariable("OPENSTITCH_UI_SHOT");
+            if (!dir.isEmpty()) {
+                QTest::qWait(400);
+                rig.window->grabWindow().save(dir + "/" + name + ".png");
+            }
+        };
+        const QString first = QStringLiteral("regionColor") +
+                              rig.space.colors().front().toMap().value("color").toString();
+        QTRY_VERIFY(rig.named(first.toUtf8().constData()) != nullptr);
+        // L'aperçu en direct (actif par défaut) recouvre les régions : filtrer doit le fermer.
+        QTRY_VERIFY_WITH_TIMEOUT(rig.images.segPreviewActive(), 10'000);
+        shoot(QStringLiteral("avant"));
+
+        click(first);
+        QVERIFY(!rig.images.segPreviewActive());
+        QTRY_VERIFY(rig.canvas()->layers().value("regions").toBool());
+        QTRY_VERIFY(rig.space.hiddenCount() > 0);
+        QTRY_VERIFY(rig.named("regionHiddenCount")->isVisible());
+        shoot(QStringLiteral("couleur-masquee"));
+        click(QStringLiteral("regionFilterReset"));
+        QTRY_COMPARE(rig.space.hiddenCount(), 0);
+
+        // Saisie clavier dans « Aire min ».
+        click(QStringLiteral("regionMinArea"));
+        QTest::keyClick(rig.window, Qt::Key_A, Qt::ControlModifier);
+        for (int i = 0; i < 7; ++i) {
+            QTest::keyClick(rig.window, Qt::Key_9);
+        }
+        QTest::keyClick(rig.window, Qt::Key_Return);
+        QTRY_VERIFY(rig.space.minArea() > 0.0);
+        QTRY_COMPARE(rig.space.hiddenCount(), total);
+        shoot(QStringLiteral("aire-min"));
+        click(QStringLiteral("regionFilterReset"));
+        QTRY_COMPARE(rig.space.hiddenCount(), 0);
+        QCOMPARE(rig.named("regionMinArea")->property("value").toInt(), 0);
+
+        click(QStringLiteral("regionLayerRegions"));
+        QTRY_VERIFY(!rig.canvas()->layers().value("regions").toBool());
+        click(QStringLiteral("regionLayerRegions"));
+        QTRY_VERIFY(rig.canvas()->layers().value("regions").toBool());
         QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 
@@ -1711,6 +1928,102 @@ private slots:
         QVERIFY(rig.detail.messageIsError());
         QCOMPARE(rig.session.undoNames().size(), depth);
         QVERIFY(!rig.detail.hasDetail());
+    }
+    // --- SEG-PALETTE-01 : palette epinglee et pipette --------------------------------------
+    // Les prelevements repetes d'une meme couleur ne creent qu'une reference ; « Appliquer »
+    // garde la couleur exacte, enregistre la palette et s'annule en un pas.
+    void paletteIsPinnedAppliedAndUndone() {
+        Rig rig;
+        open(rig);
+        const double mm = rig.session.project().mm_per_px.value;
+        const auto& seg = *rig.session.project().segmentation;
+        const double x = (120 - seg.width / 2.0) * mm; // aplat vert (bruite), en haut a droite
+        const double y = (30 - seg.height / 2.0) * mm;
+        for (int i = 0; i < 20; ++i) {
+            rig.images.pickReferenceAt(x + i * mm * 0.2, y);
+        }
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+        const QString hex =
+            rig.images.paletteReferences().front().toMap().value(QStringLiteral("rgb")).toString();
+        const auto parsed = segmentation::parse_hex_color(hex.toStdString());
+        QVERIFY(parsed.has_value());
+        const segmentation::PaletteRgb green = *parsed;
+        QVERIFY(segmentation::perceptual_distance(green, {30, 160, 60}) < 5.0);
+
+        auto* settings = rig.named("segmentationSection");
+        QVERIFY(settings);
+        QVERIFY(settings->setProperty("liveEnabled", false));
+        const auto options = settings->property("options").toMap();
+        QCOMPARE(options.value(QStringLiteral("references")).toList().size(), 1);
+
+        const auto depth = rig.session.undoNames().size();
+        QSignalSpy applied(&rig.images, &ImageController::segmentationApplied);
+        QVERIFY(rig.press("segApplyButton"));
+        QTRY_COMPARE_WITH_TIMEOUT(applied.count(), 1, 60'000);
+        const auto& source = rig.session.project().imageSource();
+        QVERIFY(source.palette.has_value());
+        QCOMPARE(source.palette->references.size(), 1u);
+        QVERIFY(std::any_of(source.segmentation->region_slots.begin(),
+                            source.segmentation->region_slots.end(),
+                            [&](const auto& s) { return s && s->rgb == green; }));
+        QCOMPARE(rig.session.undoNames().size(), depth + 1);
+        QCOMPARE(rig.images.lastSegmentationOptions()
+                     .value(QStringLiteral("references"))
+                     .toList()
+                     .size(),
+                 1);
+        rig.session.undo();
+        QVERIFY(!rig.session.project().imageSource().palette.has_value());
+        QCOMPARE(rig.images.paletteReferences().size(), 0);
+        rig.session.redo();
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+    }
+
+    // Le plafond ne descend pas sous les epingles ; palette pleine : rien n'est remplace sans
+    // le demander.
+    void fullPaletteAsksBeforeChanging() {
+        Rig rig;
+        open(rig);
+        rig.images.setPaletteMaxColors(2);
+        rig.images.pinColor(QStringLiteral("#ff0000"));
+        rig.images.pinColor(QStringLiteral("#00ff00"));
+        rig.images.pinColor(QStringLiteral("#0000ff"));
+        QCOMPARE(rig.images.paletteReferences().size(), 2);
+        QCOMPARE(rig.images.palettePending(), QStringLiteral("full"));
+        rig.images.resolvePick(QStringLiteral("grow"));
+        QCOMPARE(rig.images.paletteReferences().size(), 3);
+        QCOMPARE(rig.images.paletteMaxColors(), 3);
+        rig.images.setPaletteMaxColors(2);
+        QCOMPARE(rig.images.paletteMaxColors(), 3);
+        rig.images.undoPaletteChange();
+        QCOMPARE(rig.images.paletteReferences().size(), 2);
+        rig.images.clearReferences();
+        QCOMPARE(rig.images.paletteReferences().size(), 0);
+    }
+
+    // Chemin d'interface reel : activer la pipette, cliquer sur le canevas, puis Echap.
+    void paletteEyedropperClicksTheCanvas() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.named("segmentationSection")->setProperty("liveEnabled", false));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.named("palettePick") != nullptr, 5'000);
+        QVERIFY(rig.press("palettePick"));
+        QTRY_VERIFY(rig.images.palettePicking());
+        // Régions masquées sous la pipette : le canevas doit montrer l'image, pas un fond vide.
+        QVERIFY(rig.canvas()->layers().value(QStringLiteral("sourceImage")).toBool());
+        QTRY_VERIFY(rig.canvas()->sourceImage().data != nullptr);
+        QCOMPARE(rig.canvas()->sourceImage().data->after.size(), QSize(160, 120));
+        // Et au-dessus d'un éventuel rendu réaliste.
+        QTRY_VERIFY(rig.named("paletteSourceOverlay")->isVisible());
+        QTRY_VERIFY(rig.named("paletteSourceOverlay")->width() > 0);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier,
+                          rig.windowPos(120, 30).toPoint());
+        QTRY_COMPARE(rig.images.paletteReferences().size(), 1);
+        QCOMPARE(rig.regions.selectedCount(), 0);
+        QTest::keyClick(rig.window, Qt::Key_Escape);
+        QTRY_VERIFY(!rig.images.palettePicking());
+        QCOMPARE(rig.images.paletteReferences().size(), 1);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 };
 

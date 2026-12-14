@@ -167,6 +167,13 @@ TEST_CASE("hidden travel : saut recouvert -> un Jump reste, pas de point Travel"
     }
     const auto res = finish_sequence_report(s, project_with(true));
     CHECK(res.report.hidden_jumps == 1);
+    auto jumpOnly = project_with(true);
+    jumpOnly.finishing.hidden_travel.max_bridge_length = Micrometers{0};
+    CHECK(finish_sequence_report(s, jumpOnly).report.hidden_jumps == 1);
+    auto detour = s;
+    detour.commands.insert(detour.commands.begin() + 2,
+                           Cmd{pt(20000, 0), CmdType::Jump, obj(2), Pass::Manual});
+    CHECK(count_type(finish_sequence(detour, jumpOnly), CmdType::Trim) == 2);
     CHECK(res.report.bridges == 0);
     CHECK(count_pass(res.sequence, Pass::Travel) ==
           count_type(res.sequence, CmdType::Jump) + count_type(res.sequence, CmdType::Trim));
@@ -812,4 +819,71 @@ TEST_CASE("hidden travel : meme resultat avec un seul fil et avec plusieurs") {
     CHECK(a.report.refused_no_cover == b.report.refused_no_cover);
     CHECK(a.report.refused_no_path == b.report.refused_no_path);
     CHECK(a.report.refused_too_long == b.report.refused_too_long);
+}
+
+TEST_CASE("hidden travel : raccord sans distance, sauf coupe imposee") {
+    stitch::StitchSequence s;
+    stitch_to(s, pt(0, 0), obj(1));
+    stitch_to(s, pt(3000, 0), obj(1));
+    jump_to(s, pt(3000, 0), obj(2));
+    stitch_to(s, pt(3000, 0), obj(2));
+    stitch_to(s, pt(6000, 0), obj(2));
+    CHECK(count_type(finish_sequence(s, project_with(false)), CmdType::Trim) == 2);
+    CHECK(count_type(finish_sequence(s, project_with(true)), CmdType::Trim) == 1);
+    CHECK(
+        count_type(finish_sequence(s, connector_project(document::ConnectorMode::AlwaysTrim, true)),
+                   CmdType::Trim) == 2);
+}
+
+TEST_CASE("mode avance : respecter le calque et la destination du connecteur") {
+    stitch::StitchSequence s;
+    region(s, 1, 0, 5000);
+    region(s, 2, 50000, 55000);
+    region(s, 3, 6000, 11000);
+    auto project = advanced_project(true);
+    const std::vector<std::uint64_t> expected{1, 2, 3};
+    CHECK(object_order(finish_sequence(s, project)) != expected);
+    SECTION("connecteur") {
+        project.embroidery_objects[0].connector = document::ConnectorMode::NeverTrim;
+        CHECK(object_order(finish_sequence(s, project)) == expected);
+    }
+    SECTION("calque") {
+        project.calques = {{obj(20), "base"}, {obj(21), "detail"}};
+        document::VectorObject shape;
+        shape.id = obj(10);
+        shape.calque = obj(21);
+        project.vector_objects.push_back(shape);
+        project.embroidery_objects[2].source_vector = shape.id;
+        const auto order = object_order(finish_sequence(s, project));
+        REQUIRE(order.size() == 3);
+        CHECK(order.back() == 3);
+    }
+}
+
+TEST_CASE("hidden travel : simplification en coordonnees reelles dans un L etroit") {
+    stitch::StitchSequence s;
+    stitch_to(s, pt(9100, 1600), obj(1));
+    stitch_to(s, pt(9100, 2100), obj(1));
+    jump_to(s, pt(0, 200), obj(2));
+    bool right = true;
+    for (int y = 200; y <= 1000; y += 400) {
+        stitch_to(s, pt(right ? 0 : 10000, y), obj(2));
+        stitch_to(s, pt(right ? 10000 : 0, y), obj(2));
+        right = !right;
+    }
+    for (int x = 9000; x <= 9800; x += 400) {
+        stitch_to(s, pt(x, 0), obj(2));
+        stitch_to(s, pt(x, 10000), obj(2));
+    }
+    auto project = project_with(true);
+    const auto res = finish_sequence_report(s, project);
+    REQUIRE(res.report.bridges == 1);
+    CHECK(count_type(res.sequence, CmdType::Trim) == 1);
+    for (const auto& c : res.sequence.commands) {
+        if (c.pass == Pass::Travel && c.type == CmdType::Stitch) {
+            CHECK((inside(c.pos, 0, 10000, 0, 1200) || inside(c.pos, 8800, 10000, 0, 10000)));
+        }
+    }
+    project.finishing.hidden_travel.max_bridge_length = Micrometers{9000};
+    CHECK(count_type(finish_sequence(s, project), CmdType::Trim) == 2);
 }

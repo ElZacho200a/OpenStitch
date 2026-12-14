@@ -444,6 +444,7 @@ Result<DigitizedObjects> digitize_objects(const DigitizeSource& source, IdGenera
     // (satin legacy dégradé en point droit).
     autodigitize::ContourOptions co;
     co.mm_per_px = source.mm_per_px;
+    co.trim_threshold = mm_to_um(s.trim_threshold_mm);
     co.skip_largest_region = skipLargest;
     co.detail = s.detail;
     co.routing = s.single_path ? autodigitize::ContourRouting::SinglePath
@@ -771,6 +772,7 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
             if (s.fine_structures) {
                 options.fine_structures = segmentation::FineStructureOptions{};
             }
+            options.references = s.keep_colors;
             return segmentation::segment(working, options);
         }();
         if (!seg) {
@@ -781,6 +783,10 @@ Result<DigitizeReport> digitize_image_into(document::Project& project,
         report.regions = seg->region_count();
         say(log, "Régions segmentées : " + std::to_string(report.regions));
         project.imageSource().segmentation = std::move(*seg);
+        if (!blending && !s.keep_colors.empty()) {
+            project.imageSource().palette =
+                segmentation::SegmentationPalette{s.max_colors, s.keep_colors};
+        }
         candidate = segmentation::background_candidate(*project.imageSource().segmentation);
     }
     report.background_candidate = candidate;

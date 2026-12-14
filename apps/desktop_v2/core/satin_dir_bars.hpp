@@ -55,6 +55,10 @@ struct DirBarIssue {
 [[nodiscard]] std::uint32_t directionalBarAt(const document::Project& project,
                                              std::uint64_t objectId, PointMm p, double toleranceMm);
 
+// Propose comme barreaux automatiques éditables les traversées du calcul actuel (rien si l'objet
+// a déjà des barreaux). La méthode n'est pas changée ; une étape d'annulation.
+ServiceResult proposeDirectionalBars(DocumentSession& session, std::uint64_t objectId);
+
 // Trace un barreau de `a` à `b` ; chaque extrémité est aimantée sur le bord de la forme si elle en
 // est à moins de `snapMm`. Une étape d'annulation.
 ServiceResult addDirectionalBar(DocumentSession& session, std::uint64_t objectId, PointMm a,

@@ -65,7 +65,9 @@ Controls.AbstractButton {
     background: ThemedSurface {
         themeStyle: button.themeStyle
         focusStyle: Theme.style("button", button.themeVariant, "focus")
-        focused: button.activeFocus || button.forcedState === "focus"
+        focused: button.visualFocus || button.forcedState === "focus"
+        // Sur un bouton plein, l'anneau aux couleurs de l'accent serait invisible (fond = accent).
+        focusBorder: button.emphasized ? Theme.accentInk : Theme.focus
         radius: Theme.radius
         fill: button.emphasized ? (button.down ? Theme.accentPressed : Theme.accent)
                : button.checked || button.active ? Theme.accentSoft
@@ -126,7 +128,7 @@ Controls.AbstractButton {
               : button.tooltip.length > 0
                 ? button.tooltip + (button.shortcutLabel.length > 0 ? "  ·  " + button.shortcutLabel : "")
                 : ""
-        visible: (buttonHintHover.hovered || button.activeFocus) && text.length > 0
-        delay: button.activeFocus ? 0 : 600
+        visible: (buttonHintHover.hovered || button.visualFocus) && text.length > 0
+        delay: button.visualFocus ? 0 : 600
     }
 }

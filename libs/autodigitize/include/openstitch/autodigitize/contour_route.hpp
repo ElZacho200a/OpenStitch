@@ -35,7 +35,7 @@ struct RouteStats {
 
 // Relie les segments `segs` (indices dans `comp.segments`) en un MINIMUM de
 // polylignes en cherchant un parcours eulérien : chaque tronçon est cousu au
-// moins une fois, et deux extrémités éloignées d'au moins `trim_threshold`
+// moins une fois, et deux extrémités éloignées de plus de `trim_threshold`
 // sont reliées en repassant sur le plus court chemin du réseau (si celui-ci
 // fait au plus `max_retrace`) plutôt qu'en coupant le fil. Une jonction n'impose
 // plus de paire « alignée » : n'importe quelle arête peut en continuer une

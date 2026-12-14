@@ -266,7 +266,7 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
     if (d <= 0.0) {
         return out;
     }
-    if (d > static_cast<double>(cfg_.max_bridge_length.value)) {
+    if (d > std::max(cfg_.max_hidden_jump.value, cfg_.max_bridge_length.value)) {
         out.refusal = TravelRefusal::TooLong;
         return out;
     }
@@ -316,8 +316,8 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
     // Fenêtre de recherche : boîte des deux extrémités élargie de ce que permet la longueur
     // maximale, bornée à la grille.
     const std::int32_t grow =
-        static_cast<std::int32_t>(
-            std::ceil((static_cast<double>(cfg_.max_bridge_length.value) - d) / 2.0 / cell)) +
+        static_cast<std::int32_t>(std::ceil(
+            std::max(0.0, static_cast<double>(cfg_.max_bridge_length.value) - d) / 2.0 / cell)) +
         rE + 2;
     const std::int32_t cx0 = std::max(0, std::min(sx, tx) - grow);
     const std::int32_t cy0 = std::max(0, std::min(sy, ty) - grow);
@@ -434,6 +434,11 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
         return out;
     }
 
+    if (d > cfg_.max_bridge_length.value) {
+        out.refusal = TravelRefusal::TooLong;
+        return out;
+    }
+
     // Trajet cousu : A* à 8 voisins, coûts entiers 10/14, voisins dans un ordre fixe, file
     // départagée par (coût, indice) : résultat indépendant de tout ordre non spécifié.
     const auto idx = [&](std::int32_t ix, std::int32_t iy) {
@@ -500,55 +505,69 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
     std::reverse(cells.begin(), cells.end());
 
     // Simplification gloutonne par ligne de vue, puis points intermédiaires aux centres de cellule.
-    std::vector<Vec2um> poly{from};
-    std::size_t i = 0;
-    while (i + 1 < cells.size()) {
-        std::size_t j = cells.size() - 1;
-        while (j > i + 1 &&
-               !lineOfSight(cells[i].first, cells[i].second, cells[j].first, cells[j].second)) {
-            --j;
+    const auto pointAt = [&](std::size_t k) {
+        if (k + 1 == cells.size()) {
+            return to;
         }
-        i = j;
-        if (i + 1 < cells.size()) {
-            poly.push_back(to_vec(G.ox + (cells[i].first + 0.5) * cell,
-                                  G.oy + (cells[i].second + 0.5) * cell));
-        }
-    }
-    poly.push_back(to);
-    double pathLen = 0.0;
-    for (std::size_t k = 1; k < poly.size(); ++k) {
-        pathLen += length_um(poly[k] - poly[k - 1]);
-    }
-    if (pathLen > static_cast<double>(cfg_.max_bridge_length.value)) {
-        out.refusal = TravelRefusal::TooLong;
-        return out;
-    }
-
-    // Points du trajet : chaque côté redécoupé en parts égales d'au plus `bridge_stitch_length`.
-    const double step = std::max(1, cfg_.bridge_stitch_length.value);
+        return to_vec(G.ox + (cells[k].first + 0.5) * cell, G.oy + (cells[k].second + 0.5) * cell);
+    };
     std::vector<Vec2um> via;
-    for (std::size_t k = 1; k < poly.size(); ++k) {
-        const double ax = poly[k - 1].x.value;
-        const double ay = poly[k - 1].y.value;
-        const double bx = poly[k].x.value;
-        const double by = poly[k].y.value;
-        const int parts =
-            std::max(1, static_cast<int>(std::ceil(std::hypot(bx - ax, by - ay) / step)));
-        for (int s = 1; s < parts; ++s) {
-            via.push_back(to_vec(ax + (bx - ax) * s / parts, ay + (by - ay) * s / parts));
+    // A sight line between grid cells can fail at the actual needle coordinates.
+    // Retry only those failed shortcuts, with the same mask and final checks.
+    for (const bool precise : {false, true}) {
+        std::vector<Vec2um> poly{from};
+        std::size_t i = 0;
+        while (i + 1 < cells.size()) {
+            std::size_t j = cells.size() - 1;
+            while (j > i + 1 && (!lineOfSight(cells[i].first, cells[i].second, cells[j].first,
+                                              cells[j].second) ||
+                                 (precise && !polyOk({poly.back(), pointAt(j)})))) {
+                --j;
+            }
+            i = j;
+            if (i + 1 < cells.size()) {
+                poly.push_back(pointAt(i));
+            }
         }
-        if (k + 1 < poly.size()) {
-            via.push_back(poly[k]);
+        poly.push_back(to);
+        double pathLen = 0.0;
+        for (std::size_t k = 1; k < poly.size(); ++k) {
+            pathLen += length_um(poly[k] - poly[k - 1]);
         }
-    }
-    std::vector<Vec2um> full{from};
-    full.insert(full.end(), via.begin(), via.end());
-    full.push_back(to);
-    if (!polyOk(full)) {
-        out.refusal = TravelRefusal::NoPath;
-        return out;
-    }
+        if (pathLen > static_cast<double>(cfg_.max_bridge_length.value)) {
+            out.refusal = TravelRefusal::TooLong;
+            return out;
+        }
 
+        // Points du trajet : chaque côté redécoupé en parts égales d'au plus
+        // `bridge_stitch_length`.
+        const double step = std::max(1, cfg_.bridge_stitch_length.value);
+        via.clear();
+        for (std::size_t k = 1; k < poly.size(); ++k) {
+            const double ax = poly[k - 1].x.value;
+            const double ay = poly[k - 1].y.value;
+            const double bx = poly[k].x.value;
+            const double by = poly[k].y.value;
+            const int parts =
+                std::max(1, static_cast<int>(std::ceil(std::hypot(bx - ax, by - ay) / step)));
+            for (int s = 1; s < parts; ++s) {
+                via.push_back(to_vec(ax + (bx - ax) * s / parts, ay + (by - ay) * s / parts));
+            }
+            if (k + 1 < poly.size()) {
+                via.push_back(poly[k]);
+            }
+        }
+        std::vector<Vec2um> full{from};
+        full.insert(full.end(), via.begin(), via.end());
+        full.push_back(to);
+        if (polyOk(full)) {
+            break;
+        }
+        if (precise) {
+            out.refusal = TravelRefusal::NoPath;
+            return out;
+        }
+    }
     // Aucun point cousu plus court que la longueur minimale des finitions : on retire les points
     // intermédiaires trop proches, sauf si la polyligne qui en résulte sort du masque prouvé.
     if (minStitch_ > 0) {

@@ -41,7 +41,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        SectionLabel { text: qsTr("VECTORISATION") }
+        SectionLabel { wrapLabel: false; text: qsTr("VECTORISATION") }
         Item { Layout.fillWidth: true }
         StudioButton {
             objectName: "vectorPrecisionHeaderToggle"
@@ -75,7 +75,7 @@ ColumnLayout {
     RowLayout {
         visible: panel.showPrecision
         Layout.fillWidth: true
-        SectionLabel { text: qsTr("PRÉCISION") }
+        SectionLabel { wrapLabel: false; text: qsTr("PRÉCISION") }
         Item { Layout.fillWidth: true }
         StudioButton {
             objectName: "vectorPrecisionToggle"
@@ -120,6 +120,7 @@ ColumnLayout {
         }
     }
     StudioCheckBox {
+        wrapLabel: false
         objectName: "vectorCurvesBox"
         visible: panel.showPrecision
         text: qsTr("Courbes de Bézier (moins de nœuds)")
@@ -261,6 +262,7 @@ ColumnLayout {
                 color: Theme.foreground; font.family: Theme.fontFamily; font.pixelSize: Theme.bodySize
             }
             StudioCheckBox {
+        wrapLabel: false
                 id: pullBox
                 objectName: "vectorConvertPullBox"
                 Layout.fillWidth: true
@@ -268,6 +270,7 @@ ColumnLayout {
                 palette.windowText: Theme.foreground
             }
             StudioCheckBox {
+        wrapLabel: false
                 id: overlapBox
                 objectName: "vectorConvertOverlapBox"
                 Layout.fillWidth: true
@@ -277,6 +280,7 @@ ColumnLayout {
             // Satin : le même état que l'onglet Segmentation (studio.satinOptions), jamais une
             // copie locale ; une case cochée ici l'est aussi là-bas.
             StudioCheckBox {
+        wrapLabel: false
                 id: satinBox
                 objectName: "vectorConvertSatinBox"
                 Layout.fillWidth: true
@@ -289,6 +293,7 @@ ColumnLayout {
                 palette.windowText: Theme.foreground
             }
             StudioCheckBox {
+        wrapLabel: false
                 objectName: "vectorConvertSatinCompareBox"
                 Layout.fillWidth: true
                 text: qsTr("Choisir le meilleur satin (expérimental)")
@@ -405,7 +410,7 @@ ColumnLayout {
     spacing: 9
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.divider }
 
-    SectionLabel { text: qsTr("FORME SÉLECTIONNÉE") }
+    SectionLabel { wrapLabel: false; text: qsTr("FORME SÉLECTIONNÉE") }
 
     Text {
         objectName: "vectorShapeInfo"

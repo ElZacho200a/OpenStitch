@@ -19,6 +19,7 @@ namespace openstitch_cli {
 struct DigitizeOptionValues {
     openstitch::project_ops::DigitizeSettings settings;
     std::string skipBackground{"auto"};
+    std::vector<std::string> keepColors; // `--keep-color`, répétable
     std::string
         settingsPath; // `--settings` (HP-FILE-014), déjà développé par expand_settings_profile
 };

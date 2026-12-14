@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <catch2/catch_test_macros.hpp>
 
+#include "openstitch/stitch_generation/finish.hpp"
 #include "openstitch/stitch_generation/generate.hpp"
 #include "openstitch/stitch_generation/routing.hpp"
 
@@ -286,4 +287,53 @@ TEST_CASE("generation : push_end deplace le point reellement couse, la decision 
     }
     CHECK(jumps == 2);  // pose initiale + saut de liaison (ecart reel > seuil)
     CHECK(travel == 0); // aucun trajet cache : l'espace reel n'est pas garanti couvert
+}
+
+TEST_CASE("routage : deux colonnes, l'ordre inverse economise un saut") {
+    const std::vector<RouteColumn> cols{col(ObjectId{1}, P(2'000, -2'000), P(6'000, 4'000)),
+                                        col(ObjectId{2}, P(3'000, -1'000), P(3'000, 3'000))};
+    RoutingConfig config;
+    config.two_opt = false;
+    const auto greedy = route_columns(cols, P(0, 0), config);
+    REQUIRE(greedy.jumps == 1);
+    config.two_opt = true;
+    const auto plan = route_columns(cols, P(0, 0), config);
+    REQUIRE(plan.steps.size() == 2);
+    CHECK(plan.steps.front().column_index == 1);
+    CHECK(plan.underpaths == 1);
+    CHECK(plan.jumps == 0);
+    CHECK(plan.travel_um < greedy.travel_um);
+}
+
+TEST_CASE("routage : sept passes de sous-couche sans coupe interne apres optimisation") {
+    using Type = stitch::CommandType;
+    using Pass = stitch::StitchPass;
+    stitch::StitchSequence sequence;
+    const ObjectId source{1};
+    // Sept segments horizontaux de 2 mm. Le minimum des six raccords est
+    // 2 + 2 + 4 * sqrt(2) mm, sans dépasser le seuil de 3 mm.
+    for (const auto start : {P(2'000, 6'000), P(4'000, 3'000), P(3'000, 5'000), P(1'000, 3'000),
+                             P(5'000, 0), P(5'000, 2'000), P(6'000, 0)}) {
+        sequence.commands.push_back({start, Type::Jump, source, Pass::Travel});
+        sequence.commands.push_back({start, Type::Stitch, source, Pass::Underlay});
+        sequence.commands.push_back({start + P(2'000, 0), Type::Stitch, source, Pass::Underlay});
+    }
+    document::Project project;
+    project.finishing.lock_type = document::LockStitch::None;
+    project.finishing.hidden_travel.within_object = false;
+    project.finishing.hidden_travel.between_objects = false;
+    const auto result = finish_sequence_report(sequence, project);
+    REQUIRE(result.report.underlay_blocks == 1);
+    CHECK(result.report.underlay_jump_saved_um > 10'090.0);
+    CHECK(result.report.underlay_jump_saved_um < 10'092.0);
+    std::size_t stitched = 0;
+    for (const auto& cmd : result.sequence.commands) {
+        if (cmd.type == Type::Stitch) {
+            ++stitched;
+        } else if (cmd.type == Type::Trim) {
+            CHECK(stitched == 14);
+        }
+    }
+    CHECK(stitched == 14);
+    CHECK(finish_sequence_report(sequence, project).sequence.commands == result.sequence.commands);
 }

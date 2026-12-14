@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 #include "fill_geometry.hpp"
 
@@ -16,6 +17,7 @@ using detail::P2;
 constexpr long long kMaxCells = 4'000'000; // garde-fou contre une grille démesurée
 
 struct Run {
+    bool operator==(const Run&) const = default;
     long long i0{0}; // première cellule (incluse)
     long long i1{0}; // dernière cellule (incluse)
 };
@@ -65,6 +67,78 @@ std::vector<FillStitch> fill_cross_stitch(const geometry::PathSet& region,
     std::vector<double> xs;
     long long cellCount = 0;
     long long previousRow = row0 - 2;
+    const auto reverseRow = [&](long long j) {
+        return !params.full_cross && passes % 2 == 1 && j % 2 != 0;
+    };
+    const auto sew = [&](const Run& run, long long j) {
+        const double y0 = double(j) * cell;
+        const double y1 = double(j + 1) * cell;
+        std::vector<Vec2um> path;
+        for (int pass = 0; pass < passes; ++pass) {
+            std::vector<Vec2um> leg;
+            // Aller : jambes « / » (bas-gauche -> haut-droite).
+            for (long long i = run.i0; i <= run.i1; ++i) {
+                leg.push_back(world(double(i) * cell, y0));
+                leg.push_back(world(double(i + 1) * cell, y1));
+            }
+            if (params.full_cross) {
+                // Retour : jambes « \ » (bas-droite -> haut-gauche).
+                for (long long i = run.i1; i >= run.i0; --i) {
+                    leg.push_back(world(double(i + 1) * cell, y0));
+                    leg.push_back(world(double(i) * cell, y1));
+                }
+            } else if (reverseRow(j) != (pass % 2 == 1)) {
+                std::reverse(leg.begin(), leg.end());
+            }
+            // En demi-croix, revenir par les mêmes jambes au lieu de
+            // retraverser tout le rang par un long point diagonal.
+            const bool shared = !path.empty() && path.back() == leg.front();
+            path.insert(path.end(), leg.begin() + (shared ? 1 : 0), leg.end());
+        }
+        // Raccord avec le tronçon précédent : point commun (omis), pas court d'une rangée à
+        // la suivante, ou saut.
+        std::size_t from = 0;
+        bool jump = !out.empty();
+        if (!out.empty()) {
+            const Vec2um tail = out.back().pos;
+            const double d = std::hypot(double(path.front().x.value) - double(tail.x.value),
+                                        double(path.front().y.value) - double(tail.y.value));
+            if (d == 0.0) {
+                from = 1;
+                jump = false;
+            } else if (d <= 2.0 * cell && j == previousRow + 1) {
+                jump = false;
+            }
+        }
+        for (std::size_t k = from; k < path.size(); ++k) {
+            out.push_back({path[k], k == from && jump, false});
+        }
+        previousRow = j;
+    };
+    // Quand le même trou sépare plusieurs rangées, terminer chaque bande avant
+    // de sauter le trou. Les demi-croix gardent une hauteur impaire par bloc
+    // pour conserver le côté d'entrée et de sortie du serpentin.
+    std::vector<Run> band;
+    long long beginRow = row0;
+    const auto flush = [&](long long endRow) {
+        if (band.empty()) {
+            return;
+        }
+        const bool tail = !params.full_cross && passes % 2 == 1 && (endRow - beginRow) % 2 == 0;
+        if (reverseRow(beginRow)) {
+            std::reverse(band.begin(), band.end());
+        }
+        for (const Run& run : band) {
+            for (long long row = beginRow; row < endRow - (tail ? 1 : 0); ++row) {
+                sew(run, row);
+            }
+        }
+        if (tail) {
+            for (auto it = band.rbegin(); it != band.rend(); ++it) {
+                sew(*it, endRow - 1);
+            }
+        }
+    };
     for (long long j = row0; j <= row1; ++j) {
         // Cellules de la rangée j dont le centre est dans la région : balayage à y = centre.
         const double yc = (double(j) + 0.5) * cell;
@@ -90,57 +164,21 @@ std::vector<FillStitch> fill_cross_stitch(const geometry::PathSet& region,
                 runs.push_back({i0, i1});
             }
         }
-        const bool reversed = !params.full_cross && (((j % 2) + 2) % 2 == 1);
-        if (reversed) {
-            std::reverse(runs.begin(), runs.end());
-        }
         for (const Run& run : runs) {
             cellCount += run.i1 - run.i0 + 1;
             if (cellCount > kMaxCells) {
+                flush(j);
                 return out;
             }
-            const double y0 = double(j) * cell;
-            const double y1 = double(j + 1) * cell;
-            std::vector<Vec2um> path;
-            for (int pass = 0; pass < passes; ++pass) {
-                std::vector<Vec2um> leg;
-                // Aller : jambes « / » (bas-gauche -> haut-droite).
-                for (long long i = run.i0; i <= run.i1; ++i) {
-                    leg.push_back(world(double(i) * cell, y0));
-                    leg.push_back(world(double(i + 1) * cell, y1));
-                }
-                if (params.full_cross) {
-                    // Retour : jambes « \ » (bas-droite -> haut-gauche).
-                    for (long long i = run.i1; i >= run.i0; --i) {
-                        leg.push_back(world(double(i + 1) * cell, y0));
-                        leg.push_back(world(double(i) * cell, y1));
-                    }
-                } else if (reversed) {
-                    std::reverse(leg.begin(), leg.end());
-                }
-                path.insert(path.end(), leg.begin(), leg.end());
-            }
-            // Raccord avec le tronçon précédent : point commun (omis), pas court d'une rangée à
-            // la suivante, ou saut.
-            std::size_t from = 0;
-            bool jump = !out.empty();
-            if (!out.empty()) {
-                const Vec2um tail = out.back().pos;
-                const double d = std::hypot(double(path.front().x.value) - double(tail.x.value),
-                                            double(path.front().y.value) - double(tail.y.value));
-                if (d == 0.0) {
-                    from = 1;
-                    jump = false;
-                } else if (d <= 2.0 * cell && j == previousRow + 1) {
-                    jump = false;
-                }
-            }
-            for (std::size_t k = from; k < path.size(); ++k) {
-                out.push_back({path[k], k == from && jump, false});
-            }
-            previousRow = j;
+        }
+        if (runs != band) {
+            flush(j);
+            beginRow = j;
+            band = std::move(runs);
         }
     }
+    flush(row1 + 1);
+
     return out;
 }
 

@@ -443,7 +443,9 @@ std::vector<FillStitch> fill_contour(const geometry::PathSet& baseRegion,
 
     Builder builder(maxLen, minLen, params.spiral);
     builder.emit_node(tree, root);
-    return builder.take();
+    // Les anneaux d'un même trou se succèdent à chaque profondeur. Les
+    // rapprocher au lieu de sauter du trou au contour à chaque niveau.
+    return detail::route_parts(region, maxLen, builder.take(), detail::kStripBridgeUm);
 }
 
 } // namespace openstitch::stitch_generation

@@ -211,6 +211,7 @@ RevectorizePlan revectorize(const document::Project& project, const RevectorizeO
         IdGenerator<ObjectId> scratch; // identifiants provisoires, réservés à l'exécution
         autodigitize::ContourOptions contour;
         contour.mm_per_px = source.mm_per_px;
+        contour.trim_threshold = project.finishing.trim_threshold;
         // Même tracé que `digitize --dark-lines` : réseau parcouru d'un bloc (moins de coupes) et
         // détails fins gardés (treillis, rambardes).
         contour.detail = autodigitize::kLineworkDetail;

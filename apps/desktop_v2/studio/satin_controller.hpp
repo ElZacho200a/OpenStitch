@@ -115,6 +115,8 @@ public:
     Q_INVOKABLE [[nodiscard]] int directionalBarAt(double xMm, double yMm,
                                                    double toleranceMm) const;
     Q_INVOKABLE bool addDirectionalBar(double ax, double ay, double bx, double by);
+    // Affiche les traversées du calcul actuel comme barreaux automatiques éditables.
+    Q_INVOKABLE bool proposeDirectionalBars();
     Q_INVOKABLE bool moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm);
     Q_INVOKABLE bool reverseDirectionalBar(int id);
     Q_INVOKABLE bool toggleDirectionalBarTerminal(int id);

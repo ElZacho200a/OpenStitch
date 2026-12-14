@@ -198,7 +198,8 @@ ce que tu fais, puis ce que le contrôle a montré.
 
 ## 2. Segmentation
 - `segment_image` `{"max_colors": N, "min_region_px": M}` : N = nombre de fils voulu (+1 ou 2 si le
-  fond est séparé) ; M grand assez pour écarter les miettes (16 à 60 px selon la résolution).
+  fond est séparé), un plafond ; `keep_colors` (liste « #RRGGBB », au plus N) garde exactement les
+  teintes imposées par la commande et complète le reste ; M grand assez pour écarter les miettes (16 à 60 px selon la résolution).
 - Retouches, dans cet ordre si besoin :
   - `seg_reduce_colors` : deux teintes du MÊME fil séparées → regroupe (`max_distance`) ;
   - `seg_clean_islands` : îlots parasites (`min_px`) ;
