@@ -78,6 +78,21 @@ TEST_CASE("hidden travel is on for a new project and switched in one undo step",
     CHECK(exportOptionsOf(s.project()).hiddenTravel);
 }
 
+TEST_CASE("joint routing is opt-in and undoable", "[desktop_v2][export]") {
+    auto s = newSession();
+    auto o = exportOptionsOf(s.project());
+    CHECK_FALSE(o.jointRouting);
+    CHECK_FALSE(o.sameThreadSurface);
+    o.sameThreadSurface = true;
+    o.jointRouting = true;
+    REQUIRE(setExportOptions(s, o).ok);
+    CHECK(exportOptionsOf(s.project()).jointRouting);
+    CHECK(exportOptionsOf(s.project()).sameThreadSurface);
+    REQUIRE(s.undo());
+    CHECK_FALSE(s.project().finishing.hidden_travel.joint_routing);
+    CHECK_FALSE(s.project().finishing.hidden_travel.allow_same_color_surface);
+}
+
 TEST_CASE("invalid export options are refused without stacking anything", "[desktop_v2][export]") {
     auto s = newSession();
     const auto depth = s.undoNames().size();

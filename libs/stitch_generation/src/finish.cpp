@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "hidden_travel.hpp"
+#include "joint_route.hpp"
 #include "openstitch/stitch_generation/length_bounds.hpp"
 #include "openstitch/stitch_generation/lock.hpp"
 #include "openstitch/stitch_generation/tatami.hpp"
@@ -103,6 +104,10 @@ bool ends_with_lock(const std::vector<StitchCommand>& cmds, const Run& run) {
 
 } // namespace
 
+static FinishResult finish_prepared(const std::vector<StitchCommand>& cmds,
+                                    const document::Project& project,
+                                    const document::SequenceFinishing& f, TrimReport report);
+
 stitch::StitchSequence finish_sequence(const stitch::StitchSequence& sequence,
                                        const document::Project& project) {
     return finish_sequence_report(sequence, project).sequence;
@@ -133,14 +138,69 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
     report.length_split = bounded.report.split;
     report.length_short_left = bounded.report.short_left;
     report.length_long_left = bounded.report.long_left;
-    auto regionOrder = reorder_regions_same_color(bounded.commands, project, f);
+    auto reference = f;
+    reference.hidden_travel.joint_routing = false;
+    auto regionOrder = reorder_regions_same_color(bounded.commands, project, reference);
     report.region_groups = regionOrder.groups;
     report.regions_moved = regionOrder.regions_moved;
     report.region_jump_saved_um = regionOrder.saved_um;
     auto reordered = reorder_underlay_passes(regionOrder.commands, f);
     report.underlay_blocks = reordered.blocks;
     report.underlay_jump_saved_um = reordered.saved_um;
-    const std::vector<StitchCommand> cmds = std::move(reordered.commands);
+    const auto& cmds = reordered.commands;
+    auto best = finish_prepared(cmds, project, f, report);
+    if (!f.hidden_travel.enabled || !f.hidden_travel.joint_routing || cmds.empty())
+        return best;
+    const auto cuts = [](const FinishResult& result) {
+        return std::count_if(result.sequence.commands.begin(), result.sequence.commands.end(),
+                             [](const auto& c) { return c.type == CommandType::Trim; });
+    };
+    const auto baseline = cuts(best);
+    if (baseline <= 1)
+        return best;
+    auto bestCuts = baseline;
+    const auto consider = [&](const std::vector<StitchCommand>& candidate, TrimReport stats) {
+        auto trial = finish_prepared(candidate, project, f, stats);
+        const auto count = cuts(trial);
+        if (count < bestCuts) {
+            bestCuts = count;
+            trial.report.joint_trims_saved = static_cast<std::size_t>(baseline - count);
+            best = std::move(trial);
+        }
+    };
+    // First solve the current order. Feed its endpoints back into the precedence-
+    // constrained order search, then solve the new chain from scratch.
+    auto plan = plan_joint_routes(cmds, project, f);
+    if (plan.changed) {
+        auto stats = report;
+        stats.joint_routes_changed = plan.changed;
+        stats.joint_fills_changed = plan.regenerated;
+        consider(plan.commands, stats);
+    }
+    auto advanced = f;
+    advanced.hidden_travel.reorder_regions = true;
+    auto moved = reorder_regions_same_color(plan.changed ? plan.commands : cmds, project, advanced);
+    if (moved.groups) {
+        auto stats = report;
+        stats.region_groups += moved.groups;
+        stats.regions_moved += moved.regions_moved;
+        stats.region_jump_saved_um += moved.saved_um;
+        stats.joint_routes_changed = plan.changed;
+        stats.joint_fills_changed = plan.regenerated;
+        consider(moved.commands, stats);
+        auto second = plan_joint_routes(moved.commands, project, f);
+        if (second.changed) {
+            stats.joint_routes_changed += second.changed;
+            stats.joint_fills_changed += second.regenerated;
+            consider(second.commands, stats);
+        }
+    }
+    return best;
+}
+
+static FinishResult finish_prepared(const std::vector<StitchCommand>& cmds,
+                                    const document::Project& project,
+                                    const document::SequenceFinishing& f, TrimReport report) {
     const std::vector<Run> runs = find_runs(cmds);
 
     // HP-SEQ-006.a : planificateur de ponts cachés, dernière décision de la passe. La grille de
@@ -157,7 +217,7 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
     // elle-même. Le filtre n'a pas besoin d'être exact : un écart oublié est planifié en séquence,
     // un écart en trop est un calcul perdu.
     std::vector<std::optional<TravelPlan>> precomputed(runs.size());
-    if (planner && planner->concurrent_plans()) {
+    if (planner) {
         std::vector<std::size_t> todo;
         for (std::size_t k = 1; k < runs.size(); ++k) {
             const Run& before = runs[k - 1];

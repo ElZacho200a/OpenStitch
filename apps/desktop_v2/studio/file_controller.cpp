@@ -889,7 +889,9 @@ QVariantMap FileController::exportOptions() const {
             {QStringLiteral("splitLongStitches"), o.splitLongStitches},
             {QStringLiteral("maxStitchMm"), o.maxStitchMm},
             {QStringLiteral("autoJoin"), o.autoJoin},
-            {QStringLiteral("hiddenTravel"), o.hiddenTravel}};
+            {QStringLiteral("hiddenTravel"), o.hiddenTravel},
+            {QStringLiteral("jointRouting"), o.jointRouting},
+            {QStringLiteral("sameThreadSurface"), o.sameThreadSurface}};
 }
 
 QString FileController::setExportOptions(const QVariantMap& v) {
@@ -905,6 +907,8 @@ QString FileController::setExportOptions(const QVariantMap& v) {
     flag("splitLongStitches", o.splitLongStitches);
     flag("autoJoin", o.autoJoin);
     flag("hiddenTravel", o.hiddenTravel);
+    flag("jointRouting", o.jointRouting);
+    flag("sameThreadSurface", o.sameThreadSurface);
     o.trimThresholdMm = numberOr(v, "trimThresholdMm", o.trimThresholdMm);
     o.lockLengthMm = numberOr(v, "lockLengthMm", o.lockLengthMm);
     o.lockPasses = static_cast<int>(numberOr(v, "lockPasses", o.lockPasses));

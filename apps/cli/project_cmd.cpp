@@ -922,7 +922,8 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
     c->add_flag("--reduce-trims", exArgs->reduceTrims,
                 "Remplace des coupes par des ponts cousus cachés (export seulement)");
     c->add_option("--reduce-trims-levels", exArgs->levels,
-                  "between, within, underlay, regions ou all (liste séparée par des virgules)");
+                  "between, within, underlay, regions, joint (parcours et ordre) ou all (liste "
+                  "séparée par des virgules)");
     c->add_flag("--reduce-trims-same-colour", exArgs->sameColour,
                 "Une surface déjà cousue du même fil compte comme cachée");
     c->add_option("--reduce-trims-max", exArgs->reduceMax, "Longueur maximale d'un pont, en mm")
@@ -1031,6 +1032,11 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
             }
             if (a.reduceTrims) {
                 extra = fmt::format(",\"trims_removed\":{}", trimReport.trims_removed);
+                if (trimReport.joint_trims_saved > 0) {
+                    extra +=
+                        fmt::format(",\"joint_trims_saved\":{},\"joint_fills_changed\":{}",
+                                    trimReport.joint_trims_saved, trimReport.joint_fills_changed);
+                }
             }
         }
         std::error_code ec;

@@ -16,6 +16,7 @@ add_library(openstitch_stitch_generation
     src/hidden_travel.cpp
     src/underlay_order.cpp
     src/region_order.cpp
+    src/joint_route.cpp
     src/generate.cpp
     src/chunk_cache.cpp
     src/overrides.cpp

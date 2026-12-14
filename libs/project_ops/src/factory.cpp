@@ -312,7 +312,8 @@ Result<void> apply_basic_finishing(document::Project& project, double trim_thres
 }
 
 Result<void> parse_route_levels(std::string_view list, document::HiddenTravel& h) {
-    h.between_objects = h.within_object = h.reorder_underlay = h.reorder_regions = false;
+    h.between_objects = h.within_object = h.reorder_underlay = h.reorder_regions = h.joint_routing =
+        false;
     if (list.empty() || list == "all") {
         h.between_objects = h.within_object = h.reorder_underlay = true; // sans le mode avancé
         return {};
@@ -330,12 +331,15 @@ Result<void> parse_route_levels(std::string_view list, document::HiddenTravel& h
             h.reorder_underlay = true;
         } else if (name == "all") {
             h.between_objects = h.within_object = h.reorder_underlay = true;
+        } else if (name == "joint") {
+            h.joint_routing = true;
+            h.between_objects = true;
         } else if (name == "regions") {
             h.reorder_regions = true;
         } else {
             return fail(ErrorCategory::UserInput,
                         "niveau inconnu : « " + name +
-                            " » (between, within, underlay, regions ou all)");
+                            " » (between, within, underlay, regions, joint ou all)");
         }
         if (comma == std::string_view::npos) {
             break;

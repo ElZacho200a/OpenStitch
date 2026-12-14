@@ -62,6 +62,12 @@ HiddenTravelPlanner::HiddenTravelPlanner(const std::vector<stitch::StitchCommand
 
 void HiddenTravelPlanner::build() {
     built_ = true;
+    if (cfg_.allow_same_color_surface) {
+        for (std::size_t i = 0; i < cmds_.size(); ++i) {
+            if (cmds_[i].type == CommandType::ColorChange || cmds_[i].type == CommandType::Stop)
+                threadBreaks_.push_back(i);
+        }
+    }
     bool any = false;
     std::int32_t minx = 0;
     std::int32_t miny = 0;
@@ -121,7 +127,7 @@ void HiddenTravelPlanner::build() {
                   std::min<std::int32_t>(rows / 16, static_cast<std::int32_t>(4 * workers)), 1, 64);
     if (bands == 1) {
         for (std::size_t i = 1; i < cmds_.size(); ++i) {
-            stamp(i, false);
+            stamp(i);
         }
         usable_ = true;
         return;
@@ -159,15 +165,14 @@ void HiddenTravelPlanner::build() {
         const auto hi = static_cast<std::int32_t>(rows * (b + 1) / bands) - 1;
         for (const Span& span : spans) {
             if (span.y1 >= lo && span.y0 <= hi) {
-                stamp(span.i, false, lo, hi);
+                stamp(span.i, lo, hi);
             }
         }
     });
     usable_ = true;
 }
 
-void HiddenTravelPlanner::stamp(std::size_t i, bool intoSame, std::int32_t rowLo,
-                                std::int32_t rowHi) {
+void HiddenTravelPlanner::stamp(std::size_t i, std::int32_t rowLo, std::int32_t rowHi) {
     const auto& c = cmds_[i];
     const auto& p = cmds_[i - 1];
     if (c.type != CommandType::Stitch || c.pass != StitchPass::TopStitch ||
@@ -235,27 +240,8 @@ void HiddenTravelPlanner::stamp(std::size_t i, bool intoSame, std::int32_t rowLo
             const double cx = grid_.ox + (ix + 0.5) * cell;
             if (probe.within(cx, cy)) {
                 const std::size_t k = static_cast<std::size_t>(iy) * grid_.w + ix;
-                if (intoSame) {
-                    same_[k] = 1;
-                } else {
-                    grid_.last[k] = static_cast<std::int32_t>(i);
-                }
+                grid_.last[k] = static_cast<std::int32_t>(i);
             }
-        }
-    }
-}
-
-void HiddenTravelPlanner::advance_same_color(std::size_t g) {
-    if (same_.size() != grid_.last.size() || g + 1 < sameNext_) {
-        same_.assign(grid_.last.size(), 0); // premier appel ou retour en arrière
-        sameNext_ = 0;
-    }
-    for (; sameNext_ <= g && sameNext_ < cmds_.size(); ++sameNext_) {
-        const auto& c = cmds_[sameNext_];
-        if (c.type == CommandType::ColorChange || c.type == CommandType::Stop) {
-            std::fill(same_.begin(), same_.end(), static_cast<std::uint8_t>(0));
-        } else if (sameNext_ > 0) {
-            stamp(sameNext_, true);
         }
     }
 }
@@ -279,7 +265,7 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
     }
     const Grid& G = grid_;
     const std::int32_t cell = G.cell;
-    const std::int64_t gi = static_cast<std::int64_t>(g);
+
     const auto cellX = [&](double x) {
         return static_cast<std::int32_t>(std::floor((x - G.ox) / cell));
     };
@@ -289,16 +275,19 @@ TravelPlan HiddenTravelPlanner::plan(std::size_t g, Vec2um from, Vec2um to) {
     const auto inGrid = [&](std::int32_t ix, std::int32_t iy) {
         return ix >= 0 && iy >= 0 && ix < G.w && iy < G.h;
     };
-    const bool useSame = cfg_.allow_same_color_surface;
-    if (useSame) {
-        advance_same_color(g);
+    // Future coverage (last > g) OR already sewn with this thread
+    // (break < last <= g) is exactly last > break. No per-query mutation.
+    std::int64_t threshold = static_cast<std::int64_t>(g);
+    if (cfg_.allow_same_color_surface) {
+        const auto next = std::upper_bound(threadBreaks_.begin(), threadBreaks_.end(), g);
+        threshold = next == threadBreaks_.begin() ? -1 : static_cast<std::int64_t>(*(next - 1));
     }
     const auto coveredLater = [&](std::int32_t ix, std::int32_t iy) {
         if (!inGrid(ix, iy)) {
             return false;
         }
         const std::size_t k = static_cast<std::size_t>(iy) * G.w + ix;
-        return G.last[k] > gi || (useSame && same_[k] != 0);
+        return G.last[k] > threshold;
     };
 
     const double halfW = std::max(1, cfg_.cover_thread_width.value) / 2.0;

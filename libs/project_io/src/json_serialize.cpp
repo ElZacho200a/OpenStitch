@@ -2349,6 +2349,7 @@ json project_to_json(const document::Project& project) {
                         {"withinObject", f.hidden_travel.within_object},
                         {"reorderUnderlay", f.hidden_travel.reorder_underlay},
                         {"reorderRegions", f.hidden_travel.reorder_regions},
+                        {"jointRouting", f.hidden_travel.joint_routing},
                         {"underlap", f.hidden_travel.underlap.value}}}};
     // HP-SEQ-008 : écrits seulement s'ils existent (fichier identique sinon).
     if (f.design_start) {
@@ -2808,6 +2809,7 @@ Result<document::Project> project_from_json(const json& j) {
                 h.within_object = hj.value("withinObject", hd.within_object);
                 h.reorder_underlay = hj.value("reorderUnderlay", hd.reorder_underlay);
                 h.reorder_regions = hj.value("reorderRegions", hd.reorder_regions);
+                h.joint_routing = hj.value("jointRouting", false);
                 h.underlap =
                     Micrometers{std::clamp(hj.value("underlap", hd.underlap.value), 0, 3'000)};
             } else {

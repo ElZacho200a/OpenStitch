@@ -55,6 +55,9 @@ struct HiddenTravel {
     // vers le tissu nu) et offre aux ponts une surface recouverte plus tard. Sans effet si
     // `enabled` est faux ou si `between_objects` l'est.
     Micrometers underlap{0};
+    // Recherche conjointe des parcours de remplissage et de l'ordre des régions.
+    // Facultative : conserve la séquence de référence si le nombre de coupes ne baisse pas.
+    bool joint_routing{false};
 
     bool operator==(const HiddenTravel&) const = default;
 };

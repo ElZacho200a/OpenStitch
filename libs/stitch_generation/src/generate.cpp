@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "openstitch/stitch_generation/generate.hpp"
 
+#include "joint_route.hpp"
+
 #include "openstitch/core/pipeline_profile.hpp"
 
 #include <algorithm>
@@ -1544,6 +1546,14 @@ underlapped_source(const document::Project& project,
 }
 
 } // namespace
+
+stitch::StitchSequence tatami_trial(const document::VectorObject& source,
+                                    const document::EmbroideryObject& object,
+                                    const document::TatamiParams& params) {
+    stitch::StitchSequence trial;
+    generate_tatami(trial, source, object, params);
+    return trial;
+}
 
 Result<stitch::StitchSequence> generate_sequence(const document::Project& project) {
     return generate_sequence(project, TaskContext{});
