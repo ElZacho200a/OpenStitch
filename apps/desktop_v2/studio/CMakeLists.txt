@@ -100,7 +100,8 @@ set(studio_qml_files
     qml/StudioLabel.qml qml/StudioPanel.qml qml/StudioToolTip.qml qml/StudioTextField.qml
     qml/StudioCheckBox.qml qml/StudioSwitch.qml qml/StudioSlider.qml qml/StudioSpinBox.qml
     qml/StudioComboBox.qml qml/StudioCard.qml qml/ThemedSurface.qml qml/StudioPopupBackground.qml
-    qml/StudioPopupEnter.qml qml/StudioPopupExit.qml qml/ThemeGallery.qml qml/ThemeSection.qml
+    qml/StudioPopupEnter.qml qml/StudioPopupExit.qml qml/StudioMenu.qml qml/StudioMenuItem.qml
+    qml/StudioMenuSeparator.qml qml/StudioScrollBar.qml qml/ThemeGallery.qml qml/ThemeSection.qml
     qml/SectionLabel.qml qml/ActionPalette.qml qml/TextCanvasEditor.qml qml/TextFontMenu.qml qml/ObjectTree.qml qml/LayerPanel.qml
     qml/CanvasContextMenu.qml qml/HoopPopover.qml qml/TransformHandles.qml qml/EditBar.qml qml/FilePanel.qml
     qml/Inspector.qml qml/ParamField.qml qml/ParamSection.qml qml/RecipeCatalog.qml

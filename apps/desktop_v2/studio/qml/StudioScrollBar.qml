@@ -12,7 +12,7 @@ Controls.ScrollBar {
 
     // Track background - subtle, only visible when scrolling
     background: Rectangle {
-        implicitWidth: Theme.dense ? 6 : 8
+        implicitWidth: Theme.densityScale < 0.9 ? 6 : 8
         color: Theme.background
         opacity: studioScrollBar.pressed || studioScrollBar.hovered ? 0.3 : 0.15
         radius: width / 2
@@ -23,7 +23,7 @@ Controls.ScrollBar {
 
     // Thumb (handle) - accent color, rounded
     contentItem: Rectangle {
-        implicitWidth: Theme.dense ? 6 : 8
+        implicitWidth: Theme.densityScale < 0.9 ? 6 : 8
         implicitHeight: 30
         radius: width / 2
         color: Theme.accent
@@ -45,5 +45,5 @@ Controls.ScrollBar {
     // But we can add it if needed
 
     // Ensure minimum size for touch
-    minimumSize: Theme.dense ? 6 : 8
+    minimumSize: Theme.densityScale < 0.9 ? 6 : 8
 }
