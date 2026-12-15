@@ -94,7 +94,7 @@ rapide (non mesuré ici). Le worker sait l'utiliser :
 "args": ["ai-worker/openstitch_ai_worker.py", "--backend", "unlimited-svg",
          "--model-dir", "D:/openstitch-ai/unlimited-svg/model",
          "--vllm-url", "http://127.0.0.1:10000/v1",
-         "--vllm-start", "wsl.exe", "-d", "Ubuntu", "--", "bash", "<chemin WSL>/unlimited_svg_vllm.sh"]
+         "--vllm-start", "wsl.exe", "-d", "Ubuntu", "-e", "bash", "-lc", "<chemin WSL>/unlimited_svg_vllm.sh"]
 ```
 
 - Le serveur se lance au premier usage avec `ai-worker/scripts/unlimited_svg_vllm.sh`, qui reprend

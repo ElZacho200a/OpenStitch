@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Serveur vLLM d'Unlimited-SVG (Linux / WSL), reglages du script officiel baidu/Unlimited-SVG.
-# Lance au premier usage par le worker (`--vllm-start wsl.exe -d Ubuntu -- bash <ce script>`) et
+# Lance au premier usage par le worker (`--vllm-start wsl.exe -d Ubuntu -e bash -lc <ce script>` ; pas de `--`,
+# que argparse prend pour un separateur) et
 # reste actif ensuite : arreter avec `pkill -f "vllm serve"` pour liberer la memoire GPU.
 #
 #   VENV        environnement vLLM (defaut ~/openstitch-ai/vllm-venv)
