@@ -32,11 +32,19 @@ from pathlib import Path
 
 from backend import BackendError, Backend, Context, PredictRequest
 from common import pick_device, sha256_file
-from svg_layers import SvgError, extract_svg, label_svg, repair_truncated_svg
+from fidelity import fidelity
+from svg_layers import SvgError, crop_to_image, extract_svg, label_svg, repair_truncated_svg
 
 CANVAS = 2048
 PAD_GRAY = (127, 127, 127)
 PROMPT = "<image> SVG:"
+ARTIFACT_SVG = "unlimited_svg_view.svg"
+PREVIEW_FILE = "unlimited_svg_progress.png"
+PREVIEW_CANVAS = 512   # apercu progressif : rendu reduit, quelques dizaines de ms
+PREVIEW_EVERY = 1536   # jetons entre deux apercus (~25 s a 66 jetons/s)
+# Part de l'image mal redessinee au-dela de laquelle le dessin est signale peu fidele. Mesure du
+# 2026-12-15 : lampe a aplats 0,6-2,5 %, lapin au pelage realiste (dessin rate) 22-25 %.
+POOR_FIDELITY = 0.12
 WEIGHTS = "model-00001-of-000001.safetensors"
 # ~6 min a 32 jetons/s (RTX 5060 Ti) ; le plafond officiel (30 000) peut depasser 15 min.
 DEFAULT_MAX_NEW_TOKENS = 12000
@@ -158,7 +166,7 @@ class UnlimitedSvgBackend(Backend):
         raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM n'a pas demarre a temps",
                            f"{self.vllm_start_timeout} s, commande : {' '.join(self.vllm_start)}")
 
-    def _generate_vllm(self, canvas, ctx: Context, max_tokens: int) -> str:
+    def _generate_vllm(self, canvas, ctx: Context, max_tokens: int, on_partial=None) -> str:
         """Requete en flux vers le serveur compatible OpenAI (parametres du script officiel)."""
         buffer = io.BytesIO()
         canvas.save(buffer, format="PNG")
@@ -183,7 +191,9 @@ class UnlimitedSvgBackend(Backend):
                     for choice in chunk.get("choices", []):
                         parts.append((choice.get("delta") or {}).get("content") or "")
                     count += 1
-                    if count % 256 == 0:
+                    if on_partial is not None and count % PREVIEW_EVERY == 0:
+                        on_partial("".join(parts), min(0.95, count / max_tokens))
+                    elif count % 256 == 0:
                         ctx.progress("generating_svg", min(0.95, count / max_tokens))
         except (OSError, urllib.error.URLError, ValueError) as exc:
             raise BackendError("INFERENCE_FAILED", "echec de la requete vLLM", str(exc)) from exc
@@ -302,7 +312,22 @@ class UnlimitedSvgBackend(Backend):
         max_tokens = int(request.options.get("max_new_tokens", self.max_new_tokens))
         if self.vllm_url:
             self._vllm_ensure(ctx)
-            raw = self._generate_vllm(canvas, ctx, max_tokens)
+
+            def on_partial(text: str, fraction: float) -> None:
+                # Apercu progressif : le modele dessine du fond vers le dessus, l'image se
+                # construit sous les yeux et une derive se voit tot (annulable).
+                try:
+                    partial = repair_truncated_svg(text)
+                    png = bytes(resvg_py.svg_to_bytes(svg_string=partial, width=PREVIEW_CANVAS,
+                                                      height=PREVIEW_CANVAS))
+                    k = PREVIEW_CANVAS / CANVAS
+                    box = (round(bx * k), round(by * k), round((bx + bw) * k), round((by + bh) * k))
+                    Image.open(io.BytesIO(png)).convert("RGB").crop(box).save(job / PREVIEW_FILE)
+                    ctx.progress("generating_svg", fraction, PREVIEW_FILE)
+                except (SvgError, OSError, ValueError):
+                    ctx.progress("generating_svg", fraction)  # SVG pas encore exploitable
+
+            raw = self._generate_vllm(canvas, ctx, max_tokens, on_partial)
         else:
             model, tokenizer = self._load(ctx)
             ctx.check_cancelled()
@@ -322,6 +347,9 @@ class UnlimitedSvgBackend(Backend):
             warnings.append(f"SVG coupe a {max_tokens} jetons : formes completes gardees, les derniers "
                             "details du premier plan peuvent manquer (augmenter --max-new-tokens)")
         (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")
+        # Artefact vectoriel : la vue recadree sur l'image, pour un import direct en objets.
+        (job / ARTIFACT_SVG).write_text(crop_to_image(svg, (bx, by, bw, bh), CANVAS, (sw, sh)),
+                                        encoding="utf-8")
 
         ctx.progress("labelling_layers", 0.96)
         labelled, layers = label_svg(svg)
@@ -330,9 +358,14 @@ class UnlimitedSvgBackend(Backend):
             preview = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=CANVAS, height=CANVAS))
         except Exception as exc:  # resvg leve des erreurs de types variables
             raise BackendError("INFERENCE_FAILED", "rendu du SVG impossible", str(exc)) from exc
-        import io
-        Image.open(io.BytesIO(preview)).convert("RGB").crop((bx, by, bx + bw, by + bh)).resize(
-            (sw, sh), Image.Resampling.LANCZOS).save(job / "unlimited_svg_preview.png")
+        drawing = Image.open(io.BytesIO(preview)).convert("RGB").crop((bx, by, bx + bw, by + bh)).resize(
+            (sw, sh), Image.Resampling.LANCZOS)
+        drawing.save(job / "unlimited_svg_preview.png")
+        # Le modele peut redessiner tout autre chose : son rendu est compare a la source.
+        quality = fidelity(flat, drawing)
+        if quality["bad_fraction"] > POOR_FIDELITY:
+            warnings.append(f"dessin peu fidele : {quality['bad_fraction']:.0%} de l'image mal redessinee "
+                            f"(ecart moyen {quality['mean_delta_e']})")
         label_img = Image.open(io.BytesIO(png)).convert("RGBA").crop((bx, by, bx + bw, by + bh))
         label_img = label_img.resize((sw, sh), Image.Resampling.NEAREST)
         arr = np.asarray(label_img).astype(np.uint32)
@@ -371,4 +404,5 @@ class UnlimitedSvgBackend(Backend):
         return {"image_sha256": hashlib.sha256(data).hexdigest(),
                 "transform": {"source_width": sw, "source_height": sh, "width": CANVAS, "height": CANVAS,
                               "scale": bw / sw, "crop": None},
-                "masks": masks, "warnings": warnings}
+                "masks": masks, "warnings": warnings, "artifacts": {"svg": ARTIFACT_SVG},
+                "quality": quality}

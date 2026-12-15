@@ -225,6 +225,26 @@ def _expand_uses(root: ET.Element, ids: dict[str, ET.Element]) -> None:
             return
 
 
+def crop_to_image(svg: str, box: tuple[int, int, int, int], canvas: int, size: tuple[int, int]) -> str:
+    """SVG du modele (dessine sur le carre `canvas` borde de gris) -> meme dessin dont la vue est
+    exactement la zone de l'image source : `viewBox` recadre sur `box` (x, y, l, h en pixels du
+    carre), `width`/`height` = taille source en pixels. Importe avec la largeur physique de
+    l'image, il se superpose a elle ; ce qui depasse (la bordure grise) est hors de la vue."""
+    ET.register_namespace("", SVG_NS)
+    ET.register_namespace("xlink", XLINK_NS)
+    root = ET.fromstring(svg)
+    vb = [float(v) for v in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if v]
+    if len(vb) != 4 or vb[2] <= 0 or vb[3] <= 0:
+        vb = [0.0, 0.0, _float(root.get("width"), canvas), _float(root.get("height"), canvas)]
+    sx, sy = vb[2] / canvas, vb[3] / canvas
+    bx, by, bw, bh = box
+    root.set("viewBox", f"{vb[0] + bx * sx:g} {vb[1] + by * sy:g} {bw * sx:g} {bh * sy:g}")
+    root.set("width", str(size[0]))
+    root.set("height", str(size[1]))
+    root.attrib.pop("preserveAspectRatio", None)
+    return ET.tostring(root, encoding="unicode")
+
+
 def label_svg(svg: str) -> tuple[str, list[dict]]:
     """(SVG d'etiquettes, couches). Couche i (1..N) = {index, tag, fill, stroke_only, element_id}."""
     ET.register_namespace("", SVG_NS)

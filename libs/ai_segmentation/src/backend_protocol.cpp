@@ -118,6 +118,15 @@ PredictResult parse_result(const json& j) {
             r.detections.push_back(std::move(det));
         }
     }
+    if (const auto it = j.find("artifacts"); it != j.end() && it->is_object()) {
+        if (const auto svg = it->find("svg"); svg != it->end() && svg->is_string()) {
+            r.svg_artifact = svg->get<std::string>();
+        }
+    }
+    if (const auto it = j.find("quality"); it != j.end() && it->is_object()) {
+        r.mean_delta_e = opt_number(*it, "mean_delta_e");
+        r.bad_fraction = opt_number(*it, "bad_fraction");
+    }
     r.elapsed_ms = integer(j, "elapsed_ms");
     if (const auto it = j.find("warnings"); it != j.end() && it->is_array()) {
         for (const auto& w : *it) {
@@ -217,7 +226,11 @@ AiResult<WorkerMessage> parse_worker_message(std::string_view line) {
         return CapabilitiesMsg{id, parse_capabilities(*it)};
     }
     if (type == "progress") {
-        return ProgressMsg{id, str(j, "stage"), opt_number(j, "fraction")};
+        ProgressMsg p{id, str(j, "stage"), opt_number(j, "fraction"), std::nullopt};
+        if (const auto it = j.find("preview"); it != j.end() && it->is_string()) {
+            p.preview = it->get<std::string>();
+        }
+        return p;
     }
     if (type == "result") {
         return parse_result(j);

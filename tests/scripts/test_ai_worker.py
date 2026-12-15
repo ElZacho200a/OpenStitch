@@ -279,6 +279,12 @@ class SvgLayersTest(unittest.TestCase):
         _, layers = svg_layers.label_svg(svg_layers.extract_svg(raw))
         self.assertEqual([(l["tag"], l["fill"]) for l in layers], [("rect", "#ffffff"), ("circle", "#0000ff")])
 
+    def test_crop_to_image_frames_the_source_area(self):
+        svg = svg_layers.crop_to_image('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect/></svg>',
+                                       (462, 0, 1124, 2048), 2048, (548, 999))
+        self.assertIn('viewBox="231 0 562 1024"', svg)
+        self.assertIn('width="548"', svg)
+
     def test_each_visible_shape_gets_a_unique_flat_label(self):
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
                '<defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/>'
@@ -299,6 +305,29 @@ class SvgLayersTest(unittest.TestCase):
         self.assertNotIn("opacity", out)
         self.assertNotIn("url(#g)", out)
         self.assertNotIn("<use", out)
+
+
+
+try:
+    import numpy  # noqa: F401
+    from PIL import Image
+    HAVE_IMAGING = True
+except ImportError:
+    HAVE_IMAGING = False
+
+
+@unittest.skipUnless(HAVE_IMAGING, "numpy et Pillow requis")
+class FidelityTest(unittest.TestCase):
+    def test_same_drawing_is_faithful_and_a_wrong_one_is_not(self):
+        import fidelity
+        source = Image.new("RGB", (64, 64), (240, 240, 240))
+        source.paste((200, 30, 30), (16, 16, 48, 48))
+        self.assertLess(fidelity.fidelity(source, source.copy())["bad_fraction"], 0.01)
+        wrong = Image.new("RGB", (64, 64), (240, 240, 240))
+        wrong.paste((30, 30, 200), (0, 0, 64, 32))
+        result = fidelity.fidelity(source, wrong)
+        self.assertGreater(result["bad_fraction"], 0.3)
+        self.assertGreater(result["mean_delta_e"], 10)
 
 
 if __name__ == "__main__":

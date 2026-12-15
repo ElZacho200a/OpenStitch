@@ -89,8 +89,9 @@ class Server:
 
     def _run_task(self, rid: str, kind: str, req: dict) -> None:
         started = time.monotonic()
-        ctx = Context(rid, self._cancel, lambda stage, frac: self.writer.send(
-            {"id": rid, "type": "progress", "stage": stage, **({} if frac is None else {"fraction": frac})}))
+        ctx = Context(rid, self._cancel, lambda stage, frac, preview=None: self.writer.send(
+            {"id": rid, "type": "progress", "stage": stage, **({} if frac is None else {"fraction": frac}),
+             **({} if preview is None else {"preview": preview})}))
         try:
             if kind == "predict":
                 if not isinstance(req.get("job_dir"), str):

@@ -20,8 +20,8 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `hello` | `protocol`, `backend_id`, `pid` |
 | `capabilities` | `id`, `protocol`, `backend` = {`backend_id`, `backend_revision`, `display_name`, `model_id`, `model_hash` (SHA-256 ou `null`), `prompts` [`automatic`\|`box`\|`point`\|`text`\|`exemplar`], `devices`, `license_code`, `license_weights`, `experimental`} |
 | `health` | `id`, `state` (`ready`\|`loading`\|`unavailable`\|`error`), `detail` |
-| `progress` | `id`, `stage`, `fraction`? |
-| `result` | `id`, `image_sha256`, `transform`, `masks`, `elapsed_ms`, `warnings` |
+| `progress` | `id`, `stage`, `fraction`?, `preview`? (aperçu PNG du résultat en cours, relatif à `job_dir`) |
+| `result` | `id`, `image_sha256`, `transform`, `masks`, `elapsed_ms`, `warnings`, `artifacts`?, `quality`? |
 | `cancelled` | `id`, `target_id` |
 | `unloaded`, `bye` | `id` |
 | `error` | `id` (ou `null`), `code`, `message`, `details` |
@@ -29,6 +29,10 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 `transform` = {`source_width`, `source_height`, `width`, `height`, `scale`, `crop` (`[x,y,w,h]` ou `null`)} : ce que le backend a fait de l'image en interne. **Les masques sont toujours rendus à la résolution de l'image source.**
 
 `detections[]` (optionnel, planners comme Florence-2 : étiquette + boîte, sans masque) = {`id`, `label`, `bbox_xywh`, `prompt_index`?}.
+
+`artifacts` (facultatif) = {`svg` : dessin vectoriel du backend, relatif à `job_dir`, dont la vue couvre exactement l'image source}. Le client ne le lit que sous le dossier de tâche ; un client qui l'ignore reste valide (version mineure).
+
+`quality` (facultatif) = {`mean_delta_e`, `bad_fraction`} : fidélité du dessin rendu à l'image source, mesurée par le backend (écart CIELAB moyen, part de l'image dont l'écart dépasse 25). Le Studio refuse un dessin dont `bad_fraction` dépasse 0,12 et retombe sur la segmentation couleur. Une valeur absente n'est jamais synthétisée.
 
 `masks[]` = {`id`, `file` (PNG 8 bits sous `job_dir/masks/`, 255 = dans le masque), `bbox_xywh`, `area_px`, `confidence`? (rapportée par le modèle, jamais synthétisée), `prompt_index`?}.
 

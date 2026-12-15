@@ -7,12 +7,14 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
 #include <mutex>
 #include <vector>
 
+#include "ai_segmentation_service.hpp"
 #include "image_prep.hpp"
 #include "openstitch/image/ops.hpp"
 #include "studio_controller.hpp"
@@ -92,6 +94,8 @@ class ImageController : public QObject {
     Q_PROPERTY(QVariantList aiBackends READ aiBackends NOTIFY aiChanged)
     Q_PROPERTY(QString aiSummary READ aiSummary NOTIFY aiChanged)
     Q_PROPERTY(bool aiBusy READ aiBusy NOTIFY aiChanged)
+    // Aperçu progressif du dessin en cours (fichier PNG temporaire), vide hors analyse.
+    Q_PROPERTY(QUrl aiPreview READ aiPreview NOTIFY aiPreviewChanged)
     // Fichier `openstitch.ai.backends/1` (vide = variable OPENSTITCH_AI_BACKENDS), mémorisé.
     Q_PROPERTY(QString aiSettingsFile READ aiSettingsFile WRITE setAiSettingsFile NOTIFY aiChanged)
 public:
@@ -159,6 +163,7 @@ public:
     [[nodiscard]] QVariantList aiBackends() const { return ai_; }
     [[nodiscard]] QString aiSummary() const { return aiSummary_; }
     [[nodiscard]] bool aiBusy() const { return aiBusy_; }
+    [[nodiscard]] QUrl aiPreview() const { return aiPreview_; }
     [[nodiscard]] QString aiSettingsFile() const { return aiSettingsFile_; }
     void setAiSettingsFile(const QString& path);
 
@@ -199,13 +204,20 @@ signals:
     void previewChanged();
     void paletteChanged();
     void aiChanged();
+    void aiPreviewChanged();
     // Une opération d'image ou une segmentation a changé le document : les objets sont obsolètes.
     void prepApplied(const QString& label);
     void segmentationApplied(int regions);
     void segmentationAppliedToLayer(ObjectId source);
+    // Le dessin d'un backend IA (unlimited-svg) est entré en objets vectoriels (une étape
+    // d'annulation).
+    void aiDrawingImported(int objects);
 
 private:
     void setMessage(const QString& text, bool error = false);
+    // Importe le dessin vectoriel du backend en objets colorés et découpés, superposés à l'image ;
+    // "" si c'est fait, sinon la raison du refus (le résultat retombe alors en régions).
+    QString importAiDrawing(const AiSegmentationOutcome& outcome, double mmPerPx, int maxThreads);
     void setBusy(bool busy, const QString& label = {});
     void scheduleRefresh();
     void refreshNow();
@@ -257,6 +269,8 @@ private:
     QVariantList ai_;
     QString aiSummary_;
     bool aiBusy_{false};
+    QUrl aiPreview_;
+    int aiPreviewCount_{0};
     QString aiSettingsFile_;
     TaskId refreshTask_{0};
     TaskId prepTask_{0};

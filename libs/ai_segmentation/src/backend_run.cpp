@@ -172,6 +172,16 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
             return fell_back(out, request.backend, "fichier de masque manquant", &e);
         }
     }
+    if (result->svg_artifact) {
+        // Même garde que les masques : jamais un fichier hors du dossier de tâche.
+        const std::filesystem::path rel(*result->svg_artifact);
+        std::error_code ec;
+        if (safe_relative(rel) && std::filesystem::is_regular_file(request.job_dir / rel, ec)) {
+            out.svg_artifact = request.job_dir / rel;
+        }
+    }
+    out.mean_delta_e = result->mean_delta_e;
+    out.bad_fraction = result->bad_fraction;
     out.status = BackendRunStatus::Completed;
     out.masks = std::move(*masks);
     return out;

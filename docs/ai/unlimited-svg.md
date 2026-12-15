@@ -5,19 +5,27 @@
 
 ## Ce que ça apporte au workflow
 
-Unlimited-SVG redessine une image comme le ferait un illustrateur : des calques, de l'arrière-plan
-vers le premier plan, avec les parties cachées reconstruites. Pour la broderie, c'est exactement la
-décomposition voulue avant la segmentation : des formes nettes, sans bruit de pixels ni dégradés
-découpés en marches d'escalier.
-
-Le backend s'insère dans la segmentation IA existante (`openstitch.ai.backend/1`). Il n'y a donc
-**aucun nouveau chemin** dans le document :
+Unlimited-SVG redessine une image comme un illustrateur : des calques, de l'arrière-plan vers le
+premier plan, avec les parties cachées reconstruites. **Studio ▸ Segmentation ▸ IA**, « Résultat :
+Vecteurs colorés » (le défaut) importe ce dessin **directement en objets vectoriels** :
 
 ```
-image ─► worker unlimited-svg ─► SVG en calques ─► carte d'étiquettes ─► 1 masque / forme visible
-      ─► Studio : Segmentation ▸ IA (« Backend IA préféré ») ─► division CIELAB optionnelle
-      ─► revue ─► régions éditables (commande annulable) ─► objets ─► points ─► DST
+image ─► worker unlimited-svg (vLLM) ─► SVG en calques ─► fidélité mesurée
+      ─► import_svg : couleurs du SVG, fond ignoré, formes découpées dans l'ordre du dessin
+         (0,3 mm de recouvrement), teintes voisines fusionnées, au plus N fils, cadré sur l'image
+      ─► objets vectoriels + broderie (types automatiques), une seule étape d'annulation
 ```
+
+- **Courbes exactes** : les formes du modèle ne repassent pas par des pixels.
+- **Fil de la couleur de chaque forme** : un dégradé donne sa moyenne ; les nuances d'un même
+  aplat (écart CIEDE2000 inférieur à 3) deviennent un fil ; « Fils au plus » vaut 12 par défaut.
+- **Noms** : le groupe du modèle (`<g id="ears">`) donne le nom de l'objet (« Unlimited-SVG 12 (ears) »).
+- **Fond** : la forme du fond, sous tout le reste, est le tissu ; elle n'est pas brodée.
+- **Aperçu progressif** : le dessin se construit sous le bouton pendant la génération ; une
+  dérive se voit tôt et s'annule.
+- **Garde-fou** : un dessin peu fidèle (plus de 12 % de l'image mal redessinée) n'entre jamais
+  dans le document ; le Studio retombe sur la segmentation couleur et dit pourquoi.
+- « Résultat : Régions » garde l'ancien chemin (un masque par forme visible, puis segmentation).
 
 ## Comment les masques sont obtenus
 
@@ -98,8 +106,11 @@ rapide (non mesuré ici). Le worker sait l'utiliser :
 ```
 
 - Le serveur se lance au premier usage avec `ai-worker/scripts/unlimited_svg_vllm.sh`, qui reprend
-  les réglages officiels : 2048² sans tuiles, graphes CUDA, une requête à la fois. Il reste ensuite
-  actif et réserve 80 % de la mémoire GPU. Pour l'arrêter : `pkill -f "vllm serve"`.
+  les réglages officiels : 2048² sans tuiles, graphes CUDA, une requête à la fois. Il réserve 60 %
+  de la mémoire GPU (`GPU_UTIL`) : les poids de 6,3 Go et le cache de 32k jetons y tiennent, le reste
+  va au Studio. Il **s'arrête seul après 20 min sans requête** (`IDLE_MINUTES`, compteurs de
+  `/metrics`), ce qui rend la mémoire GPU et celle de WSL. Pour l'arrêter tout de suite :
+  `pkill -f "vllm serve"`.
 - Installation dans WSL : `vllm==0.33.0` (qui installe torch 2.14 cu130), `nvidia-cudnn-cu13==9.24.0.43`,
   puis le correctif officiel de `vllm/transformers_utils/processors/deepseek_ocr.py`
   (`BASE_SIZE`, `IMAGE_SIZE` = 2048, `CROP_MODE` = False).
@@ -126,6 +137,37 @@ rapide (non mesuré ici). Le worker sait l'utiliser :
 - Le plafond de 12 000 jetons dégrade donc les images détaillées. Il est à revoir une fois vLLM
   opérationnel.
 
+## Banc (2026-12-15, vLLM, RTX 5060 Ti)
+
+`scripts/bench/unlimited_svg_bench.py` (reproductible) : 11 images de `Broderies50` couvrant toute
+la plage de l'indicateur de texture, plus le lapin de référence. « Mal redessinée » = part de
+l'image dont l'écart CIELAB au rendu dépasse 25 (seuil de refus : 12 %).
+
+| Image | Aplats | Contours | Durée | Masques | Mal redessinée | Verdict |
+|---|---|---|---|---|---|---|
+| 18 chat | 0,97 | 0,05 | 25 s | 22 | 0,0 % | accepté |
+| 20 houx | 0,91 | 0,07 | 51 s | 59 | 0,2 % | accepté |
+| 23 crevette | 0,77 | 0,07 | 24 s | 39 | 0,7 % | accepté |
+| 08 bout du roul | 0,72 | 0,25 | 26 s | 5 | 1,5 % | accepté (très simplifié) |
+| 24 paysage | 0,90 | 0,39 | 176 s | 256 | 3,7 % | accepté |
+| 14 coupes | 0,89 | 0,10 | 34 s | 24 | 5,9 % | accepté |
+| 01 grenouilles | 0,81 | 0,18 | 93 s | 130 | 8,1 % | accepté |
+| 09 coffee break | 0,73 | 0,34 | 30 s | 4 | 8,1 % | accepté (très simplifié) |
+| 06 diable | 0,93 | 0,15 | 72 s | 125 | 10,9 % | accepté (limite) |
+| 04 lune | 0,86 | 0,14 | 40 s | 55 | 15,2 % | refusé |
+| lapin (pelage) | 0,85 | 0,17 | 283 s | 29 | 22,3 % | refusé |
+| 05 saphic | 0,66 | 0,23 | 106 s | 46 | 38,1 % | refusé |
+
+**Conclusions.**
+- 9 images sur 12 sont acceptées, la plupart en moins d'une minute.
+- **Aucun indicateur a priori ne prédit l'échec.** Ni la part des 16 couleurs dominantes, ni la
+  densité de contours ne le font : la lune est refusée à 0,86 / 0,14, le paysage accepté avec le
+  plus de contours.
+- Le routage par type d'image n'est donc pas automatisé. **Le garde-fou est la fidélité mesurée
+  après coup**, qui sépare nettement les dessins réussis (0 à 11 %) des ratés (15 à 38 %).
+- Limite de la mesure : un dessin très simplifié (08 et 09, 4 à 5 formes) passe s'il reste
+  proche en couleur. La fidélité détecte un dessin faux, pas un dessin pauvre.
+
 ## Limites connues
 
 - GPU CUDA seulement : aucun chemin CPU, ni ONNX ni GGUF officiels.
@@ -133,7 +175,8 @@ rapide (non mesuré ici). Le worker sait l'utiliser :
   la résolution utile.
 - Sur les photos, le modèle peut boucler jusqu'au plafond. Le SVG réparé est alors signalé par un
   avertissement, jamais importé en silence.
-- La géométrie passe par des masques : les courbes du SVG sont revectorisées par le pipeline
-  existant, pas importées telles quelles. Une importation vectorielle directe (formes, couleurs et
-  occlusion via Clipper2 dans `formats::svg_import`) est l'étape suivante possible.
+- Les surfaces découpées par l'aplatissement passent par Clipper2 et deviennent des polygones
+  fins (0,02 mm). Les formes que rien ne recouvre gardent leurs courbes exactes.
+- Un trait fin (moins de 1 mm) reste entier : il n'est ni découpé par les formes du dessus, ni
+  rogné à la vue s'il en sort partiellement.
 - Aucune mesure publiée : la qualité se juge sur le banc (`openstitch-evaluate`, `docs/ai/model-evaluation.md`).
