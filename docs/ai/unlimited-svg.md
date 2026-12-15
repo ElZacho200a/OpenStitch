@@ -23,8 +23,10 @@ image ─► worker unlimited-svg ─► SVG en calques ─► carte d'étiquett
 
 1. L'image est préparée comme dans le script officiel : orientation EXIF, transparence posée sur
    du blanc, puis mise au carré 2048 × 2048 avec une bordure grise (`ImageOps.pad`).
-2. Le modèle génère le SVG (génération gloutonne, 30 000 jetons au plus). La progression est
-   rapportée et **Annuler** interrompt la génération.
+2. Le modèle génère le SVG par génération gloutonne, plafonnée à **12 000 jetons** par défaut
+   (environ 6 min à 32 jetons/s ; réglable par `--max-new-tokens` dans les `args` du backend).
+   Le plafond officiel de 30 000 jetons peut dépasser 15 min. Le Studio affiche la progression
+   sur le bouton (« Segmentation par IA — 37 % ») et **Annuler** interrompt la génération.
 3. Chaque forme dessinable du SVG (`path`, `rect`, `circle`, `ellipse`, `polygon`, `polyline`,
    `line`, et les `<use>` dépliés) reçoit une couleur d'identifiant unique, sans anticrénelage.
    resvg (MIT) dessine ce SVG en appliquant l'ordre du peintre, les transformations et les
@@ -38,9 +40,11 @@ image ─► worker unlimited-svg ─► SVG en calques ─► carte d'étiquett
    candidat satin ou contour.
 
 Dans le dossier de tâche, on trouve aussi `unlimited_svg.svg` (le SVG brut du modèle) et
-`unlimited_svg_preview.png` (son rendu à la taille de la source). Si le SVG est tronqué, la sortie
-brute est écrite dans `unlimited_svg_raw.txt`, l'erreur `INFERENCE_FAILED` est levée et le Studio
-retombe sur la segmentation CIELAB.
+`unlimited_svg_preview.png` (son rendu à la taille de la source). Si le plafond coupe le SVG, la sortie
+brute est écrite dans `unlimited_svg_raw.txt` et le SVG est **réparé** : on garde les éléments
+complets et on ferme les balises ouvertes. Comme le modèle dessine de l'arrière-plan vers le premier
+plan, seuls les derniers détails du dessus peuvent manquer, et un avertissement le signale. Un SVG
+irréparable lève `INFERENCE_FAILED` : le Studio retombe alors sur la segmentation CIELAB.
 
 ## Installation (une fois, hors du dépôt)
 
@@ -85,8 +89,8 @@ en RAM, ce qui fait un pic d'environ 2 × 6,7 Go et a fait arrêter le processus
 - GPU CUDA seulement : aucun chemin CPU, ni ONNX ni GGUF officiels.
 - Une image à la fois, entrée fixe en 2048² : sur une image très allongée, la bordure grise réduit
   la résolution utile.
-- Sur les photos, le modèle peut boucler. Un SVG tronqué déclenche un repli explicite, jamais une
-  importation partielle silencieuse.
+- Sur les photos, le modèle peut boucler jusqu'au plafond. Le SVG réparé est alors signalé par un
+  avertissement, jamais importé en silence.
 - La géométrie passe par des masques : les courbes du SVG sont revectorisées par le pipeline
   existant, pas importées telles quelles. Une importation vectorielle directe (formes, couleurs et
   occlusion via Clipper2 dans `formats::svg_import`) est l'étape suivante possible.

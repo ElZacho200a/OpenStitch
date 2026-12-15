@@ -238,6 +238,8 @@ private:
     std::shared_ptr<PrepareImages> images_{std::make_shared<PrepareImages>()};
     DocumentSession::Token token_{};
     QTimer refreshTimer_;
+    // Relit la progression de la segmentation IA (TaskManager) pendant qu'elle tourne.
+    QTimer aiProgressTimer_;
     int width_{0};
     int height_{0};
     QStringList ops_;

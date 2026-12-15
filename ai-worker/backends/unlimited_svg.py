@@ -4,7 +4,8 @@
 Le modele redessine l'image en SVG structure (calques, ordre du peintre, formes cachees
 reconstruites). Le backend :
   1. prepare l'image comme le script officiel (EXIF, alpha sur blanc, `ImageOps.pad` 2048 gris) ;
-  2. genere le SVG (glouton, `max_new_tokens` 30 000), annulable et avec progression ;
+  2. genere le SVG (glouton, `max_new_tokens` 12 000 par defaut, ~6 min), annulable et avec
+     progression ; un SVG coupe par cette limite est repare (elements complets gardes) ;
   3. rend une carte d'etiquettes (une couleur par forme, sans anticrenelage, via resvg) : chaque
      pixel porte la forme VISIBLE au-dessus ;
   4. ecrit un masque PNG par forme visible, a la resolution SOURCE (protocole).
@@ -24,12 +25,14 @@ from pathlib import Path
 
 from backend import BackendError, Backend, Context, PredictRequest
 from common import pick_device, sha256_file
-from svg_layers import SvgError, extract_svg, label_svg
+from svg_layers import SvgError, extract_svg, label_svg, repair_truncated_svg
 
 CANVAS = 2048
 PAD_GRAY = (127, 127, 127)
 PROMPT = "<image> SVG:"
 WEIGHTS = "model-00001-of-000001.safetensors"
+# ~6 min a 32 jetons/s (RTX 5060 Ti) ; le plafond officiel (30 000) peut depasser 15 min.
+DEFAULT_MAX_NEW_TOKENS = 12000
 
 
 def pad_box(width: int, height: int, canvas: int = CANVAS) -> tuple[int, int, int, int]:
@@ -44,8 +47,10 @@ def pad_box(width: int, height: int, canvas: int = CANVAS) -> tuple[int, int, in
 class UnlimitedSvgBackend(Backend):
     backend_id = "unlimited-svg"
 
-    def __init__(self, model_dir: str, device: str = "auto") -> None:
+    def __init__(self, model_dir: str, device: str = "auto",
+                 max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> None:
         self.model_dir, self.device_pref = Path(model_dir), device
+        self.max_new_tokens = max_new_tokens
         self._model = self._tokenizer = None
         self._hash: str | None = None
         self._lock = threading.Lock()
@@ -210,21 +215,26 @@ class UnlimitedSvgBackend(Backend):
 
         model, tokenizer = self._load(ctx)
         ctx.check_cancelled()
-        max_tokens = int(request.options.get("max_new_tokens", 30000))
+        max_tokens = int(request.options.get("max_new_tokens", self.max_new_tokens))
         with tempfile.TemporaryDirectory(prefix="unlimited-svg-") as tmp:
             prepared = Path(tmp) / "prepared.png"
             canvas.save(prepared)
             raw = self._generate(model, tokenizer, prepared, Path(tmp), ctx, max_tokens)
+        warnings = []
         try:
             svg = extract_svg(raw)
-        except SvgError as exc:
+        except SvgError:
             (job / "unlimited_svg_raw.txt").write_text(raw, encoding="utf-8")
-            raise BackendError("INFERENCE_FAILED", str(exc), "sortie brute : unlimited_svg_raw.txt") from exc
+            try:
+                svg = repair_truncated_svg(raw)
+            except SvgError as exc:
+                raise BackendError("INFERENCE_FAILED", str(exc), "sortie brute : unlimited_svg_raw.txt") from exc
+            warnings.append(f"SVG coupe a {max_tokens} jetons : formes completes gardees, les derniers "
+                            "details du premier plan peuvent manquer (augmenter --max-new-tokens)")
         (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")
 
         ctx.progress("labelling_layers", 0.96)
         labelled, layers = label_svg(svg)
-        warnings = []
         try:
             png = bytes(resvg_py.svg_to_bytes(svg_string=labelled, width=CANVAS, height=CANVAS))
             preview = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=CANVAS, height=CANVAS))

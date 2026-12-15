@@ -262,6 +262,16 @@ class SvgLayersTest(unittest.TestCase):
         with self.assertRaises(svg_layers.SvgError):
             svg_layers.extract_svg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0')
 
+    def test_truncated_svg_keeps_complete_shapes_only(self):
+        raw = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="fond">'
+               '<rect width="10" height="10" fill="#fff"/><path d="M0 0L5 5" fill="#f00"/></g>'
+               '<g id="dessus"><circle cx="5" cy="5" r="2" fill="#00f"/><path d="M1 1 L2')
+        svg = svg_layers.repair_truncated_svg(raw)
+        _, layers = svg_layers.label_svg(svg)
+        self.assertEqual([l["tag"] for l in layers], ["rect", "path", "circle"])
+        with self.assertRaises(svg_layers.SvgError):
+            svg_layers.repair_truncated_svg("pas de svg")
+
     def test_each_visible_shape_gets_a_unique_flat_label(self):
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
                '<defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/>'

@@ -234,6 +234,18 @@ ImageController::ImageController(StudioController& studio, QObject* parent)
     refreshTimer_.setSingleShot(true);
     refreshTimer_.setInterval(0);
     connect(&refreshTimer_, &QTimer::timeout, this, [this] { refreshNow(); });
+    aiProgressTimer_.setInterval(500);
+    connect(&aiProgressTimer_, &QTimer::timeout, this, [this] {
+        for (const auto& info : tasks_.running()) {
+            if (info.id != aiRunTask_) {
+                continue;
+            }
+            const auto base = tr("Segmentation par IA");
+            setBusy(true, info.total > 0
+                              ? tr("%1 — %2 %").arg(base).arg(info.done * 100 / info.total)
+                              : tr("%1 — préparation du modèle").arg(base));
+        }
+    });
     token_ = studio_.session().subscribe([this](ChangeKind kind) {
         const auto source = studio_.session().project().imageSourceId();
         if (kind == ChangeKind::Replaced || source != observedImageSource_) {
@@ -905,12 +917,16 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     aiBusy_ = true;
     emit aiChanged();
     setBusy(true, label);
+    if (!classicalOnly) {
+        aiProgressTimer_.start();
+    }
     aiRunTask_ = tasks_.submit<desktop_v2::AiSegmentationOutcome>(
         label.toStdString(),
         [snapshot, request](const TaskContext& task) -> Result<desktop_v2::AiSegmentationOutcome> {
             return desktop_v2::segmentWithAi(snapshot->imageSource(), request, task);
         },
         [this, revision, target](Result<desktop_v2::AiSegmentationOutcome>&& result) {
+            aiProgressTimer_.stop();
             aiRunTask_ = 0;
             aiBusy_ = false;
             setBusy(false);

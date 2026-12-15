@@ -151,7 +151,16 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     run.session.start_timeout = std::chrono::seconds{180};
     std::atomic<bool> cancel{false};
     const std::stop_callback onStop(task.stop, [&cancel] { cancel = true; });
-    auto outcome = run_backend_segmentation(run, factory, {}, &cancel);
+    // Progression du backend (fraction 0..1) relayée en pour mille ; sans fraction (chargement
+    // du modèle), total = 0 : l'interface affiche l'étape sans pourcentage inventé.
+    const auto onProgress = [&task](const ai_segmentation::ProgressMsg& p) {
+        if (p.fraction) {
+            task.report(static_cast<std::size_t>(std::clamp(*p.fraction, 0.0, 1.0) * 1000.0), 1000);
+        } else {
+            task.report(0, 0);
+        }
+    };
+    auto outcome = run_backend_segmentation(run, factory, onProgress, &cancel);
 
     if (outcome.status == BackendRunStatus::Cancelled || task.cancelled()) {
         return cancelled_error();

@@ -70,7 +70,9 @@ ColumnLayout {
             objectName: "aiRunButton"
             Layout.fillWidth: true
             emphasized: true
-            text: imageTools.aiBusy ? qsTr("Analyse en cours…") : qsTr("Segmenter par IA")
+            text: !imageTools.aiBusy ? qsTr("Segmenter par IA")
+                  : imageTools.busyLabel.length > 0 ? qsTr("%1…").arg(imageTools.busyLabel)
+                  : qsTr("Analyse en cours…")
             enabled: imageTools.hasImage && !imageTools.busy && !imageTools.aiBusy
             disabledReason: !imageTools.hasImage ? qsTr("Ouvrez d'abord une image")
                                                  : qsTr("Un calcul est déjà en cours")

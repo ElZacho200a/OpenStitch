@@ -45,6 +45,32 @@ def extract_svg(raw: str) -> str:
     return svg
 
 
+def repair_truncated_svg(raw: str) -> str:
+    """SVG coupe par la limite de jetons -> SVG valide limite aux elements COMPLETS.
+
+    Le modele dessine de l'arriere-plan vers le premier plan : ce qui manque est la fin (les
+    details du dessus), jamais une forme deja ecrite. On coupe apres la derniere balise complete,
+    puis on ferme les elements restes ouverts."""
+    start = (raw or "").find("<svg")
+    if start < 0:
+        raise SvgError("aucune balise <svg> dans la sortie du modele")
+    body = raw[start:raw.rfind(">") + 1]
+    stack: list[str] = []
+    for m in re.finditer(r"<(/?)([A-Za-z][\w:.-]*)[^<>]*?(/?)>", body):
+        closing, name, selfclosing = m.group(1), m.group(2), m.group(3)
+        if closing:
+            if stack and stack[-1] == name:
+                stack.pop()
+        elif not selfclosing:
+            stack.append(name)
+    svg = body + "".join(f"</{name}>" for name in reversed(stack))
+    try:
+        ET.fromstring(svg)
+    except ET.ParseError as exc:
+        raise SvgError(f"SVG tronque irreparable : {exc}") from exc
+    return svg
+
+
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
