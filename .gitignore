@@ -35,3 +35,7 @@ Desktop.ini
 
 # Secrets (jamais commit)
 claude.env
+
+# Graphify : environnement et index propres au worktree
+/.venv/
+/graphify-out/
