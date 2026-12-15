@@ -93,6 +93,12 @@ class UnlimitedSvgBackend(Backend):
                 "license_code": "MIT", "license_weights": "MIT", "experimental": True}
 
     def preload(self) -> None:
+        # Bibliotheques natives importees dans le fil principal (cf. Backend.preload) : sans torch,
+        # c'est numpy qui ne rendrait jamais la main s'il etait importe depuis le fil de la tache.
+        with contextlib.suppress(ImportError):
+            import numpy  # noqa: F401
+            import resvg_py  # noqa: F401
+            from PIL import Image  # noqa: F401
         if self.vllm_url:
             return
         with contextlib.suppress(ImportError):  # absent : `health` le signale, le worker demarre

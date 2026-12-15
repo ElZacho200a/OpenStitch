@@ -84,7 +84,7 @@ Les poids sont publiés sans métadonnées safetensors. Le script officiel les c
 en RAM, ce qui fait un pic d'environ 2 × 6,7 Go et a fait arrêter le processus sur une machine de
 15 Go. Le backend déclare plutôt le format manquant et garde le chargement paresseux (memmap).
 
-## Mode serveur vLLM (WSL) — en cours, non validé
+## Mode serveur vLLM (WSL)
 
 Le chemin `transformers` plafonne à environ 32 jetons/s : le GPU n'est occupé qu'à 55 % environ, car
 le routage MoE et l'attention passent par Python. Le chemin vLLM officiel devrait être nettement plus
@@ -105,16 +105,24 @@ rapide (non mesuré ici). Le worker sait l'utiliser :
   (`BASE_SIZE`, `IMAGE_SIZE` = 2048, `CROP_MODE` = False).
 - Le modèle doit être copié sur le disque Linux de WSL. Lu depuis `/mnt/d` (9P), le chargement dépasse
   la mémoire de WSL (7,5 Go par défaut) et le serveur est tué.
-- **État au 2026-12-15 :** l'installation est faite, mais le serveur n'a pas encore répondu à une
-  requête, car WSL s'est bloqué pendant les essais. Rien n'a été validé de bout en bout.
+- Les RTX 50xx (sm_120) demandent `--moe-backend triton`. Le choix automatique de vLLM 0.33,
+  FlashInfer CUTLASS, n'a pas de noyau pour ces cartes et échoue au démarrage.
+- **Mesuré le 2026-12-15 (RTX 5060 Ti) :**
+  - environ 66 jetons/s, contre 32 avec `transformers` ;
+  - lampe (548 × 825) : 22 s contre 168 s, même résultat (59 formes, 59 masques) ;
+  - le serveur démarre en 2 min 40.
+- Le modèle écrit parfois du XML invalide : attribut en double, `<g …/>` suivi d'un `</g>` orphelin.
+  `svg_layers` répare cela au minimum : il garde le premier attribut, retire la fermeture orpheline
+  et ferme les balises oubliées.
 
 ## Constat sur une image détaillée (lapin au pelage réaliste, 1198 × 1313)
 
 - Avec le plafond de 12 000 jetons, le SVG est coupé à 37 formes : le visage manque et les grands
   fonds du modèle apparaissent à nu sous forme de diagonales en dents de scie.
 - Avec 30 000 jetons, le SVG est complet (218 formes, 13 min), mais le modèle ne dessine toujours
-  pas de visage et garde ces diagonales. Ce n'est donc ni le plafond, ni le chargement des poids
-  (`position_ids` vérifié). Reste à comparer avec le chemin vLLM officiel.
+  pas de visage et garde ces diagonales. Par le chemin vLLM officiel, c'est pire encore : de grands
+  triangles et bandes géométriques, un œil isolé. **Le modèle échoue sur ce type d'image** (pelage
+  réaliste, dégradés fins). Il convient aux illustrations à aplats et contours nets.
 - Le plafond de 12 000 jetons dégrade donc les images détaillées. Il est à revoir une fois vLLM
   opérationnel.
 

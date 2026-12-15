@@ -32,17 +32,69 @@ class SvgError(ValueError):
     pass
 
 
+_ATTR = re.compile(r"""\s([A-Za-z_:][\w:.-]*)\s*=\s*("[^"]*"|'[^']*')""")
+
+
+def _drop_duplicate_attributes(svg: str) -> str:
+    """Le modele ecrit parfois deux fois le meme attribut dans une balise (XML invalide) : on garde
+    la premiere occurrence, comme le font les navigateurs."""
+    def fix_tag(match: re.Match) -> str:
+        seen: set[str] = set()
+
+        def keep(attr: re.Match) -> str:
+            name = attr.group(1)
+            if name in seen:
+                return ""
+            seen.add(name)
+            return attr.group(0)
+        return _ATTR.sub(keep, match.group(0))
+    return re.sub(r"<[A-Za-z][^<>]*>", fix_tag, svg)
+
+
+_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)[^<>]*?(/?)>")
+
+
+def _balance_tags(svg: str) -> str:
+    """Balises desequilibrees (le modele ecrit parfois `<g .../>` puis `</g>`) : une fermeture
+    orpheline est retiree, une ouverture oubliee est fermee avant la fermeture du parent."""
+    out, stack, pos = [], [], 0
+    for m in _TAG.finditer(svg):
+        out.append(svg[pos:m.start()])
+        pos = m.end()
+        closing, name, selfclosing = m.group(1), m.group(2), m.group(3)
+        if not closing:
+            out.append(m.group(0))
+            if not selfclosing:
+                stack.append(name)
+        elif name in stack:
+            while stack[-1] != name:
+                out.append(f"</{stack.pop()}>")
+            stack.pop()
+            out.append(m.group(0))
+    out.append(svg[pos:])
+    return "".join(out) + "".join(f"</{name}>" for name in reversed(stack))
+
+
+def _parse(svg: str) -> str:
+    """SVG du modele -> SVG bien forme ; reparations minimales et seulement si necessaire."""
+    try:
+        ET.fromstring(svg)
+        return svg
+    except ET.ParseError:
+        fixed = _balance_tags(_drop_duplicate_attributes(svg))
+        ET.fromstring(fixed)  # leve ParseError si autre chose est casse
+        return fixed
+
+
 def extract_svg(raw: str) -> str:
     """Premier `<svg ...>...</svg>` complet et bien forme du texte rendu par le modele."""
     match = re.search(r"<svg\b.*?</svg>", raw or "", re.DOTALL)
     if not match:
         raise SvgError("SVG incomplet : balise </svg> absente (sortie tronquee ?)")
-    svg = match.group(0)
     try:
-        ET.fromstring(svg)
+        return _parse(match.group(0))
     except ET.ParseError as exc:
         raise SvgError(f"SVG mal forme : {exc}") from exc
-    return svg
 
 
 def repair_truncated_svg(raw: str) -> str:
@@ -65,10 +117,9 @@ def repair_truncated_svg(raw: str) -> str:
             stack.append(name)
     svg = body + "".join(f"</{name}>" for name in reversed(stack))
     try:
-        ET.fromstring(svg)
+        return _parse(svg)
     except ET.ParseError as exc:
         raise SvgError(f"SVG tronque irreparable : {exc}") from exc
-    return svg
 
 
 def _local(tag: str) -> str:
