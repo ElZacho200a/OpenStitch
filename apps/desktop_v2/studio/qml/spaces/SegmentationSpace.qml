@@ -47,19 +47,19 @@ Item {
     // Un seul outil modal à la fois : id de la barre -> état des deux contrôleurs.
     function activateTool(id) {
         if (!root.hasTools) return
-        const zoneTool = id === "detail" || id === "detailErase" || id === "linework" || id === "lineworkErase"
+        const zoneTool = id === "detail" || id === "detail.erase" || id === "linework" || id === "linework.erase"
         imageTools.palettePicking = id === "refpick"
         regionTools.tool = (id === "" || zoneTool || id === "refpick") ? "select" : id
         if (root.hasDetail)
-            detailZones.tool = id === "detail" ? "paint" : (id === "detailErase" ? "erase" : "")
+            detailZones.tool = id === "detail" ? "paint" : (id === "detail.erase" ? "erase" : "")
         if (root.hasLinework)
-            lineworkZones.tool = id === "linework" ? "paint" : (id === "lineworkErase" ? "erase" : "")
+            lineworkZones.tool = id === "linework" ? "paint" : (id === "linework.erase" ? "erase" : "")
     }
     readonly property string activeToolId: {
         if (!root.hasTools) return ""
         if (root.refPicking) return "refpick"
-        if (root.lineworkPainting) return lineworkZones.tool === "erase" ? "lineworkErase" : "linework"
-        if (root.detailPainting) return detailZones.tool === "erase" ? "detailErase" : "detail"
+        if (root.lineworkPainting) return lineworkZones.tool === "erase" ? "linework.erase" : "linework"
+        if (root.detailPainting) return detailZones.tool === "erase" ? "detail.erase" : "detail"
         return regionTools.tool !== "select" ? regionTools.tool : ""
     }
 
@@ -176,14 +176,14 @@ Item {
             workspaceActive: root.active
             toolPrefix: "regionTool_"
             entries: [
-                { id: "refpick", icon: "eyedropper", label: qsTr("Pipette de palette : épingler les couleurs de l'image"), shortcut: "K", group: "palette" },
+                { id: "refpick", icon: "eyedropper", label: qsTr("Pipette de palette : épingler les couleurs de l'image"), shortcut: "Alt+K", group: "palette" },
                 { id: "lasso", icon: "lasso", label: qsTr("Lasso : entourer les régions à sélectionner (Ctrl ajoute, Alt prend aussi les régions touchées)"), shortcut: "Maj+V", group: "selection" },
                 { id: "brush", icon: "brush", label: qsTr("Pinceau de frontière : peindre la région choisie"), shortcut: "U", group: "regions" },
                 { id: "erase", icon: "eraser", label: qsTr("Gomme : retirer de la région choisie"), shortcut: "Maj+U", group: "regions" },
                 { id: "detail", icon: "detail", label: qsTr("Zones de détail : peindre où garder les petites formes"), shortcut: "Q", group: "detail", enabled: root.hasDetail },
-                { id: "detailErase", icon: "detail-erase", label: qsTr("Gomme de détail : retirer une zone de détail"), shortcut: "Maj+Q", group: "detail", enabled: root.hasDetail },
-                { id: "linework", icon: "linework", label: qsTr("Zones de traits fins : peindre où détecter plus finement les traits"), shortcut: "W", group: "linework", enabled: root.hasLinework },
-                { id: "lineworkErase", icon: "linework-erase", label: qsTr("Gomme de traits fins : retirer une zone de traits fins"), shortcut: "Maj+W", group: "linework", enabled: root.hasLinework }
+                { id: "detail.erase", icon: "detail-erase", label: qsTr("Gomme de détail : retirer une zone de détail"), shortcut: "Maj+Q", group: "detail", enabled: root.hasDetail },
+                { id: "linework", icon: "linework", label: qsTr("Zones de traits fins : peindre où détecter plus finement les traits"), shortcut: "Alt+W", group: "linework", enabled: root.hasLinework },
+                { id: "linework.erase", icon: "linework-erase", label: qsTr("Gomme de traits fins : retirer une zone de traits fins"), shortcut: "Alt+Maj+W", group: "linework", enabled: root.hasLinework }
             ]
             activeTool: root.activeToolId
             onToolTriggered: id => root.activateTool(id)
