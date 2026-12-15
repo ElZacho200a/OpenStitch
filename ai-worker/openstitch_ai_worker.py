@@ -38,6 +38,11 @@ def build_backend(args: argparse.Namespace):
             raise SystemExit("--model-dir est requis pour le backend florence2")
         from florence2 import Florence2Backend
         return Florence2Backend(args.model_dir, args.device)
+    if args.backend == "unlimited-svg":
+        if not args.model_dir:
+            raise SystemExit("--model-dir est requis pour le backend unlimited-svg")
+        from unlimited_svg import UnlimitedSvgBackend
+        return UnlimitedSvgBackend(args.model_dir, args.device)
     if args.backend == "mobilesam":
         if not args.checkpoint:
             raise SystemExit("--checkpoint est requis pour le backend mobilesam")
@@ -55,9 +60,9 @@ def build_backend(args: argparse.Namespace):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--backend", required=True, choices=["sam2", "sam2-box", "hqsam2-box", "mobilesam", "florence2", "fake-grid", "fake-flaky"])
+    ap.add_argument("--backend", required=True, choices=["sam2", "sam2-box", "hqsam2-box", "mobilesam", "florence2", "unlimited-svg", "fake-grid", "fake-flaky"])
     ap.add_argument("--models-dir")
-    ap.add_argument("--model-dir", help="dossier du modele (florence2, format natif transformers)")
+    ap.add_argument("--model-dir", help="dossier du modele (florence2, unlimited-svg)")
     ap.add_argument("--checkpoint", help="fichier de poids (sam2-box, hqsam2-box, mobilesam)")
     ap.add_argument("--config", help="configuration Hydra du modele (sam2-box, hqsam2-box)")
     ap.add_argument("--model", default="small", choices=["tiny", "small", "base_plus", "large"])

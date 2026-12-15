@@ -1,0 +1,209 @@
+# SPDX-License-Identifier: Apache-2.0
+"""SVG genere par un modele -> carte d'etiquettes, une etiquette par forme VISIBLE.
+
+Bibliotheque standard seule (xml.etree) : testable sans modele ni GPU. Le rendu lui-meme est
+delegue a un moteur SVG (resvg) par le backend.
+
+Principe : chaque forme dessinable recoit une couleur d'identifiant unique, opaque, sans
+anticrenelage (`shape-rendering="crispEdges"`). Le moteur SVG applique l'ordre du peintre, les
+transformations, les `<use>` et les `clip-path` ; chaque pixel du rendu porte donc l'identifiant
+de la forme visible au-dessus. Les degrades, motifs et transparences de l'original ne servent
+qu'a choisir la couleur informative (`fill`) de chaque forme, jamais sa geometrie.
+"""
+from __future__ import annotations
+
+import copy
+import re
+import xml.etree.ElementTree as ET
+
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+DRAWABLE = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "line"}
+NOT_RENDERED = {"defs", "clipPath", "mask", "pattern", "symbol", "linearGradient", "radialGradient",
+                "marker", "filter", "metadata", "title", "desc", "style", "script", "text"}
+PAINT_PROPS = ("fill", "stroke", "opacity", "fill-opacity", "stroke-opacity", "stroke-width", "display",
+               "visibility")
+# En dessous de cette opacite cumulee, une forme est un voile (ombre, reflet) : elle ne masque pas
+# ce qui est dessous et ne devient pas une region.
+MIN_OPACITY = 0.35
+
+
+class SvgError(ValueError):
+    pass
+
+
+def extract_svg(raw: str) -> str:
+    """Premier `<svg ...>...</svg>` complet et bien forme du texte rendu par le modele."""
+    match = re.search(r"<svg\b.*?</svg>", raw or "", re.DOTALL)
+    if not match:
+        raise SvgError("SVG incomplet : balise </svg> absente (sortie tronquee ?)")
+    svg = match.group(0)
+    try:
+        ET.fromstring(svg)
+    except ET.ParseError as exc:
+        raise SvgError(f"SVG mal forme : {exc}") from exc
+    return svg
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _style(el: ET.Element) -> dict[str, str]:
+    out = {}
+    for part in (el.get("style") or "").split(";"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _prop(el: ET.Element, name: str) -> str | None:
+    value = _style(el).get(name)
+    return value if value is not None else el.get(name)
+
+
+def _float(value: str | None, default: float) -> float:
+    try:
+        return float(str(value).strip().rstrip("%")) / (100.0 if str(value).strip().endswith("%") else 1.0)
+    except (TypeError, ValueError):
+        return default
+
+
+def _href(el: ET.Element) -> str | None:
+    ref = el.get("href") or el.get(f"{{{XLINK_NS}}}href")
+    return ref[1:] if ref and ref.startswith("#") else None
+
+
+def _hex(value: str | None) -> tuple[int, int, int] | None:
+    if not value:
+        return None
+    v = value.strip().lower()
+    if re.fullmatch(r"#[0-9a-f]{6}", v):
+        return int(v[1:3], 16), int(v[3:5], 16), int(v[5:7], 16)
+    if re.fullmatch(r"#[0-9a-f]{3}", v):
+        return tuple(int(c * 2, 16) for c in v[1:])  # type: ignore[return-value]
+    m = re.fullmatch(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", v)
+    if m:
+        return tuple(min(255, int(g)) for g in m.groups())  # type: ignore[return-value]
+    named = {"black": (0, 0, 0), "white": (255, 255, 255), "red": (255, 0, 0), "green": (0, 128, 0),
+             "blue": (0, 0, 255), "gray": (128, 128, 128), "grey": (128, 128, 128), "yellow": (255, 255, 0)}
+    return named.get(v)
+
+
+def _paint_color(paint: str | None, ids: dict[str, ET.Element]) -> tuple[int, int, int] | None:
+    """Couleur representative d'une peinture : hex/rgb directs, moyenne des arrets d'un degrade."""
+    if not paint:
+        return None
+    m = re.match(r"url\(\s*#([^)\s]+)\s*\)", paint.strip())
+    if not m:
+        return _hex(paint)
+    grad = ids.get(m.group(1))
+    seen = set()
+    while grad is not None and not list(grad.iter(f"{{{SVG_NS}}}stop")) and _href(grad) and _href(grad) not in seen:
+        seen.add(_href(grad))
+        grad = ids.get(_href(grad))
+    if grad is None:
+        return None
+    colors = [c for c in (_hex(_prop(s, "stop-color")) for s in grad.iter(f"{{{SVG_NS}}}stop")) if c]
+    if not colors:
+        return None
+    return tuple(round(sum(c[i] for c in colors) / len(colors)) for i in range(3))  # type: ignore[return-value]
+
+
+def label_color(index: int) -> str:
+    """Identifiant 1..N encode en RGB 24 bits (0 = aucune forme)."""
+    return f"#{index:06x}"
+
+
+def _expand_uses(root: ET.Element, ids: dict[str, ET.Element]) -> None:
+    """Remplace chaque `<use>` par un `<g>` portant sa transformation et une copie de sa cible."""
+    for _ in range(8):  # profondeur maximale d'imbrication des <use>
+        changed = False
+        for parent in list(root.iter()):
+            for i, child in enumerate(list(parent)):
+                if _local(child.tag) != "use":
+                    continue
+                target = ids.get(_href(child) or "")
+                group = ET.Element(f"{{{SVG_NS}}}g")
+                for k, v in child.attrib.items():
+                    if k not in ("x", "y", "width", "height", "href", f"{{{XLINK_NS}}}href", "id"):
+                        group.set(k, v)
+                x, y = _float(child.get("x"), 0.0), _float(child.get("y"), 0.0)
+                transform = (child.get("transform") or "") + (f" translate({x},{y})" if x or y else "")
+                if transform.strip():
+                    group.set("transform", transform.strip())
+                if target is not None:
+                    clone = copy.deepcopy(target)
+                    if _local(clone.tag) == "symbol":
+                        clone.tag = f"{{{SVG_NS}}}g"
+                        for k in ("viewBox", "preserveAspectRatio", "x", "y", "width", "height"):
+                            clone.attrib.pop(k, None)
+                    clone.attrib.pop("id", None)
+                    group.append(clone)
+                parent.remove(child)
+                parent.insert(i, group)
+                changed = True
+        if not changed:
+            return
+
+
+def label_svg(svg: str) -> tuple[str, list[dict]]:
+    """(SVG d'etiquettes, couches). Couche i (1..N) = {index, tag, fill, stroke_only, element_id}."""
+    ET.register_namespace("", SVG_NS)
+    ET.register_namespace("xlink", XLINK_NS)
+    root = ET.fromstring(svg)
+    ids = {el.get("id"): el for el in root.iter() if el.get("id")}
+    _expand_uses(root, ids)
+    layers: list[dict] = []
+
+    def walk(el: ET.Element, inherited: dict, hidden: bool) -> None:
+        tag = _local(el.tag)
+        if tag in NOT_RENDERED:
+            hidden = True
+        state = dict(inherited)
+        for name in ("fill", "stroke", "stroke-width", "fill-opacity", "visibility"):
+            value = _prop(el, name)
+            if value is not None and value != "inherit":
+                state[name] = value
+        state["opacity"] = inherited["opacity"] * _float(_prop(el, "opacity"), 1.0)
+        if _prop(el, "display") == "none":
+            hidden = True
+        for name in PAINT_PROPS:
+            el.attrib.pop(name, None)
+        style = {k: v for k, v in _style(el).items() if k not in PAINT_PROPS}
+        if style:
+            el.set("style", ";".join(f"{k}:{v}" for k, v in style.items()))
+        else:
+            el.attrib.pop("style", None)
+        el.attrib.pop("mask", None)
+        el.attrib.pop("filter", None)
+
+        if tag in DRAWABLE and not hidden:
+            fill = state["fill"]
+            stroke = state["stroke"]
+            fill_alpha = state["opacity"] * _float(state["fill-opacity"], 1.0)
+            has_fill = fill != "none" and tag not in ("line", "polyline") and fill_alpha >= MIN_OPACITY
+            has_stroke = (stroke not in (None, "none") and _float(state["stroke-width"], 1.0) > 0
+                          and state["opacity"] >= MIN_OPACITY)
+            if state["visibility"] in ("hidden", "collapse") or not (has_fill or has_stroke):
+                el.set("fill", "none")
+                el.set("stroke", "none")
+            else:
+                index = len(layers) + 1
+                color = label_color(index)
+                el.set("fill", color if has_fill else "none")
+                el.set("stroke", color if has_stroke else "none")
+                if has_stroke:
+                    el.set("stroke-width", state["stroke-width"])
+                rgb = _paint_color(fill if has_fill else stroke, ids)
+                layers.append({"index": index, "tag": tag, "stroke_only": not has_fill,
+                               "fill": "#%02x%02x%02x" % rgb if rgb else None, "element_id": el.get("id")})
+        for child in el:
+            walk(child, state, hidden)
+
+    walk(root, {"fill": "black", "stroke": "none", "stroke-width": "1", "fill-opacity": "1",
+                "visibility": "visible", "opacity": 1.0}, False)
+    root.set("shape-rendering", "crispEdges")
+    return ET.tostring(root, encoding="unicode"), layers
+

@@ -234,6 +234,55 @@ class WorkerTests(unittest.TestCase):
             s.send({"id": "p", "type": "predict", "job_dir": str(make_job(Path(tmp)))})
             self.assertIn(s.until("error")["code"], {"CHECKPOINT_NOT_FOUND", "SAM2_NOT_INSTALLED", "MODEL_NOT_INSTALLED"})
 
+    def test_unlimited_svg_backend_reports_unavailable_without_weights(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = self.open("--backend", "unlimited-svg", "--model-dir", tmp)
+            self.assertEqual(s.recv()["backend_id"], "unlimited-svg")
+            s.send({"id": "c", "type": "capabilities"})
+            caps = s.until("capabilities")["backend"]
+            self.assertIsNone(caps["model_hash"])
+            self.assertEqual(caps["prompts"], ["automatic"])
+            self.assertEqual((caps["license_code"], caps["license_weights"]), ("MIT", "MIT"))
+            s.send({"id": "h", "type": "health"})
+            health = s.until("health")
+            self.assertEqual(health["state"], "unavailable")
+            self.assertIn("absent", health["detail"])
+
+
+sys.path.insert(0, str(ROOT / "ai-worker" / "backends"))
+import svg_layers  # noqa: E402
+
+
+class SvgLayersTest(unittest.TestCase):
+    """SVG du modele -> SVG d'etiquettes : une couleur d'identifiant par forme visible."""
+
+    def test_extract_svg_refuses_truncated_output(self):
+        self.assertTrue(svg_layers.extract_svg('bla <svg xmlns="http://www.w3.org/2000/svg"><rect/></svg> x')
+                        .startswith("<svg"))
+        with self.assertRaises(svg_layers.SvgError):
+            svg_layers.extract_svg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0')
+
+    def test_each_visible_shape_gets_a_unique_flat_label(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
+               '<defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/>'
+               '<stop offset="1" stop-color="#ffffff"/></linearGradient>'
+               '<symbol id="s"><circle cx="1" cy="1" r="1" fill="#00ff00"/></symbol></defs>'
+               '<g fill="#ff0000" opacity="0.9"><rect width="10" height="10"/>'
+               '<path d="M0 0L5 5" fill="none" stroke="#0000ff" stroke-width="2"/></g>'
+               '<rect width="3" height="3" fill="url(#g)"/>'
+               '<rect width="2" height="2" fill="#123456" opacity="0.2"/>'
+               '<use xlink:href="#s" x="4" y="4"/><text>ignore</text></svg>')
+        out, layers = svg_layers.label_svg(svg)
+        self.assertEqual([(l["tag"], l["fill"], l["stroke_only"]) for l in layers],
+                         [("rect", "#ff0000", False), ("path", "#0000ff", True),
+                          ("rect", "#808080", False), ("circle", "#00ff00", False)])
+        self.assertIn('shape-rendering="crispEdges"', out)
+        for i in range(1, 5):
+            self.assertIn(svg_layers.label_color(i), out)
+        self.assertNotIn("opacity", out)
+        self.assertNotIn("url(#g)", out)
+        self.assertNotIn("<use", out)
+
 
 if __name__ == "__main__":
     unittest.main()

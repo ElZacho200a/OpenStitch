@@ -91,7 +91,11 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     if (!transport) {
         return fell_back(out, request.backend, describe(transport.error()), &transport.error());
     }
-    auto session = BackendSession::open(std::move(*transport), request.session);
+    SessionOptions options = request.session;
+    if (request.backend.task_timeout) {
+        options.task_timeout = *request.backend.task_timeout;
+    }
+    auto session = BackendSession::open(std::move(*transport), options);
     if (!session) {
         return fell_back(out, request.backend, describe(session.error()), &session.error());
     }

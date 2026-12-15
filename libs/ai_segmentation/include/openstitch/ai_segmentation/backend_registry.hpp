@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -21,6 +22,9 @@ struct BackendConfig {
     std::string display_name;
     ProcessSpec launch;
     bool enabled{true};
+    // Durée maximale d'un `predict` propre à ce backend (`task_timeout_s`) ; absent = valeur de
+    // la session. Un modèle génératif (Unlimited-SVG : 10 000+ jetons) dépasse les 10 min usuelles.
+    std::optional<std::chrono::seconds> task_timeout;
 };
 
 struct BackendSettings {
@@ -29,7 +33,7 @@ struct BackendSettings {
 };
 
 // {"schema":"openstitch.ai.backends/1","preferred":"sam2","backends":[{"id","display_name",
-//   "command":"python","args":[...],"cwd":"...","enabled":true}]}
+//   "command":"python","args":[...],"cwd":"...","enabled":true,"task_timeout_s":1800}]}
 [[nodiscard]] AiResult<BackendSettings> parse_backend_settings(std::string_view json_text);
 
 // Fichier de réglages désigné par la variable OPENSTITCH_AI_BACKENDS ("" si absente). Les agents

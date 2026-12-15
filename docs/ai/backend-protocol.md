@@ -55,6 +55,7 @@ Réutilisent `libs/ai_segmentation/src/error.cpp` : `PROTOCOL_MISMATCH`, `INVALI
 | `sam2-box` / `hqsam2-box` | `box` | `SAM2ImagePredictor` ; `--checkpoint` + `--config` explicites ; HQ-SAM 2 demande son propre paquet `sam2` (autre environnement) |
 | `mobilesam` | `box` | `vit_t` |
 | `florence2` | `automatic` (`<OD>`), `text` (ancrage de phrases) | classe native `transformers`, poids safetensors ; **aucun `trust_remote_code`** |
+| `unlimited-svg` | `automatic` | image → SVG en calques (baidu/Unlimited-SVG, MIT), puis **un masque par forme visible** (rendu d'étiquettes sans anticrénelage, ordre du peintre) ; `label` du masque = couleur de la forme ; SVG brut et aperçu laissés dans `job_dir` ; GPU CUDA BF16 seulement ; voir `unlimited-svg.md` |
 | `fake-grid`, `fake-flaky` | — | tests |
 
 Contraintes d'implémentation : le worker lit stdin par `os.read` et appelle `Backend.preload()` dans le thread principal avant la boucle de service — sous Windows, `import torch` lancé depuis le thread d'une tâche ne rend jamais la main tant que le thread principal attend sur stdin (constaté).
@@ -85,6 +86,8 @@ Fichier JSON désigné par `--config` ou la variable `OPENSTITCH_AI_BACKENDS` :
   ]
 }
 ```
+
+`task_timeout_s` (facultatif, entier > 0) remplace pour ce backend la durée maximale d'un `predict` (10 min par défaut) : un modèle génératif comme `unlimited-svg` peut la dépasser.
 
 OpenStitch ne télécharge ni n'installe rien. **Sécurité :** la commande lancée ne vient que de ce fichier, maîtrisé par l'utilisateur ; ni le CLI, ni le MCP, ni un agent ne peuvent en choisir une autre. Les arguments sont passés sans shell. Un `cwd` relatif est résolu depuis le dossier du fichier.
 
