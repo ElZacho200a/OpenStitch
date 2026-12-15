@@ -3,8 +3,13 @@
 // d'une region d'un projet reellement numerise (auto_satin).
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
+#include <set>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -86,6 +91,107 @@ TEST_CASE("import_svg creates editable objects from a real svg file", "[project_
         po::apply_operation(other, R"({"op":"import_svg","file":)" + escaped(svg.string()) + "}")
             .ok);
     CHECK(other.embroidery_objects.size() == 3);
+}
+
+TEST_CASE("import_svg keeps svg colors and flattens painter layers", "[project_ops][import]") {
+    const auto dir = temp_dir("svg_layers");
+    const fs::path svg = dir / "calques.svg";
+    {
+        std::ofstream out(svg);
+        // Fond rouge 40 x 40 mm, disque vert dessus, trait fin bleu, voile noir a 20 %.
+        out << R"(<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">)"
+               R"(<rect width="40" height="40" fill="#ff0000"/>)"
+               R"(<g id="tete"><circle cx="20" cy="20" r="8" fill="#00ff00"/></g>)"
+               R"(<path d="M2 2 L38 2" fill="none" stroke="#0000ff" stroke-width="0.5"/>)"
+               R"(<rect x="0" y="0" width="10" height="10" fill="#000000" opacity="0.2"/></svg>)";
+    }
+    auto project = empty_project();
+    const auto report =
+        po::apply_operation(project, R"({"op":"import_svg","file":)" + escaped(svg.string()) +
+                                         R"(,"layers":"flatten","overlap_mm":0})");
+    INFO(report.to_json());
+    REQUIRE(report.ok);
+    REQUIRE(project.vector_objects.size() == 3); // fond, disque, trait ; le voile est ignore
+    using Rgb = std::array<std::uint8_t, 3>;
+    const auto& fond = project.vector_objects[0];
+    CHECK(fond.rgb == Rgb{255, 0, 0});
+    // Le fond perd le disque : 1600 - pi * 64 mm².
+    CHECK(std::abs(area_mm2(fond) - (1600.0 - std::numbers::pi * 64.0)) < 2.0);
+    CHECK(project.vector_objects[1].rgb == Rgb{0, 255, 0});
+    CHECK(project.vector_objects[1].name.find("tete") != std::string::npos);
+    CHECK(project.vector_objects[2].rgb == Rgb{0, 0, 255});
+    for (const auto& e : project.embroidery_objects) {
+        const auto v = std::find_if(project.vector_objects.begin(), project.vector_objects.end(),
+                                    [&](const auto& o) { return o.id == e.source_vector; });
+        REQUIRE(v != project.vector_objects.end());
+        CHECK(e.rgb == v->rgb);
+    }
+    CHECK(report.outcomes[0].result_json.find("transparent") != std::string::npos);
+    CHECK(stitch_generation::effective_sequence(project));
+}
+
+TEST_CASE("import_svg scales to a physical width and clips to the view", "[project_ops][import]") {
+    const auto dir = temp_dir("svg_view");
+    const fs::path svg = dir / "vue.svg";
+    {
+        std::ofstream out(svg);
+        // Vue 100 x 50 unites ; un fond qui deborde largement (bordure de remplissage du modele).
+        out << R"(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50">)"
+               R"(<rect x="-50" y="-50" width="200" height="150" fill="#808080"/>)"
+               R"(<rect x="40" y="15" width="20" height="20" fill="#ff0000"/></svg>)";
+    }
+    auto project = empty_project();
+    const auto report = po::apply_operation(
+        project, R"({"op":"import_svg","file":)" + escaped(svg.string()) +
+                     R"(,"layers":"flatten","overlap_mm":0,"width_mm":40,"clip_to_view":true})");
+    INFO(report.to_json());
+    REQUIRE(report.ok);
+    REQUIRE(project.vector_objects.size() == 2);
+    // Vue 40 x 20 mm (echelle 0,4) : le fond est coupe a la vue, moins le carre de 8 x 8 mm.
+    CHECK(std::abs(area_mm2(project.vector_objects[0]) - (800.0 - 64.0)) < 1.0);
+    CHECK(std::abs(area_mm2(project.vector_objects[1]) - 64.0) < 0.5);
+
+    // Le fond qui couvre toute la vue est le tissu : drop_background ne le brode pas.
+    auto fabric = empty_project();
+    const auto dropped = po::apply_operation(
+        fabric,
+        R"({"op":"import_svg","file":)" + escaped(svg.string()) +
+            R"(,"layers":"flatten","width_mm":40,"clip_to_view":true,"drop_background":true})");
+    INFO(dropped.to_json());
+    REQUIRE(dropped.ok);
+    REQUIRE(fabric.vector_objects.size() == 1);
+    CHECK(fabric.vector_objects[0].rgb == std::array<std::uint8_t, 3>{255, 0, 0});
+}
+
+TEST_CASE("import_svg merges close shades into a limited thread palette", "[project_ops][import]") {
+    const auto dir = temp_dir("svg_threads");
+    const fs::path svg = dir / "teintes.svg";
+    {
+        std::ofstream out(svg);
+        out << R"(<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="20mm" viewBox="0 0 60 20">)"
+               R"(<rect x="0" y="0" width="20" height="20" fill="#c80000"/>)"
+               R"(<rect x="20" y="0" width="10" height="20" fill="#c60202"/>)"
+               R"(<rect x="30" y="0" width="30" height="20" fill="#0000c8"/></svg>)";
+    }
+    const auto colorsOf = [](const document::Project& p) {
+        std::set<std::array<std::uint8_t, 3>> out;
+        for (const auto& v : p.vector_objects) {
+            out.insert(v.rgb);
+        }
+        return out;
+    };
+    using Rgb = std::array<std::uint8_t, 3>;
+    auto near = empty_project();
+    REQUIRE(po::apply_operation(near, R"({"op":"import_svg","file":)" + escaped(svg.string()) +
+                                          R"(,"merge_distance":3})")
+                .ok);
+    // Les deux rouges quasi identiques fusionnent ; le plus grand aplat garde sa teinte.
+    CHECK(colorsOf(near) == std::set<Rgb>{Rgb{0xc8, 0, 0}, Rgb{0, 0, 0xc8}});
+    auto limited = empty_project();
+    REQUIRE(po::apply_operation(limited, R"({"op":"import_svg","file":)" + escaped(svg.string()) +
+                                             R"(,"max_colors":1})")
+                .ok);
+    CHECK(colorsOf(limited) == std::set<Rgb>{Rgb{0, 0, 0xc8}});
 }
 
 TEST_CASE("import_svg refuses missing, empty and invalid input with named codes",

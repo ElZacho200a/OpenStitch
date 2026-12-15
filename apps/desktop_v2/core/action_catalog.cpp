@@ -209,10 +209,15 @@ std::vector<ActionDef> makeCatalog() {
         a.fields = {
             fileField("file", "Fichier SVG", ""),
             choiceField("stitch_type", "Type de points",
-                        {{"auto", "Automatique"}, {"tatami", "Tatami"}, {"running", "Contour"}})};
+                        {{"auto", "Automatique"}, {"tatami", "Tatami"}, {"running", "Contour"}}),
+            choiceField("layers", "Formes superposées",
+                        {{"flatten", "Découper (ordre du dessin, 0,3 mm de recouvrement)"},
+                         {"stack", "Garder entières"}})};
         a.build = [](const Values& v, const ActionContext&, std::string&) {
+            const auto layers = v.contains("layers") ? v.at("layers") : std::string("flatten");
             return wrap(R"({"op":"import_svg","file":)" + quote(v.at("file")) +
-                        R"(,"stitch_type":")" + v.at("stitch_type") + "\"}");
+                        R"(,"stitch_type":")" + v.at("stitch_type") + R"(","layers":")" + layers +
+                        "\"}");
         };
         out.push_back(std::move(a));
     }

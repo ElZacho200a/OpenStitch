@@ -11,6 +11,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,11 +23,14 @@
 #include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/formats/dxf.hpp"
 #include "openstitch/formats/svg_import.hpp"
+#include "openstitch/geometry/boolean.hpp"
+#include "openstitch/geometry/layers.hpp"
 #include "openstitch/image/image.hpp"
 #include "openstitch/lettering/font.hpp"
 #include "openstitch/lettering/lettering.hpp"
 #include "openstitch/project_ops/inspect.hpp"
 #include "openstitch/project_ops/text_preview.hpp"
+#include "openstitch/thread_palette/color_reduction.hpp"
 
 namespace openstitch::project_ops::detail {
 
@@ -60,6 +64,205 @@ OpStatus out_of_range(const std::string& message, const std::string& hint = {}) 
 
 // --- import_svg ---------------------------------------------------------------------------
 
+// Une forme à créer : une surface (remplissage ou trait épais) ou une ligne (trait fin).
+struct SvgPiece {
+    std::vector<geometry::PathSet> paths;
+    std::array<std::uint8_t, 3> rgb{};
+    bool area{true};
+    std::string label; // groupe <g> ou id de l'élément : repère pour le nom de l'objet
+};
+
+// Sous cette opacité cumulée, un remplissage ou un trait est un voile (ombre, reflet) : il ne
+// devient pas un objet brodé (même seuil que le rendu d'étiquettes du worker unlimited-svg).
+constexpr double kMinOpacity = 0.35;
+// Trait plus fin : une ligne au point droit ; plus épais : une surface (satin/tatami ensuite).
+constexpr Micrometers kStrokeAsAreaFrom{1000};
+
+geometry::PathSet open_line(const geometry::Path& path) {
+    geometry::Path line = path;
+    if (line.closed && !line.nodes.empty()) {
+        line.closed = false;
+        line.nodes.push_back(line.nodes.front()); // un contour fermé brodé d'un seul tenant
+    }
+    return geometry::PathSet{std::move(line), {}};
+}
+
+Result<std::vector<SvgPiece>> svg_pieces(const formats::SvgImportResult& svg, bool useColors,
+                                         std::array<std::uint8_t, 3> single, json& warnings) {
+    std::vector<SvgPiece> out;
+    std::size_t veils = 0;
+    std::size_t unpainted = 0;
+    for (std::size_t i = 0; i < svg.objects.size(); ++i) {
+        const auto& shape = svg.objects[i];
+        if (!useColors || i >= svg.styles.size()) {
+            out.push_back(SvgPiece{{shape}, single, shape.outer.closed, {}});
+            continue;
+        }
+        const auto& style = svg.styles[i];
+        const std::string label = !style.group.empty() ? style.group : style.element_id;
+        const bool fill = style.fill && shape.outer.closed;
+        const bool stroke = style.stroke && style.stroke_width.value > 0;
+        if (fill && style.fill_opacity >= kMinOpacity) {
+            out.push_back(SvgPiece{{shape}, *style.fill, true, label});
+        }
+        if (stroke && style.stroke_opacity >= kMinOpacity) {
+            std::vector<const geometry::Path*> outlines{&shape.outer};
+            for (const auto& hole : shape.holes) {
+                outlines.push_back(&hole);
+            }
+            for (const auto* outline : outlines) {
+                if (style.stroke_width < kStrokeAsAreaFrom) {
+                    out.push_back(SvgPiece{{open_line(*outline)}, *style.stroke, false, label});
+                    continue;
+                }
+                auto band = geometry::stroke_path(*outline, style.stroke_width);
+                if (!band) {
+                    return std::unexpected(band.error());
+                }
+                if (!band->empty()) {
+                    out.push_back(SvgPiece{std::move(*band), *style.stroke, true, label});
+                }
+            }
+        }
+        if ((fill && style.fill_opacity < kMinOpacity) ||
+            (stroke && style.stroke_opacity < kMinOpacity)) {
+            ++veils;
+        } else if (!fill && !stroke) {
+            ++unpainted;
+        }
+    }
+    if (veils > 0) {
+        warnings.push_back(std::to_string(veils) +
+                           " remplissage(s) ou trait(s) presque transparent(s) non brodé(s)");
+    }
+    if (unpainted > 0) {
+        warnings.push_back(std::to_string(unpainted) +
+                           " forme(s) sans remplissage ni trait ignorée(s)");
+    }
+    return out;
+}
+
+// Réduit les couleurs des formes (CIEDE2000, poids = aire ; une ligne pèse peu).
+void reduce_piece_colors(std::vector<SvgPiece>& pieces, std::size_t maxColors, double mergeDistance,
+                         json& warnings) {
+    std::vector<thread_palette::WeightedColor> colors;
+    colors.reserve(pieces.size());
+    for (const auto& piece : pieces) {
+        double weight = 1.0;
+        if (piece.area) {
+            for (const auto& set : piece.paths) {
+                weight += geometry::path_set_area_um2(set) / 1e6;
+            }
+        }
+        colors.push_back({piece.rgb, weight});
+    }
+    const auto reduced = thread_palette::reduce_colors(colors, maxColors, mergeDistance);
+    std::set<std::array<std::uint8_t, 3>> before;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        before.insert(pieces[i].rgb);
+        pieces[i].rgb = reduced.palette[reduced.mapping[i]];
+    }
+    if (reduced.palette.size() < before.size()) {
+        warnings.push_back(std::to_string(before.size()) + " couleurs du SVG ramenées à " +
+                           std::to_string(reduced.palette.size()) + " fils");
+    }
+}
+
+void scale_path(geometry::Path& path, double factor) {
+    const auto s = [factor](Micrometers v) {
+        return Micrometers{static_cast<std::int32_t>(std::lround(v.value * factor))};
+    };
+    for (auto& n : path.nodes) {
+        n.pos = Vec2um{s(n.pos.x), s(n.pos.y)};
+        if (n.tan_in) {
+            n.tan_in = Vec2um{s(n.tan_in->x), s(n.tan_in->y)};
+        }
+        if (n.tan_out) {
+            n.tan_out = Vec2um{s(n.tan_out->x), s(n.tan_out->y)};
+        }
+    }
+}
+
+void scale_path_set(geometry::PathSet& set, double factor) {
+    scale_path(set.outer, factor);
+    for (auto& hole : set.holes) {
+        scale_path(hole, factor);
+    }
+}
+
+// Ne garde que ce qui est dans la vue `w` x `h` µm centrée sur l'origine : surfaces découpées,
+// lignes gardées si un de leurs nœuds est dans la vue (une ligne n'est pas découpée).
+Result<void> clip_pieces_to_view(std::vector<SvgPiece>& pieces, std::int32_t w, std::int32_t h) {
+    geometry::Path view;
+    view.closed = true;
+    for (const auto& [x, y] : {std::pair{-w / 2, -h / 2}, std::pair{w - w / 2, -h / 2},
+                               std::pair{w - w / 2, h - h / 2}, std::pair{-w / 2, h - h / 2}}) {
+        view.nodes.push_back(geometry::PathNode{Vec2um{Micrometers{x}, Micrometers{y}},
+                                                geometry::NodeType::Corner, std::nullopt,
+                                                std::nullopt});
+    }
+    const std::vector<geometry::PathSet> viewSet{geometry::PathSet{view, {}}};
+    for (auto& piece : pieces) {
+        if (piece.area) {
+            auto inside = geometry::intersect_polygons(piece.paths, viewSet);
+            if (!inside) {
+                return std::unexpected(inside.error());
+            }
+            piece.paths = std::move(*inside);
+            continue;
+        }
+        const bool visible = std::ranges::any_of(piece.paths, [&](const geometry::PathSet& set) {
+            return std::ranges::any_of(set.outer.nodes, [&](const geometry::PathNode& n) {
+                return std::abs(n.pos.x.value) <= w / 2 && std::abs(n.pos.y.value) <= h / 2;
+            });
+        });
+        if (!visible) {
+            piece.paths.clear();
+        }
+    }
+    return {};
+}
+
+// Ordre du peintre : chaque surface perd ce que les surfaces suivantes recouvrent (moins
+// `overlap`, gardé dessous pour qu'aucun jour n'apparaisse). Les lignes restent entières.
+Result<void> flatten_svg_pieces(std::vector<SvgPiece>& pieces, Micrometers overlap,
+                                double minAreaUm2, json& warnings) {
+    std::vector<geometry::PathSet> layers;
+    std::vector<std::size_t> owner;
+    for (std::size_t p = 0; p < pieces.size(); ++p) {
+        if (!pieces[p].area) {
+            continue;
+        }
+        for (const auto& set : pieces[p].paths) {
+            layers.push_back(set);
+            owner.push_back(p);
+        }
+    }
+    geometry::LayerFlattenOptions options;
+    options.overlap = overlap;
+    options.min_area_um2 = minAreaUm2;
+    auto visible = geometry::flatten_layers(layers, options);
+    if (!visible) {
+        return std::unexpected(visible.error());
+    }
+    for (auto& piece : pieces) {
+        if (piece.area) {
+            piece.paths.clear();
+        }
+    }
+    for (std::size_t k = 0; k < layers.size(); ++k) {
+        auto& target = pieces[owner[k]].paths;
+        target.insert(target.end(), (*visible)[k].begin(), (*visible)[k].end());
+    }
+    const auto hidden = std::count_if(pieces.begin(), pieces.end(),
+                                      [](const SvgPiece& p) { return p.area && p.paths.empty(); });
+    if (hidden > 0) {
+        warnings.push_back(std::to_string(hidden) +
+                           " forme(s) entièrement cachée(s) par d'autres, non importée(s)");
+    }
+    return {};
+}
+
 OpStatus import_svg(OpContext& ctx) {
     const std::string file = ctx.args.at("file").get<std::string>();
     const std::string type = ctx.args.value("stitch_type", std::string("auto"));
@@ -74,6 +277,21 @@ OpStatus import_svg(OpContext& ctx) {
             return out_of_range("rgb invalide", "format attendu : #RRGGBB");
         }
         rgb = *parsed;
+    }
+    // `rgb` explicite = une seule couleur (comportement historique) ; sinon couleurs du SVG.
+    const std::string colors =
+        ctx.args.value("colors", std::string(ctx.args.contains("rgb") ? "single" : "svg"));
+    if (colors != "svg" && colors != "single") {
+        return out_of_range("colors « " + colors + " » inconnu", "valeurs : svg, single");
+    }
+    const std::string layers = ctx.args.value("layers", std::string("stack"));
+    if (layers != "stack" && layers != "flatten") {
+        return out_of_range("layers « " + layers + " » inconnu", "valeurs : stack, flatten");
+    }
+    const double overlapMm = ctx.args.value("overlap_mm", 0.3);
+    const double minAreaMm2 = ctx.args.value("min_area_mm2", 0.5);
+    if (!(overlapMm >= 0.0 && overlapMm <= 2.0) || !(minAreaMm2 >= 0.0 && minAreaMm2 <= 100.0)) {
+        return out_of_range("overlap_mm attendu dans [0 ; 2], min_area_mm2 dans [0 ; 100]");
     }
     const std::string prefix = ctx.args.value("name", std::string("Import SVG"));
     if (prefix.empty() || prefix.size() > 128) {
@@ -102,21 +320,99 @@ OpStatus import_svg(OpContext& ctx) {
         return out_of_range("le SVG contient plus de 5000 formes", "simplifiez le dessin");
     }
 
-    std::vector<document::VectorObject> vectors;
-    for (auto& pathSet : imported->objects) {
-        document::VectorObject v;
-        v.id = ctx.project.object_ids.next();
-        v.name = prefix + " " + std::to_string(vectors.size() + 1);
-        v.rgb = rgb;
-        v.paths.push_back(std::move(pathSet));
-        vectors.push_back(std::move(v));
-    }
-
-    std::vector<document::EmbroideryObject> embroideries;
     json warnings = json::array();
     for (const auto& w : imported->warnings) {
         warnings.push_back(w);
     }
+    // Largeur physique imposée (ex. dessin d'un backend IA à superposer exactement à l'image
+    // source) : tout le dessin est mis à l'échelle autour de l'origine, proportions gardées.
+    double factor = 1.0;
+    if (ctx.args.contains("width_mm")) {
+        const double widthMm = ctx.args.at("width_mm").get<double>();
+        if (!(widthMm > 0.0 && widthMm <= 5000.0) || imported->view_width.value <= 0) {
+            return out_of_range("width_mm attendu dans ]0 ; 5000]");
+        }
+        factor = widthMm * 1000.0 / static_cast<double>(imported->view_width.value);
+        for (auto& set : imported->objects) {
+            scale_path_set(set, factor);
+        }
+        for (auto& style : imported->styles) {
+            style.stroke_width = Micrometers{
+                static_cast<std::int32_t>(std::lround(style.stroke_width.value * factor))};
+        }
+    }
+    auto pieces = svg_pieces(*imported, colors == "svg", rgb, warnings);
+    if (!pieces) {
+        return OpStatus::failure(code::kRefused, pieces.error().message);
+    }
+    // Fils : teintes quasi identiques fusionnées et/ou palette limitée à N couleurs (le plus gros
+    // aplat garde sa teinte exacte), avant l'aplatissement.
+    const auto maxColors = ctx.args.value("max_colors", 0);
+    const double mergeDistance = ctx.args.value("merge_distance", 0.0);
+    if (maxColors < 0 || maxColors > 256 || !(mergeDistance >= 0.0 && mergeDistance <= 50.0)) {
+        return out_of_range("max_colors attendu dans [0 ; 256], merge_distance dans [0 ; 50]");
+    }
+    if (maxColors > 0 || mergeDistance > 0.0) {
+        reduce_piece_colors(*pieces, static_cast<std::size_t>(maxColors), mergeDistance, warnings);
+    }
+    if (ctx.args.value("clip_to_view", false)) {
+        const auto w = static_cast<std::int32_t>(std::lround(imported->view_width.value * factor));
+        const auto h = static_cast<std::int32_t>(std::lround(imported->view_height.value * factor));
+        if (auto clipped = clip_pieces_to_view(*pieces, w, h); !clipped) {
+            return OpStatus::failure(code::kRefused,
+                                     "découpe à la vue impossible : " + clipped.error().message);
+        }
+    }
+    // Fond du dessin (rectangle sous tout le reste, que les modèles d'image -> SVG dessinent
+    // presque toujours) : c'est le tissu, il ne se brode pas.
+    if (ctx.args.value("drop_background", false) && imported->view_width.value > 0) {
+        const double viewArea = static_cast<double>(imported->view_width.value) * factor *
+                                static_cast<double>(imported->view_height.value) * factor;
+        const auto first = std::find_if(pieces->begin(), pieces->end(), [](const SvgPiece& p) {
+            return p.area && !p.paths.empty();
+        });
+        if (first != pieces->end()) {
+            double area = 0.0;
+            for (const auto& set : first->paths) {
+                area += geometry::path_set_area_um2(set);
+            }
+            if (area >= 0.9 * viewArea) {
+                first->paths.clear();
+                warnings.push_back("fond du dessin (sous toutes les formes) non brodé");
+            }
+        }
+    }
+    if (layers == "flatten") {
+        if (auto flat = flatten_svg_pieces(*pieces, to_micrometers(Millimeters{overlapMm}),
+                                           minAreaMm2 * 1e6, warnings);
+            !flat) {
+            return OpStatus::failure(code::kRefused, "aplatissement des calques impossible : " +
+                                                         flat.error().message);
+        }
+    }
+
+    std::vector<document::VectorObject> vectors;
+    for (auto& piece : *pieces) {
+        if (piece.paths.empty()) {
+            continue;
+        }
+        document::VectorObject v;
+        v.id = ctx.project.object_ids.next();
+        v.name = prefix + " " + std::to_string(vectors.size() + 1);
+        if (!piece.label.empty()) {
+            v.name += " (" + piece.label + ")";
+        }
+        v.rgb = piece.rgb;
+        v.paths = std::move(piece.paths);
+        vectors.push_back(std::move(v));
+    }
+    if (vectors.empty()) {
+        return OpStatus::failure(code::kRefused,
+                                 "aucune forme visible à importer (remplissages et traits absents, "
+                                 "transparents ou entièrement cachés)");
+    }
+
+    std::vector<document::EmbroideryObject> embroideries;
     if (type == "auto") {
         // Même classification que l'auto-numérisation : tatami pour les zones, contour pour
         // les petites formes.
@@ -150,9 +446,11 @@ OpStatus import_svg(OpContext& ctx) {
     if (embroideries.empty()) {
         return OpStatus::failure(code::kRefused, "aucun objet de broderie produit par ce SVG");
     }
-    // Les couleurs du SVG ne sont pas lues (fill/stroke non repris) : une seule couleur de fil.
+    // Fil de la couleur de sa forme (couleur du SVG, ou la couleur unique demandée).
     for (auto& e : embroideries) {
-        e.rgb = rgb;
+        const auto source = std::find_if(vectors.begin(), vectors.end(),
+                                         [&](const auto& v) { return v.id == e.source_vector; });
+        e.rgb = source != vectors.end() ? source->rgb : rgb;
     }
     json vectorIds = json::array();
     for (const auto& v : vectors) {
@@ -956,10 +1254,39 @@ void register_import_ops(std::vector<OpSpec>& out) {
         arg("stitch_type", "string", "auto (tatami/contour selon la taille) | tatami | running",
             false, {}, "auto | tatami | running"),
         arg("rgb", "string",
-            "couleur de fil #RRGGBB (défaut #5078C8) ; les couleurs du SVG ne sont pas reprises"),
+            "couleur de fil unique #RRGGBB (impose colors=single ; défaut #5078C8)"),
+        arg("colors", "string",
+            "svg : fil de la couleur de chaque forme (dégradé = moyenne, traits fins en point "
+            "droit, traits épais en surface, voiles < 35 % ignorés) | single : une couleur",
+            false, {}, "svg | single"),
+        arg("layers", "string",
+            "stack : formes superposées telles quelles | flatten : chaque forme perd ce que "
+            "les suivantes recouvrent (ordre du peintre)",
+            false, {}, "stack | flatten"),
+        arg("overlap_mm", "number", "flatten : recouvrement gardé sous la forme du dessus (0,3)",
+            false, "mm", "[0 ; 2]"),
+        arg("min_area_mm2", "number", "flatten : miettes plus petites écartées (0,5)", false, "mm2",
+            "[0 ; 100]"),
+        arg("width_mm", "number",
+            "largeur physique imposée à la vue du SVG (proportions gardées, centrée sur "
+            "l'origine comme l'image source)",
+            false, "mm", "]0 ; 5000]"),
+        arg("clip_to_view", "boolean",
+            "ne garder que ce qui est dans la vue (viewBox) du SVG (défaut false)"),
+        arg("drop_background", "boolean",
+            "ne pas broder la forme du fond (la plus basse, si elle couvre au moins 90 % de la "
+            "vue) : le tissu (défaut false)"),
+        arg("max_colors", "integer",
+            "colors=svg : au plus N fils (fusion des teintes les plus proches, CIEDE2000 ; 0 = "
+            "sans limite)",
+            false, {}, "[0 ; 256]"),
+        arg("merge_distance", "number",
+            "colors=svg : fusionner aussi les teintes à moins de cette distance CIEDE2000 (0)",
+            false, {}, "[0 ; 50]"),
         arg("name", "string", "préfixe du nom des objets (défaut « Import SVG »)", false, {},
             "1 à 128 caractères")};
-    svg.example = R"({"op":"import_svg","file":"dessin.svg","stitch_type":"auto","rgb":"#336699"})";
+    svg.example =
+        R"({"op":"import_svg","file":"dessin.svg","stitch_type":"auto","layers":"flatten"})";
     svg.apply = import_svg;
     out.push_back(std::move(svg));
     OpSpec dxf;
