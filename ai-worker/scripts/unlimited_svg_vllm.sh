@@ -42,7 +42,9 @@ trap 'kill "$server" 2>/dev/null' EXIT
 # Veille : le compteur de requetes de /metrics avance a chaque analyse ; une requete en cours
 # compte comme activite. Sans changement pendant IDLE_MINUTES, le serveur est arrete.
 metric() {
-    curl -s --max-time 5 "http://127.0.0.1:$PORT/metrics" |
+    # Serveur pas encore pret (chargement ~2 min) : curl echoue, la mesure vaut 0 sans arreter le
+    # script (set -e le tuerait, et le serveur avec lui).
+    { curl -s --max-time 5 "http://127.0.0.1:$PORT/metrics" || true; } |
         awk -v name="$1" '$1 ~ "^"name"([{]|$)" { s += $2 } END { printf "%d", s }'
 }
 last_total=-1
