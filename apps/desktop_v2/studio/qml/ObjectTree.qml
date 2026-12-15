@@ -132,7 +132,7 @@ Item {
         model: root.folded.rows
         spacing: 1
         // Barre toujours visible : une ligne coupée en bas se lit comme du défilement.
-        Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AlwaysOn }
+        Controls.ScrollBar.vertical: StudioScrollBar { policy: Controls.ScrollBar.AlwaysOn }
 
         delegate: Item {
             id: row
@@ -302,7 +302,7 @@ Item {
                     visible: row.isObject
                     implicitWidth: 12
                     implicitHeight: 12
-                    radius: 6 // ronde : ne se confond pas avec une case à cocher
+                    radius: Theme.radius
                     color: row.isObject ? row.modelData.color : "transparent"
                     border.width: 1
                     border.color: Qt.alpha(Theme.faint, 0.4)
@@ -518,7 +518,7 @@ Item {
         y: root.dragPos.y + 8
         width: dragText.implicitWidth + 12
         height: 22
-        radius: 3
+        radius: Theme.radius
         color: Theme.accentSoft
         border.color: Theme.accent
         Text {

@@ -98,7 +98,7 @@ ColumnLayout {
                 objectName: "boundaryBlendRow_" + modelData.partnerId
                 Layout.fillWidth: true
                 implicitHeight: rowContent.implicitHeight + 8
-                radius: 4
+                radius: Theme.radius
                 color: current ? Theme.accentSoft : rowMouse.containsMouse ? Theme.hover : Theme.raised
                 border.width: activeFocus ? 2 : 0
                 border.color: Theme.accent

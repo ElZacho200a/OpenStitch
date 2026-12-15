@@ -86,7 +86,7 @@ Controls.ComboBox {
         focused: control.visualFocus || control.popup.visible
         focusBorder: Theme.accent
         alert: control.invalid
-        radius: 5
+        radius: Theme.radius
         fill: control.enabled ? (control.pressed ? Theme.hover : Theme.raised) : Theme.surface
         borderWidth: Theme.borderWidth
         border: control.hovered ? Theme.muted : Theme.outline
@@ -131,7 +131,7 @@ Controls.ComboBox {
         }
         background: StudioPopupBackground {
             fill: Theme.raised
-            radius: 5
+            radius: Theme.cardRadius
             border: Theme.outline
         }
     }

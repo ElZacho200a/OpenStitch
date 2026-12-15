@@ -333,7 +333,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: 16
                     Layout.preferredHeight: 16
-                    radius: 8
+                    radius: Theme.radius
                     color: hoverBadge.hex.length > 0 ? hoverBadge.hex : "transparent"
                     border.color: Theme.foreground
                 }
@@ -367,7 +367,7 @@ Item {
                     objectName: "zoneColorDot"
                     Layout.preferredWidth: 10
                     Layout.preferredHeight: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: root.zoneColor
                 }
                 StudioLabel {
@@ -472,7 +472,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 spacing: 4
-                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5; color: root.detailColor }
+                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: Theme.radius; color: root.detailColor }
                 StudioButton {
                     objectName: "legendDetail"
                     text: legend.dz.hasDetail ? qsTr("Détail %1 %").arg(legend.dz.coveragePercent.toFixed(1)) : qsTr("Détail")
@@ -482,7 +482,7 @@ Item {
                                                         : qsTr("Afficher la carte des zones de détail (orange)")
                     onClicked: legend.dz.overlayVisible = !legend.dz.overlayVisible
                 }
-                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5; color: root.lineworkColor }
+                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: Theme.radius; color: root.lineworkColor }
                 StudioButton {
                     objectName: "legendLinework"
                     text: legend.lz.hasDetail ? qsTr("Traits fins %1 %").arg(legend.lz.coveragePercent.toFixed(1)) : qsTr("Traits fins")
@@ -590,7 +590,7 @@ Item {
                     visible: Theme.reducedMotion
                     width: 10
                     height: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: Theme.info
                 }
                 Controls.BusyIndicator {
@@ -638,7 +638,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 10
                     height: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: Theme.accent
                 }
                 Text {

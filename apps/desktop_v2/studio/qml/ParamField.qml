@@ -109,7 +109,7 @@ ColumnLayout {
             selectByMouse: true
             Accessible.name: root.f.label
             background: Rectangle {
-                radius: 3
+                radius: Theme.radius
                 color: Theme.raised
                 border.width: 1
                 border.color: root.error.length > 0 ? Theme.error : entry.activeFocus ? Theme.accent : Theme.border

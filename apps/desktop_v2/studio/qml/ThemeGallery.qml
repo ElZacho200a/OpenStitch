@@ -103,7 +103,7 @@ Controls.Popup {
             Layout.fillHeight: true
             contentHeight: body.implicitHeight
             clip: true
-            Controls.ScrollBar.vertical: Controls.ScrollBar { }
+            Controls.ScrollBar.vertical: StudioScrollBar { }
             ColumnLayout {
                 id: body
                 width: parent.width - 14
@@ -209,7 +209,7 @@ Controls.Popup {
                         width: 150; height: 34
                         themeStyle: tipStyle
                         fill: Theme.raised
-                        radius: 4
+                        radius: Theme.radius
                         borderWidth: 1
                         border: Theme.border
                         Text {
@@ -231,7 +231,7 @@ Controls.Popup {
                             readonly property var tabStyle: Theme.style("tab", "default", modelData)
                             width: 120; height: 32
                             themeStyle: tabStyle
-                            radius: 9
+                            radius: Theme.radius
                             fill: modelData === "selected" ? Theme.accent : modelData === "hover" ? Theme.raised : "transparent"
                             Text {
                                 anchors.centerIn: parent

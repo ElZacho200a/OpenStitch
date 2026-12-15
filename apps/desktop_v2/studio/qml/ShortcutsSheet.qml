@@ -56,7 +56,7 @@ Controls.Popup {
             Layout.fillHeight: true
             clip: true
             model: sheet.hasHelp ? sheet.rows(filter.text) : []
-            Controls.ScrollBar.vertical: Controls.ScrollBar { }
+            Controls.ScrollBar.vertical: StudioScrollBar { }
             delegate: RowLayout {
                 required property var modelData
                 width: ListView.view.width
