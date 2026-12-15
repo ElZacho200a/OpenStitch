@@ -35,3 +35,22 @@ multi-agents, l'intégrateur est le seul responsable du build global.
 Lire `.claude/skills/openstitch-notion/SKILL.md` pour le déroulé détaillé (réservation, heartbeats, réconciliation, handoff et gate qualité). Pour les sous-agents, lire aussi `.claude/skills/openstitch-multi-agent/SKILL.md`.
 
 **Priorité technique actuelle :** la transition vers OpenStitch Studio ; ne pas déclarer la parité V1/V2 sur la seule disponibilité d'un service C++.
+
+## Graphify pour explorer le code
+
+Avant une modification transverse ou une analyse d’impact, interroger le graphe
+du worktree courant avec un symbole précis. Depuis la racine, avec PowerShell et uv :
+
+```powershell
+./scripts/graphify.ps1 effective_sequence
+```
+
+Le premier appel installe Graphify via uvx si nécessaire et crée l’index local
+sans LLM. Après un pull, un changement de branche ou des modifications des
+sources, ajouter `-Refresh` à la commande. Un seul agent régénère l’index par
+worktree. Ne jamais versionner ni transférer `graphify-out/`.
+
+Vérifier les chemins et les appelants dans les sources. L’index peut omettre des
+symboles (macros Qt, QML, en-têtes). Si Graphify est indisponible ou incomplet,
+utiliser `git grep` ou mesh-mcp et signaler la limite. Conserver les contrôles
+d’impact imposés par `GUARDRAILS.md`.

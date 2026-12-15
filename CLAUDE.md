@@ -149,3 +149,9 @@ Contexte trop long ou changement de session : écrire un point de reprise de ≤
 `autodigitize`, `commands`, `formats`, `project_io`, `project_ops` (API de
 `openstitch-cli project …`). Responsabilités et « où changer X » :
 `docs/source/module-reference.md` (via `search_docs`).
+
+## Graphify
+
+Avant une modification transverse ou une analyse d’impact, appliquer la section
+« Graphify pour explorer le code » de `AGENTS.md` dans le worktree courant.
+Transmettre cette consigne aux agents délégués.
