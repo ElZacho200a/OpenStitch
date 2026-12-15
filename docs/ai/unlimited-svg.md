@@ -84,6 +84,40 @@ Les poids sont publiés sans métadonnées safetensors. Le script officiel les c
 en RAM, ce qui fait un pic d'environ 2 × 6,7 Go et a fait arrêter le processus sur une machine de
 15 Go. Le backend déclare plutôt le format manquant et garde le chargement paresseux (memmap).
 
+## Mode serveur vLLM (WSL) — en cours, non validé
+
+Le chemin `transformers` plafonne à environ 32 jetons/s : le GPU n'est occupé qu'à 55 % environ, car
+le routage MoE et l'attention passent par Python. Le chemin vLLM officiel devrait être nettement plus
+rapide (non mesuré ici). Le worker sait l'utiliser :
+
+```
+"args": ["ai-worker/openstitch_ai_worker.py", "--backend", "unlimited-svg",
+         "--model-dir", "D:/openstitch-ai/unlimited-svg/model",
+         "--vllm-url", "http://127.0.0.1:10000/v1",
+         "--vllm-start", "wsl.exe", "-d", "Ubuntu", "--", "bash", "<chemin WSL>/unlimited_svg_vllm.sh"]
+```
+
+- Le serveur se lance au premier usage avec `ai-worker/scripts/unlimited_svg_vllm.sh`, qui reprend
+  les réglages officiels : 2048² sans tuiles, graphes CUDA, une requête à la fois. Il reste ensuite
+  actif et réserve 80 % de la mémoire GPU. Pour l'arrêter : `pkill -f "vllm serve"`.
+- Installation dans WSL : `vllm==0.33.0` (qui installe torch 2.14 cu130), `nvidia-cudnn-cu13==9.24.0.43`,
+  puis le correctif officiel de `vllm/transformers_utils/processors/deepseek_ocr.py`
+  (`BASE_SIZE`, `IMAGE_SIZE` = 2048, `CROP_MODE` = False).
+- Le modèle doit être copié sur le disque Linux de WSL. Lu depuis `/mnt/d` (9P), le chargement dépasse
+  la mémoire de WSL (7,5 Go par défaut) et le serveur est tué.
+- **État au 2026-12-15 :** l'installation est faite, mais le serveur n'a pas encore répondu à une
+  requête, car WSL s'est bloqué pendant les essais. Rien n'a été validé de bout en bout.
+
+## Constat sur une image détaillée (lapin au pelage réaliste, 1198 × 1313)
+
+- Avec le plafond de 12 000 jetons, le SVG est coupé à 37 formes : le visage manque et les grands
+  fonds du modèle apparaissent à nu sous forme de diagonales en dents de scie.
+- Avec 30 000 jetons, le SVG est complet (218 formes, 13 min), mais le modèle ne dessine toujours
+  pas de visage et garde ces diagonales. Ce n'est donc ni le plafond, ni le chargement des poids
+  (`position_ids` vérifié). Reste à comparer avec le chemin vLLM officiel.
+- Le plafond de 12 000 jetons dégrade donc les images détaillées. Il est à revoir une fois vLLM
+  opérationnel.
+
 ## Limites connues
 
 - GPU CUDA seulement : aucun chemin CPU, ni ONNX ni GGUF officiels.

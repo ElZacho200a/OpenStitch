@@ -42,7 +42,8 @@ def build_backend(args: argparse.Namespace):
         if not args.model_dir:
             raise SystemExit("--model-dir est requis pour le backend unlimited-svg")
         from unlimited_svg import UnlimitedSvgBackend
-        return UnlimitedSvgBackend(args.model_dir, args.device, args.max_new_tokens)
+        return UnlimitedSvgBackend(args.model_dir, args.device, args.max_new_tokens, args.vllm_url,
+                                   args.vllm_start, args.vllm_start_timeout)
     if args.backend == "mobilesam":
         if not args.checkpoint:
             raise SystemExit("--checkpoint est requis pour le backend mobilesam")
@@ -68,6 +69,10 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default="small", choices=["tiny", "small", "base_plus", "large"])
     ap.add_argument("--max-new-tokens", type=int, default=12000,
                     help="unlimited-svg : plafond de jetons du SVG (12 000 ~ 6 min ; un SVG coupe est repare)")
+    ap.add_argument("--vllm-url", help="unlimited-svg : serveur vLLM compatible OpenAI (ex. http://127.0.0.1:10000/v1)")
+    ap.add_argument("--vllm-start", nargs=argparse.REMAINDER,
+                    help="unlimited-svg : commande lancee si le serveur est absent (en DERNIER argument)")
+    ap.add_argument("--vllm-start-timeout", type=int, default=600)
     ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     ap.add_argument("--advertise-protocol", default=proto.PROTOCOL, help=argparse.SUPPRESS)  # tests de version
     args = ap.parse_args(argv)

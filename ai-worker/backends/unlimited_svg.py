@@ -16,11 +16,18 @@ Exige `trust_remote_code` (code du depot du modele) : epingler la revision telec
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
+import io
+import json
+import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from backend import BackendError, Backend, Context, PredictRequest
@@ -48,9 +55,14 @@ class UnlimitedSvgBackend(Backend):
     backend_id = "unlimited-svg"
 
     def __init__(self, model_dir: str, device: str = "auto",
-                 max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> None:
+                 max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS, vllm_url: str | None = None,
+                 vllm_start: list[str] | None = None, vllm_start_timeout: int = 600) -> None:
         self.model_dir, self.device_pref = Path(model_dir), device
         self.max_new_tokens = max_new_tokens
+        # Mode serveur : le modele tourne dans vLLM (WSL), ce processus ne charge ni torch ni
+        # poids ; `vllm_start` (commande du fichier de backends) lance le serveur s'il est absent.
+        self.vllm_url = vllm_url.rstrip("/") if vllm_url else None
+        self.vllm_start, self.vllm_start_timeout = vllm_start, vllm_start_timeout
         self._model = self._tokenizer = None
         self._hash: str | None = None
         self._lock = threading.Lock()
@@ -81,11 +93,21 @@ class UnlimitedSvgBackend(Backend):
                 "license_code": "MIT", "license_weights": "MIT", "experimental": True}
 
     def preload(self) -> None:
+        if self.vllm_url:
+            return
         with contextlib.suppress(ImportError):  # absent : `health` le signale, le worker demarre
             import torch  # noqa: F401
             import transformers  # noqa: F401
 
     def health(self) -> dict:
+        if self.vllm_url:
+            try:
+                import resvg_py  # noqa: F401
+            except ImportError as exc:
+                return {"state": "unavailable", "detail": f"dependance absente : {exc.name}"}
+            if self._vllm_alive() or self.vllm_start:
+                return {"state": "ready", "detail": ""}
+            return {"state": "unavailable", "detail": f"serveur vLLM injoignable : {self.vllm_url}"}
         if not (self.model_dir / WEIGHTS).is_file():
             return {"state": "unavailable", "detail": f"{WEIGHTS} absent de {self.model_dir}"}
         try:
@@ -103,6 +125,64 @@ class UnlimitedSvgBackend(Backend):
         with contextlib.suppress(ImportError):
             import torch
             torch.cuda.empty_cache()
+
+    def _vllm_alive(self) -> bool:
+        try:
+            with urllib.request.urlopen(self.vllm_url + "/models", timeout=2) as r:
+                return r.status == 200
+        except (OSError, urllib.error.URLError):
+            return False
+
+    def _vllm_ensure(self, ctx: Context) -> None:
+        if self._vllm_alive():
+            return
+        if not self.vllm_start:
+            raise BackendError("BACKEND_UNAVAILABLE", f"serveur vLLM injoignable : {self.vllm_url}")
+        ctx.progress("loading_model")
+        # Detache : le serveur survit au worker (relance ~1-2 min evitee aux analyses suivantes).
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen(self.vllm_start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, creationflags=flags)
+        deadline = time.monotonic() + self.vllm_start_timeout
+        while time.monotonic() < deadline:
+            ctx.check_cancelled()
+            if self._vllm_alive():
+                return
+            time.sleep(2)
+        raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM n'a pas demarre a temps",
+                           f"{self.vllm_start_timeout} s, commande : {' '.join(self.vllm_start)}")
+
+    def _generate_vllm(self, canvas, ctx: Context, max_tokens: int) -> str:
+        """Requete en flux vers le serveur compatible OpenAI (parametres du script officiel)."""
+        buffer = io.BytesIO()
+        canvas.save(buffer, format="PNG")
+        url = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+        body = {"model": "Unlimited-SVG", "stream": True, "temperature": 0, "top_p": 1, "top_k": 0,
+                "repetition_penalty": 1, "max_tokens": max_tokens,
+                "messages": [{"role": "user", "content": [
+                    {"type": "image_url", "image_url": {"url": url}},
+                    {"type": "text", "text": PROMPT}]}]}
+        request = urllib.request.Request(self.vllm_url + "/chat/completions", data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json"})
+        parts, count = [], 0
+        try:
+            with urllib.request.urlopen(request, timeout=600) as response:
+                for line in response:
+                    if ctx.cancel_event.is_set():
+                        break  # fermer le flux interrompt la requete cote vLLM
+                    line = line.strip()
+                    if not line.startswith(b"data:") or line == b"data: [DONE]":
+                        continue
+                    chunk = json.loads(line[5:])
+                    for choice in chunk.get("choices", []):
+                        parts.append((choice.get("delta") or {}).get("content") or "")
+                    count += 1
+                    if count % 256 == 0:
+                        ctx.progress("generating_svg", min(0.95, count / max_tokens))
+        except (OSError, urllib.error.URLError, ValueError) as exc:
+            raise BackendError("INFERENCE_FAILED", "echec de la requete vLLM", str(exc)) from exc
+        ctx.check_cancelled()
+        return "".join(parts)
 
     def _load(self, ctx: Context):
         if self._model is None:
@@ -213,13 +293,17 @@ class UnlimitedSvgBackend(Backend):
         canvas = Image.new("RGB", (CANVAS, CANVAS), PAD_GRAY)
         canvas.paste(flat.resize((bw, bh), Image.Resampling.BICUBIC), (bx, by))
 
-        model, tokenizer = self._load(ctx)
-        ctx.check_cancelled()
         max_tokens = int(request.options.get("max_new_tokens", self.max_new_tokens))
-        with tempfile.TemporaryDirectory(prefix="unlimited-svg-") as tmp:
-            prepared = Path(tmp) / "prepared.png"
-            canvas.save(prepared)
-            raw = self._generate(model, tokenizer, prepared, Path(tmp), ctx, max_tokens)
+        if self.vllm_url:
+            self._vllm_ensure(ctx)
+            raw = self._generate_vllm(canvas, ctx, max_tokens)
+        else:
+            model, tokenizer = self._load(ctx)
+            ctx.check_cancelled()
+            with tempfile.TemporaryDirectory(prefix="unlimited-svg-") as tmp:
+                prepared = Path(tmp) / "prepared.png"
+                canvas.save(prepared)
+                raw = self._generate(model, tokenizer, prepared, Path(tmp), ctx, max_tokens)
         warnings = []
         try:
             svg = extract_svg(raw)
