@@ -36,6 +36,7 @@ private:
     const stitch::StitchSequence* sequence_{nullptr};
     stitch_render::SimulationIndex index_;
     stitch_render::SimulationTiming timing_;
+    stitch::TimingTimeline timeline_;
     int step_{-1};
     QAction* stepBackAct_{nullptr};
     QAction* stepForwardAct_{nullptr};

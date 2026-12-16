@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -58,9 +59,73 @@ TEST_CASE("simulation elapsed minutes follow the production hypotheses", "[simul
     t.color_change_seconds = 30.0;
     t.trim_seconds = 6.0;
     CHECK(simulation_elapsed_minutes(seq, -1, t) == Catch::Approx(0.0));
-    CHECK(simulation_elapsed_minutes(seq, 2, t) == Catch::Approx(3.0 / 600.0));
-    CHECK(simulation_elapsed_minutes(seq, 3, t) == Catch::Approx(3.0 / 600.0 + 0.1));
-    CHECK(simulation_elapsed_minutes(seq, 99, t) == Catch::Approx(7.0 / 600.0 + 0.1 + 0.5));
+    const auto timeline = stitch::estimate_timing(seq, t);
+    CHECK(simulation_elapsed_minutes(seq, 2, t) == Catch::Approx(timeline.elapsed_seconds(3) / 60.0));
+    CHECK(simulation_elapsed_minutes(seq, 3, t) - simulation_elapsed_minutes(seq, 2, t)
+          == Catch::Approx(0.1));
+    CHECK(simulation_elapsed_minutes(seq, 99, t) == Catch::Approx(timeline.totals.seconds() / 60.0));
+    CHECK(timeline.totals.stitch_seconds > 7.0 / 10.0);
     CHECK(simulation_machine_steps_per_second(t) == Catch::Approx(10.0));
     CHECK(simulation_color_rank(build_simulation_index(seq), 8) == 2);
+}
+
+TEST_CASE("machine timing distinguishes cuts, jump lengths and real interruptions", "[simulation]") {
+    using T = stitch::CommandType;
+    const auto movement = [](T type, int x, std::uint64_t source = 1) {
+        auto c = cmd(type, source);
+        c.pos.x.value = x;
+        return c;
+    };
+    stitch::StitchSequence continuous, fragmented;
+    for (int i = 0; i < 80; ++i) {
+        continuous.commands.push_back(movement(T::Stitch, i * 1000, i < 40 ? 1 : 2));
+        if (i == 40) fragmented.commands.push_back(movement(T::Trim, 39'000));
+        fragmented.commands.push_back(continuous.commands.back());
+    }
+    const auto a = stitch::estimate_timing(continuous);
+    const auto b = stitch::estimate_timing(fragmented);
+    CHECK(b.totals.stitch_seconds > a.totals.stitch_seconds);
+    CHECK(b.totals.trim_seconds == Catch::Approx(5.0));
+    CHECK(b.totals.seconds() > a.totals.seconds() + 5.0);
+    CHECK(a.command_seconds(0) > a.command_seconds(35));
+    CHECK(a.command_seconds(79) > a.command_seconds(35));
+    CHECK(a.command_seconds(40) == Catch::Approx(a.command_seconds(39)));
+
+    stitch::StitchSequence jumps;
+    jumps.commands = {movement(T::Jump, 1000), movement(T::Jump, 101'000),
+                      movement(T::Trim, 101'000), movement(T::ColorChange, 101'000),
+                      movement(T::Stop, 101'000), movement(T::End, 101'000)};
+    const auto j = stitch::estimate_timing(jumps);
+    CHECK(j.command_seconds(0) == Catch::Approx(2.0 * std::sqrt(1.0 / 500.0)));
+    CHECK(j.command_seconds(1) == Catch::Approx(1.2));
+    CHECK(j.command_seconds(2) == Catch::Approx(5.0));
+    CHECK(j.command_seconds(3) == Catch::Approx(30.0));
+    CHECK(j.totals.manual_stops == 1);
+    CHECK(j.command_seconds(4) == 0.0);
+    CHECK(j.elapsed_seconds(100) == Catch::Approx(j.totals.seconds()));
+    CHECK(stitch::estimate_timing({}).totals.seconds() == 0.0);
+}
+
+TEST_CASE("machine timing limits long and reversing stitches", "[simulation]") {
+    using T = stitch::CommandType;
+    stitch::MachineTiming t;
+    t.stitches_per_minute = 1200;
+    t.acceleration_points = 0;
+    t.deceleration_points = 0;
+    t.sewing_frame_mm_s = 100;
+    t.turn_acceleration_mm_s2 = 1000;
+    stitch::StitchSequence seq;
+    auto c = cmd(T::Stitch, 1);
+    c.pos.x.value = 20'000;
+    seq.commands.push_back(c);
+    c.pos.x.value = 0;
+    seq.commands.push_back(c);
+    c.pos.x.value = 1000;
+    seq.commands.push_back(c);
+    const auto timeline = stitch::estimate_timing(seq, t);
+    CHECK(timeline.command_seconds(0) >= 0.2 - 1e-9);
+    CHECK(timeline.command_seconds(1) >= 0.2 - 1e-9);
+    CHECK(timeline.command_seconds(2) > 0.05);
+    for (std::size_t i = 1; i < timeline.prefix_seconds.size(); ++i)
+        CHECK(timeline.prefix_seconds[i] >= timeline.prefix_seconds[i - 1]);
 }

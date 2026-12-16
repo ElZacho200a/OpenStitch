@@ -182,6 +182,18 @@ ProductionSheet make_production_sheet(const document::Project& project,
         blocks = color_blocks(project, sequence);
     }
 
+    auto timing = options.machine_timing;
+    timing.stitches_per_minute = sheet.stitches_per_minute;
+    timing.color_change_seconds = sheet.color_change_seconds;
+    timing.trim_seconds = sheet.trim_seconds;
+    timing.jump_seconds = sheet.jump_seconds;
+    const auto timeline = stitch::estimate_timing(sequence, timing);
+    sheet.stitch_minutes = timeline.totals.stitch_seconds / 60.0;
+    sheet.color_change_minutes = timeline.totals.color_change_seconds / 60.0;
+    sheet.trim_minutes = timeline.totals.trim_seconds / 60.0;
+    sheet.jump_minutes = timeline.totals.jump_seconds / 60.0;
+    sheet.estimated_minutes = timeline.totals.seconds() / 60.0;
+    std::size_t timedUntil = 0;
     const auto& cmds = sequence.commands;
     for (std::size_t b = 0; b < blocks.size(); ++b) {
         const auto& cb = blocks[b];
@@ -242,17 +254,14 @@ ProductionSheet make_production_sheet(const document::Project& project,
         }
         flush();
         out.thread_length_mm = lengthUm / 1000.0;
-        const double stitchMin = static_cast<double>(out.stitches) / sheet.stitches_per_minute;
-        const double colorMin = (b > 0 ? sheet.color_change_seconds : 0.0) / 60.0;
-        const double trimMin = static_cast<double>(out.trims) * sheet.trim_seconds / 60.0;
-        const double jumpMin = static_cast<double>(out.jumps) * sheet.jump_seconds / 60.0;
-        out.minutes = stitchMin + colorMin + trimMin + jumpMin;
-        sheet.stitch_minutes += stitchMin;
-        sheet.color_change_minutes += colorMin;
-        sheet.trim_minutes += trimMin;
-        sheet.jump_minutes += jumpMin;
+        // Include intervening control commands (color change, etc.) in the next block.
+        // The last block also owns any trailing control commands.
+        const auto timedEnd = b + 1 == blocks.size() ? cmds.size() :
+            std::max(timedUntil, std::min(cb.end, cmds.size()));
+        out.minutes = (timeline.elapsed_seconds(timedEnd) -
+                       timeline.elapsed_seconds(timedUntil)) / 60.0;
+        timedUntil = timedEnd;
         sheet.thread_length_m += out.thread_length_mm / 1000.0;
-        sheet.estimated_minutes += out.minutes;
         sheet.blocks.push_back(std::move(out));
     }
 
@@ -485,13 +494,13 @@ std::string production_to_html(const ProductionSheet& s, const ProductionHtmlOpt
     row("Temps de broderie estimé", format_duration_fr(s.estimated_minutes));
     h += "</table>\n";
     h += "<p class=\"small\">Hypothèses du temps estimé : " + fmt_fr(s.stitches_per_minute, 0) +
-         " points par minute, " + fmt_fr(s.color_change_seconds, 0) + " s par changement de fil, " +
+         " points par minute maximum, " + fmt_fr(s.color_change_seconds, 0) + " s par changement de fil, " +
          fmt_fr(s.trim_seconds, 0) + " s par coupe" +
-         (s.jump_seconds > 0.0 ? ", " + fmt_fr(s.jump_seconds, 1) + " s par saut" : std::string()) +
+         (s.jump_seconds > 0.0 ? ", " + fmt_fr(s.jump_seconds, 1) + " s de surcoût fixe par saut" : std::string()) +
          " (couture " + format_duration_fr(s.stitch_minutes) + ", changements de fil " +
          format_duration_fr(s.color_change_minutes) + ", coupes " +
          format_duration_fr(s.trim_minutes) + ", sauts " + format_duration_fr(s.jump_minutes) +
-         "). La vitesse réelle dépend de la machine et du motif ; la longueur de fil "
+         "). Cadence progressive et déplacements estimés selon la géométrie ; modèle non calibré. Les arrêts manuels ne sont pas chronométrés. La vitesse réelle dépend de la machine et du motif ; la longueur de fil "
          "ne compte ni le fil de canette ni les points de saut.</p>\n";
 
     // Tableau des blocs dans l'ordre de couture.
