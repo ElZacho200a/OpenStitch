@@ -46,7 +46,8 @@ std::int32_t floor_div(std::int64_t a, std::int32_t b) {
     return static_cast<std::int32_t>(q);
 }
 
-void build_footprint(const std::vector<StitchCommand>& cmds, Chunk& c, double radius) {
+void build_footprint(const std::vector<StitchCommand>& cmds, Chunk& c, double radius,
+                     bool boundsOnly) {
     std::int32_t minx = INT32_MAX, miny = INT32_MAX, maxx = INT32_MIN, maxy = INT32_MIN;
     bool any = false;
     for (std::size_t i = c.begin; i < c.end; ++i) {
@@ -67,6 +68,8 @@ void build_footprint(const std::vector<StitchCommand>& cmds, Chunk& c, double ra
     c.cy0 = floor_div(static_cast<std::int64_t>(miny) - pad, kCell);
     c.cw = floor_div(static_cast<std::int64_t>(maxx) + pad, kCell) - c.cx0 + 1;
     c.ch = floor_div(static_cast<std::int64_t>(maxy) + pad, kCell) - c.cy0 + 1;
+    if (boundsOnly)
+        return;
     c.bits.assign(static_cast<std::size_t>(c.cw) * static_cast<std::size_t>(c.ch), 0);
     const std::int32_t r = static_cast<std::int32_t>(std::ceil(radius / kCell));
     const auto mark = [&](double x, double y) {
@@ -147,8 +150,14 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
     std::set<std::uint64_t> connectors;
     std::map<std::uint64_t, bool> pinnedSource;
     for (const auto& obj : project.embroidery_objects) {
-        pinnedSource[obj.id.value] = obj.locked || project.shapeLockedByCalque(obj.source_vector) ||
-                                     obj.connector != document::ConnectorMode::Inherit;
+        const auto* tatami = std::get_if<document::TatamiParams>(&obj.params);
+        pinnedSource[obj.id.value] =
+            obj.locked ||
+            (cfg.joint_routing &&
+             ((tatami && tatami->entry_point) || !obj.overrides.empty() ||
+              !obj.boundary_blends.empty() || obj.join == document::JoinMode::Off)) ||
+            project.shapeLockedByCalque(obj.source_vector) ||
+            obj.connector != document::ConnectorMode::Inherit;
         if (obj.connector != document::ConnectorMode::Inherit) {
             connectors.insert(obj.id.value);
         }
@@ -186,7 +195,8 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
             c.source = cmds[i].source.value;
             const auto it = pinnedSource.find(c.source);
             c.pinned = (!chunks.empty() && connectors.contains(chunks.back().source)) ||
-                       c.source == 0 || (it != pinnedSource.end() && it->second);
+                       c.source == 0 || (cfg.joint_routing && it == pinnedSource.end()) ||
+                       (it != pinnedSource.end() && it->second);
             for (std::size_t k = i; k < j; ++k) {
                 // Un raccord saisi manuellement n'est pas déplaçable par l'optimiseur.
                 if (cmds[k].type == CommandType::Trim || cmds[k].pass == StitchPass::Manual) {
@@ -209,7 +219,7 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
     // Emprises des seules régions mobiles.
     for (Chunk& c : chunks) {
         if (!c.pinned) {
-            build_footprint(cmds, c, radius);
+            build_footprint(cmds, c, radius, cfg.joint_routing);
         }
     }
 
@@ -245,7 +255,7 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
                 continue;
             }
             std::size_t e = k;
-            while (e < se && !chunks[e].pinned &&
+            while (e < se && (!cfg.joint_routing || e - k < 96) && !chunks[e].pinned &&
                    (layers.empty() || layers[chunks[e].source] == layers[chunks[k].source])) {
                 ++e;
             }
@@ -268,7 +278,13 @@ RegionOrderResult reorder_regions_same_color(const std::vector<StitchCommand>& c
             std::vector<std::vector<std::size_t>> preds(n);
             for (std::size_t a = 0; a < n; ++a) {
                 for (std::size_t b = a + 1; b < n; ++b) {
-                    if (footprints_touch(chunks[k + a], chunks[k + b])) {
+                    const auto& first = chunks[k + a];
+                    const auto& second = chunks[k + b];
+                    // Alternative fills may visit other parts of the same footprint.
+                    const bool overlapping =
+                        first.cx0 < second.cx0 + second.cw && second.cx0 < first.cx0 + first.cw &&
+                        first.cy0 < second.cy0 + second.ch && second.cy0 < first.cy0 + first.ch;
+                    if (cfg.joint_routing ? overlapping : footprints_touch(first, second)) {
                         preds[b].push_back(a);
                     }
                 }

@@ -33,6 +33,8 @@ struct ExportOptions {
     // Ponts cachés (HP-SEQ-006.a) : une coupe devient un saut ou un trajet cousu PROUVÉ recouvert
     // par des points cousus ensuite ; la couche visible n'est jamais modifiée.
     bool hiddenTravel{true};
+    bool jointRouting{false};
+    bool sameThreadSurface{false};
     std::optional<PointMm> designStart;
     std::optional<PointMm> designEnd;
 };

@@ -47,6 +47,10 @@ struct TrimReport {
     std::size_t trims_removed{0};     // coupes supprimées (= saut recouvert + ponts)
     std::size_t skipped_by_scope{
         0}; // écart exclu par le niveau choisi (entre objets / dans un objet)
+    std::size_t joint_trims_saved{
+        0}; // gain mesuré après finitions, par rapport au mode sans recherche
+    std::size_t joint_routes_changed{0};
+    std::size_t joint_fills_changed{0};
     std::size_t region_groups{0};     // groupes de régions réordonnés (mode avancé)
     std::size_t regions_moved{0};     // régions dont la position a changé
     double region_jump_saved_um{0};   // longueur de déplacement économisée par ce mode

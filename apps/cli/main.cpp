@@ -933,7 +933,8 @@ int run_engine_debug(double pullMm, bool underlayAuto, double borderMm, const st
 // sous-couche) ; `all` ou liste vide = les trois. Renvoie faux si un nom est inconnu.
 bool parse_route_levels(const std::string& list, openstitch::document::HiddenTravel& h,
                         std::string& error) {
-    h.between_objects = h.within_object = h.reorder_underlay = h.reorder_regions = false;
+    h.between_objects = h.within_object = h.reorder_underlay = h.reorder_regions = h.joint_routing =
+        false;
     if (list.empty() || list == "all") {
         h.between_objects = h.within_object = h.reorder_underlay = true; // sans le mode avancé
         return true;
@@ -951,10 +952,14 @@ bool parse_route_levels(const std::string& list, openstitch::document::HiddenTra
             h.reorder_underlay = true;
         } else if (name == "all") {
             h.between_objects = h.within_object = h.reorder_underlay = true;
+        } else if (name == "joint") {
+            h.joint_routing = true;
+            h.between_objects = true;
         } else if (name == "regions") {
             h.reorder_regions = true;
         } else {
-            error = "niveau inconnu : « " + name + " » (between, within, underlay, regions ou all)";
+            error = "niveau inconnu : « " + name +
+                    " » (between, within, underlay, regions, joint ou all)";
             return false;
         }
         if (comma == std::string::npos) {
@@ -1220,6 +1225,12 @@ int run_osp2dst(const std::string& ospPath, const std::string& outDst, bool noCl
         fmt::print(
             "Sous-couche : {} groupe(s) de passes réordonné(s), {:.1f} mm de saut en moins\n",
             report.underlay_blocks, report.underlay_jump_saved_um / 1000.0);
+        if (report.joint_trims_saved > 0) {
+            fmt::print("Recherche conjointe : {} coupes de moins après finitions, {} changements "
+                       "de parcours dont {} remplissages régénérés.\n",
+                       report.joint_trims_saved, report.joint_routes_changed,
+                       report.joint_fills_changed);
+        }
         if (report.region_groups > 0) {
             fmt::print(
                 "Régions : {} groupe(s) réordonné(s), {} région(s) déplacée(s), {:.1f} mm de "
@@ -2029,11 +2040,11 @@ int main(int argc, char** argv) {
         "--reduce-trims", od_reduce_trims,
         "Remplace des coupes par des sauts ou des ponts cousus cachés sous des points "
         "cousus plus tard (appliqué à l'export seulement, le projet n'est pas modifié)");
-    od_cmd->add_option(
-        "--reduce-trims-levels", od_reduce_levels,
-        "Avec --reduce-trims : niveaux, parmi between (ponts entre objets), within "
-        "(liens dans un objet), underlay (ordre de la sous-couche) ; liste séparée par "
-        "des virgules (défaut : all)");
+    od_cmd->add_option("--reduce-trims-levels", od_reduce_levels,
+                       "Avec --reduce-trims : niveaux, parmi between (ponts entre objets), within "
+                       "(liens internes), underlay (sous-couche), regions (ordre), joint (parcours "
+                       "et ordre), liste séparée par "
+                       "des virgules (défaut : all)");
     od_cmd->add_flag("--reduce-trims-same-colour", od_reduce_same_colour,
                      "Avec --reduce-trims : une surface déjà cousue du même fil compte aussi "
                      "comme cachée");

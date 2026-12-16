@@ -1478,7 +1478,10 @@ void StudioFilesTest::machineExportDialogTurnsHiddenTravelOn() {
     auto* dialog = rig.window->findChild<QObject*>(QStringLiteral("exportDialog"));
     auto* hidden = rig.window->findChild<QQuickItem*>(QStringLiteral("exportHiddenTravel"));
     auto* join = rig.window->findChild<QQuickItem*>(QStringLiteral("exportAutoJoin"));
-    QVERIFY(panel && dialog && hidden && join);
+    auto* joint = rig.window->findChild<QQuickItem*>(QStringLiteral("exportJointRouting"));
+    auto* sameThread =
+        rig.window->findChild<QQuickItem*>(QStringLiteral("exportSameThreadSurface"));
+    QVERIFY(panel && dialog && hidden && join && joint && sameThread);
 
     QVERIFY(QMetaObject::invokeMethod(panel, "openExportDialog"));
     QTRY_VERIFY_WITH_TIMEOUT(dialog->property("visible").toBool(), 3'000);
@@ -1486,6 +1489,11 @@ void StudioFilesTest::machineExportDialogTurnsHiddenTravelOn() {
     QVERIFY(!join->property("checked").toBool());
     QVERIFY(QMetaObject::invokeMethod(hidden, "click"));
     QTRY_VERIFY_WITH_TIMEOUT(hidden->property("checked").toBool(), 3'000);
+    QVERIFY(!joint->property("checked").toBool());
+    QVERIFY(!sameThread->property("checked").toBool());
+    QVERIFY(QMetaObject::invokeMethod(sameThread, "click"));
+    QVERIFY(QMetaObject::invokeMethod(joint, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(joint->property("checked").toBool(), 3'000);
     const auto values = panel->property("exportValues").toMap();
     QVERIFY(values.value(QStringLiteral("hiddenTravel")).toBool());
     QVERIFY(!values.value(QStringLiteral("autoJoin")).toBool()); // l'autre case n'a pas bougé
@@ -1495,6 +1503,8 @@ void StudioFilesTest::machineExportDialogTurnsHiddenTravelOn() {
     rig.files->exportMachine(url(dir, "ponts.dst"), values);
     QVERIFY(rig.waitIdle());
     QVERIFY(rig.session.project().finishing.hidden_travel.enabled);
+    QVERIFY(rig.session.project().finishing.hidden_travel.joint_routing);
+    QVERIFY(rig.session.project().finishing.hidden_travel.allow_same_color_surface);
     QVERIFY(!rig.session.project().finishing.auto_join);
     QVERIFY(rig.studio.canUndo());
     rig.studio.undo();

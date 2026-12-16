@@ -76,6 +76,7 @@ TEST_CASE("finishing : ponts caches -- round-trip, defaut active, ancien bloc re
     h.within_object = true;
     h.reorder_underlay = false;
     h.reorder_regions = true;
+    h.joint_routing = true;
     const auto path = fs::temp_directory_path() / "openstitch_hidden_travel_roundtrip.osp";
     REQUIRE(project_io::save_project(path, project).has_value());
     const auto loaded = project_io::load_project(path);

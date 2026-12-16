@@ -19,8 +19,8 @@ namespace openstitch::stitch_generation {
 // l'indice est > g : « recouvert plus tard ». La preuve vient de la séquence elle-même, pas des
 // objets du document (un satin manuel n'a pas de surface vectorielle). Option
 // `allow_same_color_surface` (HP-SEQ-006.b) : une cellule déjà cousue plus tôt avec le même fil
-// compte aussi comme cachée (le fil de liaison s'y confond). Les appels à `plan` doivent se faire
-// dans l'ordre croissant de `g` (sinon la surface est reconstruite depuis le début).
+// compte aussi comme cachée (le fil de liaison s'y confond). La dernière commande de couverture
+// suffit aussi pour ce cas, en la comparant à la dernière barrière de fil.
 enum class TravelDecision : std::uint8_t { Keep, HiddenJump, Bridge };
 enum class TravelRefusal : std::uint8_t { None, TooLong, NoCoverAtEnd, NoPath };
 
@@ -41,11 +41,7 @@ public:
     // demande), déterministe : voisins visités dans un ordre fixe, départage par indice.
     [[nodiscard]] TravelPlan plan(std::size_t g, Vec2um from, Vec2um to);
 
-    // Vrai quand `plan` ne modifie aucun état une fois la grille construite (sans l'option
-    // `allow_same_color_surface`, dont la surface se reconstruit par avancement séquentiel) :
-    // après `prepare()`, plusieurs fils peuvent alors appeler `plan` en même temps.
-    [[nodiscard]] bool concurrent_plans() const { return !cfg_.allow_same_color_surface; }
-    // Construit la grille si ce n'est pas déjà fait (préalable aux appels concurrents).
+    // Après préparation, les plans peuvent être évalués en parallèle.
     void prepare() {
         if (!built_) {
             build();
@@ -68,15 +64,8 @@ public:
 
 private:
     void build();
-    // Rastérise le segment qui aboutit à la commande `i` (couche supérieure) : dans `last`
-    // (indice du dernier recouvrement) ou, si `intoSame`, dans `same_` (surface déjà cousue).
-    // `rowLo`..`rowHi` : rangées de la grille à traiter (bornes incluses), pour la construction
-    // par bandes de rangées en parallèle.
-    void stamp(std::size_t i, bool intoSame, std::int32_t rowLo = 0,
-               std::int32_t rowHi = INT32_MAX);
-    // Surface déjà cousue AVEC LE MÊME FIL (option `allow_same_color_surface`) jusqu'à la commande
-    // `g` : se reconstruit par avancement séquentiel, remise à zéro à chaque changement de fil.
-    void advance_same_color(std::size_t g);
+    // Rasterize the segment ending at i, restricted to an inclusive strip of rows.
+    void stamp(std::size_t i, std::int32_t rowLo = 0, std::int32_t rowHi = INT32_MAX);
 
     const std::vector<stitch::StitchCommand>& cmds_;
     document::HiddenTravel cfg_;
@@ -84,8 +73,7 @@ private:
     bool built_{false};
     bool usable_{false};
     Grid grid_;
-    std::vector<std::uint8_t> same_;
-    std::size_t sameNext_{0}; // première commande pas encore rastérisée dans `same_`
+    std::vector<std::size_t> threadBreaks_;
 };
 
 } // namespace openstitch::stitch_generation

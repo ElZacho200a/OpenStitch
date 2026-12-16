@@ -133,3 +133,33 @@ TEST_CASE("underlap : finitions desactivees meme avec debord force a l'export") 
     REQUIRE(b.has_value());
     CHECK(a->sequence.commands == b->sequence.commands);
 }
+
+TEST_CASE("joint routing: une autre entree regenere les rangees du tatami") {
+    document::Project project;
+    auto id = add_fill(project, rect(0, 0, 10000, 10000));
+    project.finishing.lock_type = document::LockStitch::None;
+    project.finishing.filter_short_stitches = false;
+    project.finishing.hidden_travel.between_objects = false;
+    auto raw = generate_sequence(project);
+    REQUIRE(raw.has_value());
+    auto& cmds = raw->commands;
+    REQUIRE(cmds.size() > 8);
+    REQUIRE(cmds.front().type == stitch::CommandType::Jump);
+    const auto start = cmds.front().pos;
+    Vec2um corner = start;
+    for (const auto& c : cmds) {
+        if (c.type == stitch::CommandType::Stitch && c.pos.y == start.y)
+            corner = c.pos;
+    }
+    REQUIRE(corner != start);
+    REQUIRE(corner != cmds.back().pos);
+    auto previous = project.object_ids.next();
+    cmds.insert(cmds.begin(),
+                {corner, stitch::CommandType::Stitch, previous, stitch::StitchPass::TopStitch});
+    project.finishing.hidden_travel.joint_routing = true;
+    auto result = finish_sequence_report(*raw, project);
+    CHECK(result.report.joint_fills_changed == 1);
+    CHECK(result.report.joint_trims_saved == 1);
+    CHECK(result.sequence.commands[1].pos == corner);
+    CHECK(result.sequence.commands[1].source == id);
+}

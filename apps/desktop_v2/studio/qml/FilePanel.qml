@@ -844,6 +844,7 @@ Item {
             onToggled: panel.exportValues.splitLongStitches = checked
         }
         StudioCheckBox {
+            id: hiddenTravelBox
             objectName: "exportHiddenTravel"
             text: qsTr("Réduire les coupes : passer sous les points cousus ensuite")
             readonly property string help: qsTr("Cache les sauts de fil sous des points cousus plus tard, quand c'est possible.")
@@ -851,6 +852,26 @@ Item {
             StudioToolTip { text: parent.help } // survol ou focus clavier
             checked: panel.exportValues.hiddenTravel === true
             onToggled: panel.exportValues.hiddenTravel = checked
+        }
+        StudioCheckBox {
+            objectName: "exportJointRouting"
+            text: qsTr("Optimiser ensemble les remplissages et leur ordre")
+            enabled: hiddenTravelBox.checked
+            readonly property string help: qsTr("Compare plusieurs entrées et sorties et des ordres compatibles. Calcul plus long. Seuls les gains de coupe sont retenus.")
+            Accessible.description: help
+            StudioToolTip { text: parent.help }
+            checked: panel.exportValues.jointRouting === true
+            onToggled: panel.exportValues.jointRouting = checked
+        }
+        StudioCheckBox {
+            objectName: "exportSameThreadSurface"
+            enabled: hiddenTravelBox.checked
+            text: qsTr("Autoriser les liaisons sur le même fil déjà cousu")
+            readonly property string help: qsTr("Le trajet peut aussi passer sur une zone déjà brodée avec le fil courant. Un léger relief peut rester visible.")
+            Accessible.description: help
+            StudioToolTip { text: parent.help }
+            checked: panel.exportValues.sameThreadSurface === true
+            onToggled: panel.exportValues.sameThreadSurface = checked
         }
         StudioCheckBox {
             objectName: "exportAutoJoin"

@@ -887,3 +887,141 @@ TEST_CASE("hidden travel : simplification en coordonnees reelles dans un L etroi
     project.finishing.hidden_travel.max_bridge_length = Micrometers{9000};
     CHECK(count_type(finish_sequence(s, project), CmdType::Trim) == 2);
 }
+
+TEST_CASE("joint routing: la sortie choisie depend aussi du trace suivant") {
+    auto p = advanced_project(false);
+    for (auto& o : p.embroidery_objects)
+        o.params = document::RunningStitchParams{};
+    stitch::StitchSequence s;
+    region(s, 1, -2000, 0);
+    region(s, 2, 1000, 8000);
+    stitch_to(s, pt(9000, 0), obj(2));
+    region(s, 3, 1000, 2000);
+    const auto reference = finish_sequence(s, p);
+    CHECK(count_type(reference, CmdType::Trim) == 3);
+    p.finishing.hidden_travel.joint_routing = true;
+    const auto result = finish_sequence_report(s, p);
+    CHECK(result.report.joint_trims_saved == 1);
+    CHECK(result.report.joint_routes_changed == 1);
+    CHECK(count_type(result.sequence, CmdType::Trim) == 2);
+    CHECK(object_order(result.sequence) == object_order(s));
+    CHECK(result.sequence.commands == finish_sequence(s, p).commands);
+    SECTION("verrou") {
+        p.embroidery_objects[1].locked = true;
+    }
+    SECTION("jointure interdite") {
+        p.embroidery_objects[1].join = document::JoinMode::Off;
+    }
+    SECTION("connecteur impose") {
+        p.embroidery_objects[1].connector = document::ConnectorMode::AlwaysTrim;
+    }
+    SECTION("retouche") {
+        s.commands[5].pass = Pass::Manual;
+    }
+    SECTION("remplissage avec entree imposee") {
+        document::TatamiParams t;
+        t.entry_point = pt(1000, 0);
+        p.embroidery_objects[1].params = t;
+    }
+    const auto protectedResult = finish_sequence_report(s, p);
+    CHECK(protectedResult.report.joint_trims_saved == 0);
+    CHECK(object_order(protectedResult.sequence) == object_order(s));
+}
+
+TEST_CASE("joint routing: rapproche deux regions en conservant les points et les barrieres") {
+    auto p = advanced_project(false);
+    stitch::StitchSequence s;
+    region(s, 1, 0, 5000);
+    region(s, 2, 50000, 55000);
+    region(s, 3, 5000, 9000);
+    const auto reference = finish_sequence(s, p);
+    p.finishing.hidden_travel.joint_routing = true;
+    const auto result = finish_sequence_report(s, p);
+    CHECK(result.report.joint_trims_saved == 1);
+    CHECK(result.report.regions_moved > 0);
+    CHECK(object_order(result.sequence) == std::vector<std::uint64_t>{1, 3, 2});
+    CHECK(count_type(result.sequence, CmdType::Stitch) == count_type(reference, CmdType::Stitch));
+    s.commands.insert(s.commands.begin() + 6,
+                      Cmd{pt(55000, 0), CmdType::ColorChange, obj(2), Pass::Travel});
+    CHECK(object_order(finish_sequence(s, p)) == object_order(s));
+}
+
+TEST_CASE("joint routing: gain nul conserve exactement la reference") {
+    auto p = advanced_project(false);
+    stitch::StitchSequence s;
+    region(s, 1, 0, 5000);
+    region(s, 2, 50000, 55000);
+    region(s, 3, 6000, 9000);
+    const auto reference = finish_sequence(s, p);
+    p.finishing.hidden_travel.joint_routing = true;
+    CHECK(finish_sequence(s, p).commands == reference.commands);
+}
+
+TEST_CASE("hidden travel: surface anterieure limitee au bloc de fil courant") {
+    auto project = project_with(true);
+    project.finishing.lock_type = document::LockStitch::None;
+    stitch::StitchSequence s;
+    fill_rows(s, 0, 10000, -2000, 2000, 400, obj(1));
+    auto bridge = [&](std::uint64_t id, int y) {
+        jump_to(s, pt(2000, y), obj(id));
+        stitch_to(s, pt(2000, y), obj(id));
+        stitch_to(s, pt(8000, y), obj(id));
+    };
+    bridge(2, 0);
+    bridge(3, 500);
+    bridge(4, 1000);
+    const auto off = finish_sequence_report(s, project);
+    project.finishing.hidden_travel.allow_same_color_surface = true;
+    const auto on = finish_sequence_report(s, project);
+    CHECK(on.report.bridges > off.report.bridges);
+    for (const auto barrier : {CmdType::ColorChange, CmdType::Stop}) {
+        auto separated = s;
+        const auto first = std::find_if(separated.commands.begin(), separated.commands.end(),
+                                        [](const Cmd& c) { return c.type == CmdType::Jump; });
+        separated.commands.insert(first, Cmd{pt(10000, 2000), barrier, obj(1), Pass::Travel});
+        CHECK(finish_sequence_report(separated, project).report.bridges == 0);
+    }
+}
+
+TEST_CASE("joint routing: contour triple retourne sans perdre de repetition") {
+    auto project = advanced_project(false);
+    project.finishing.hidden_travel.joint_routing = true;
+    document::RunningStitchParams run;
+    run.repeats = 3;
+    project.embroidery_objects[1].params = run;
+    stitch::StitchSequence s;
+    region(s, 1, -2000, 0);
+    jump_to(s, pt(5000, 0), obj(2));
+    for (auto x : {5000, 0, 5000, 0})
+        stitch_to(s, pt(x, 0), obj(2));
+    const auto result = finish_sequence_report(s, project);
+    REQUIRE(result.report.joint_trims_saved == 1);
+    std::vector<int> positions;
+    for (const auto& c : result.sequence.commands)
+        if (c.type == CmdType::Stitch && c.source == obj(2))
+            positions.push_back(c.pos.x.value);
+    CHECK(positions == std::vector<int>{0, 5000, 0, 5000});
+}
+
+TEST_CASE("joint routing: une grande serie conserve chaque region") {
+    auto project = advanced_project(false);
+    project.finishing.hidden_travel.joint_routing = true;
+    stitch::StitchSequence s;
+    region(s, 1, 0, 5000);
+    region(s, 2, 50000, 55000);
+    region(s, 3, 5000, 9000);
+    for (std::uint64_t id = 4; id <= 171; ++id) {
+        if (id > 4) {
+            document::EmbroideryObject o;
+            o.id = obj(id);
+            project.embroidery_objects.push_back(o);
+        }
+        const int x = static_cast<int>(id) * 1000 + 60000;
+        region(s, id, x, x + 500);
+    }
+    const auto result = finish_sequence_report(s, project);
+    auto order = object_order(result.sequence);
+    std::sort(order.begin(), order.end());
+    CHECK(order == object_order(s));
+    CHECK(result.report.joint_trims_saved >= 1);
+}

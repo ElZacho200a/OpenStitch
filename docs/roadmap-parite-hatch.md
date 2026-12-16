@@ -2493,6 +2493,30 @@ La recette physique des raccords et des reprises reste à faire.
   place, changements de fil intacts, chaque région identique (tests), désactivé = séquence
   identique, déterminisme.
 
+**2026-12-14 — F28-02, expérimentation locale sur la base de #529.** Dans Studio,
+ouvrir Fichier → Exporter pour la machine, cocher « Réduire les coupes » puis
+« Optimiser ensemble les remplissages et leur ordre ». En CLI, utiliser
+`--reduce-trims --reduce-trims-levels all,joint`. Le niveau `all` seul reste inchangé.
+Le passage sur une surface déjà cousue avec le même fil est indépendant
+(`--reduce-trims-same-colour`) et peut laisser un relief visible.
+
+Pour chaque ordre essayé, la programmation dynamique compare les entrées et sorties
+des parcours admissibles, en privilégiant les coupes évitées puis la longueur de liaison.
+Les variantes comprennent des tatamis régénérés depuis les coins et des parcours
+inversés ou décalés sur les contours compatibles. Une seconde passe tient compte
+des voisins après réordonnancement contraint. La grille de couverture est recalculée
+sur les points retenus et la finition rejouée. À nombre de coupes égal ou supérieur,
+la référence est conservée. La recherche est bornée et ne garantit pas l’optimum global.
+Les remplissages complexes, dont le Bayeux, ne sont pas régénérés. Essai sur tissu requis.
+
+Sur le phare, relecture DST avec ponts cachés seuls puis recherche conjointe
+(1 191 → 1 033 coupes, 536,029 → 537,207 m). Avec passage sur le même fil,
+992 → 907 coupes, 538,108 → 538,211 m. Aucun déplacement de plus de 3 mm sans coupe
+sur ce motif. Sur 24 grilles synthétiques de 25 tatamis, le gain avec passage sur le
+même fil se limite aux trois grilles de rectangles jointifs (597 → 584 au total).
+Aucun gain sur les 100 motifs isolés de la campagne précédente.
+
+
 ### HP-SEQ-006.c — Rapport de réduction des coupes [P1] — ◐ Partiel (2026-10-13, en PR)
 - Livré (cœur, en PR) : `TrimReport` et `effective_sequence_report` (même chemin de
   calcul qu'`effective_sequence`, vérifié par test) ; CLI `digitize --hidden-travel`

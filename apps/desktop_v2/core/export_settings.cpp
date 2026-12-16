@@ -105,6 +105,8 @@ ExportOptions exportOptionsOf(const document::Project& project) {
     o.maxStitchMm = toMm(f.max_stitch_length);
     o.autoJoin = f.auto_join;
     o.hiddenTravel = f.hidden_travel.enabled;
+    o.jointRouting = f.hidden_travel.joint_routing;
+    o.sameThreadSurface = f.hidden_travel.allow_same_color_surface;
     if (f.design_start) {
         o.designStart = toPointMm(*f.design_start);
     }
@@ -159,6 +161,8 @@ ServiceResult setExportOptions(DocumentSession& session, const ExportOptions& op
     f.max_stitch_length = toUmM(options.maxStitchMm);
     f.auto_join = options.autoJoin;
     f.hidden_travel.enabled = options.hiddenTravel; // niveaux et longueurs : réglages du projet
+    f.hidden_travel.joint_routing = options.jointRouting;
+    f.hidden_travel.allow_same_color_surface = options.sameThreadSurface;
     f.design_start =
         options.designStart ? std::optional<Vec2um>{toVec(*options.designStart)} : std::nullopt;
     f.design_end =
