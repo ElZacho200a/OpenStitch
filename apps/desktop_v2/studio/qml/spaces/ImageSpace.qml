@@ -15,6 +15,7 @@ Item {
     id: root
     objectName: "imageSpace"
     required property var workspace
+    property string hoopSize: ""
     property bool active: false
     readonly property string spaceId: "image"
     readonly property var canvas: spaceCanvas
@@ -248,6 +249,7 @@ Item {
         ImageSizeSection {
             Layout.fillWidth: true
             space: root.space
+            hoopSize: root.hoopSize
         }
         Loader {
             Layout.fillWidth: true

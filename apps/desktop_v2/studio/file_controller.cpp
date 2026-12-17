@@ -620,6 +620,37 @@ QVariantMap FileController::imageImportDefaults() const {
     return {{QStringLiteral("heightMm"), 100.0}};
 }
 
+namespace {
+Millimeters fitImageScale(Millimeters scale, const image::Image& image,
+                          const document::Canvas& canvas) {
+    const auto width = to_millimeters(canvas.usable_width()).value;
+    const auto height = to_millimeters(canvas.usable_height()).value;
+    if (width <= 0 || height <= 0 || image.width <= 0 || image.height <= 0) {
+        return scale;
+    }
+    const double bounded = std::min({scale.value, width / image.width, height / image.height});
+    const auto containsCorner = [&](double mmPerPx) {
+        return canvas.contains_usable({to_micrometers(Millimeters{image.width * mmPerPx / 2}),
+                                       to_micrometers(Millimeters{image.height * mmPerPx / 2})});
+    };
+    if (canvas.shape == document::HoopShape::Rectangle || containsCorner(bounded)) {
+        return Millimeters{bounded};
+    }
+    // The centered bounding rectangle fits once its corner fits the curved hoop.
+    double lo = 0;
+    double hi = bounded;
+    for (int i = 0; i < 32; ++i) {
+        const double mid = (lo + hi) / 2;
+        if (containsCorner(mid)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return Millimeters{lo};
+}
+} // namespace
+
 void FileController::importImageLayers(const QVariantList& urls) {
     if (urls.empty()) {
         return;
@@ -690,13 +721,24 @@ void FileController::importImageLayers(const QVariantList& urls) {
             }
             return entries;
         },
-        [this, revision](std::vector<Entry>&& entries) {
+        [this, revision, scale](std::vector<Entry>&& entries) {
             auto& current = studio_.session();
             if (current.revision() != revision) {
                 setMessage(tr("Le document a changé pendant l'import. Relancez l'import."), true);
                 return;
             }
             const auto& project = current.project();
+            if (entries.empty()) {
+                return;
+            }
+            const auto originalScale = entries.front().source.mm_per_px;
+            auto fittedScale = originalScale;
+            // Existing layers share a scale; don't break registration with them.
+            if (scale.value <= 0) {
+                for (const auto& entry : entries) {
+                    fittedScale = fitImageScale(fittedScale, entry.source.original, project.canvas);
+                }
+            }
             const auto background =
                 project.calques.empty() &&
                         (!project.vector_objects.empty() || !project.embroidery_objects.empty() ||
@@ -705,6 +747,7 @@ void FileController::importImageLayers(const QVariantList& urls) {
                     : ObjectId{};
             for (auto& entry : entries) {
                 entry.calque.id = current.allocateObjectId();
+                entry.source.mm_per_px = fittedScale;
             }
             const auto first = entries.front().calque.id;
             const auto count = static_cast<int>(entries.size());
@@ -712,7 +755,9 @@ void FileController::importImageLayers(const QVariantList& urls) {
                                                                                  background));
             current.selectImageSource(first);
             emit imageImported();
-            setMessage(tr("%n image(s) importée(s) en calques.", nullptr, count));
+            setMessage(fittedScale.value < originalScale.value
+                           ? tr("%n image(s) importée(s) et ajustée(s) au cadre.", nullptr, count)
+                           : tr("%n image(s) importée(s) en calques.", nullptr, count));
         },
         tr("Chargement des images impossible : "));
 }
@@ -733,7 +778,8 @@ void FileController::importImage(const QString& path, const QVariantMap& options
     }
     const QString name = QFileInfo(path).fileName();
     const auto file = toPath(path);
-    guarded(QStringLiteral("importer"), [this, file, name, targetHeightMm] {
+    const bool autoFit = !options.contains(QStringLiteral("heightMm"));
+    guarded(QStringLiteral("importer"), [this, file, name, targetHeightMm, autoFit] {
         const auto revision = studio_.session().revision();
         setMessage(QStringLiteral("Chargement de l'image %1…").arg(name));
         runJob<document::Project>(
@@ -763,7 +809,7 @@ void FileController::importImage(const QString& path, const QVariantMap& options
                 project->original = std::move(*source);
                 return std::move(*project);
             },
-            [this, name, revision](document::Project&& project) {
+            [this, name, revision, autoFit](document::Project&& project) {
                 if (revision != studio_.session().revision()) {
                     setMessage(QStringLiteral("Document modifié pendant l'import : résultat "
                                               "ignoré."),
@@ -774,15 +820,27 @@ void FileController::importImage(const QString& path, const QVariantMap& options
                 const auto height = project.original.height;
                 studio_.session().selection().clear();
                 seedHoop(project);
+                const auto originalScale = project.mm_per_px;
+                if (autoFit) {
+                    project.mm_per_px =
+                        fitImageScale(originalScale, project.original, project.canvas);
+                }
+                const bool fitted = project.mm_per_px.value < originalScale.value;
                 studio_.adoptProject(std::move(project), {}, name, false);
                 // Route to Image only after a successful adoption, not on selection
                 // of a file or after a cancelled/failed import.
                 emit imageImported();
-                setMessage(QStringLiteral("%1 importée (%2 × %3 px). Préparez l'image, puis "
-                                          "passez à la segmentation.")
-                               .arg(name)
-                               .arg(width)
-                               .arg(height));
+                if (fitted) {
+                    setMessage(tr("%1 importée et ajustée au cadre. Modifiez sa taille dans "
+                                  "le panneau Image si nécessaire.")
+                                   .arg(name));
+                } else {
+                    setMessage(tr("%1 importée (%2 × %3 px). Préparez l'image, puis "
+                                  "passez à la segmentation.")
+                                   .arg(name)
+                                   .arg(width)
+                                   .arg(height));
+                }
             },
             QStringLiteral("Chargement de l'image impossible : "));
     });
