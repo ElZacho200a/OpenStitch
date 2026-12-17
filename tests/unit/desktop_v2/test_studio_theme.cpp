@@ -120,6 +120,106 @@ private slots:
         QCOMPARE(root->property("radius").toInt(), 8);
     }
 
+    void brandFollowsTheResolvedTheme() {
+        auto p = prefs();
+        p->setTheme(QStringLiteral("dark"));
+        auto e = engine(p.get());
+        QQmlEngine qml;
+        qml.rootContext()->setContextProperty(QStringLiteral("themeEngine"), e.get());
+        QQmlComponent component(&qml);
+        component.setData(R"(
+import QtQuick
+import "qrc:/studio/qml"
+Item {
+    Binding { target: Theme; property: "meta"; value: themeEngine.meta }
+    StudioBrand { objectName: "compactBrand" }
+    StudioBrand { objectName: "wideBrand"; signature: true }
+}
+)",
+                          QUrl(QStringLiteral("qrc:/test/brand.qml")));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto* compact = root->findChild<QQuickItem*>(QStringLiteral("compactBrand"));
+        auto* wide = root->findChild<QQuickItem*>(QStringLiteral("wideBrand"));
+        QVERIFY(compact && wide);
+
+        const auto checkImage = [](const QQuickItem* item, const QString& file) {
+            QCOMPARE(item->property("source").toUrl(),
+                     QUrl(QStringLiteral("qrc:/studio/brand/") + file));
+            const auto status = item->metaObject()->indexOfEnumerator("Status");
+            QVERIFY(status >= 0);
+            QCOMPARE(item->property("status").toInt(),
+                     item->metaObject()->enumerator(status).keyToValue("Ready"));
+        };
+        checkImage(compact, QStringLiteral("icone-neo-64.png"));
+        checkImage(wide, QStringLiteral("signature-horizontale-sombre-512.png"));
+        QVERIFY(e->activate(QStringLiteral("abysse")));
+        checkImage(compact, QStringLiteral("icone-abysse-64.png"));
+        QVERIFY(e->activate(QStringLiteral("marin")));
+        checkImage(compact, QStringLiteral("icone-marin-64.png"));
+        checkImage(wide, QStringLiteral("signature-horizontale-sombre-512.png"));
+        QVERIFY(e->activate(QStringLiteral("neo-studio")));
+        p->setTheme(QStringLiteral("light"));
+        checkImage(compact, QStringLiteral("icone-clair-64.png"));
+        checkImage(wide, QStringLiteral("signature-horizontale-clair-512.png"));
+    }
+
+    void startupBrandOnlyAppearsDuringLongLoads() {
+        QQmlEngine qml;
+        QQmlComponent component(&qml);
+        component.setData(R"(
+import QtQuick
+import "qrc:/studio/qml"
+Window {
+    width: 360; height: 260; visible: true
+    property bool reduceMotion: false
+    Binding { target: Theme; property: "reducedMotion"; value: reduceMotion }
+    StudioStartupBrand { objectName: "startupBrand"; anchors.fill: parent }
+}
+)",
+                          QUrl(QStringLiteral("qrc:/test/startup-brand.qml")));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto* startup = root->findChild<QQuickItem*>(QStringLiteral("startupBrand"));
+        QVERIFY(startup);
+        const auto shown = [&] { return startup->property("shown").toBool(); };
+
+        QVERIFY(startup->setProperty("opening", true));
+        QVERIFY(!shown());
+        QVERIFY(startup->setProperty("opening", false));
+        QVERIFY(!shown());
+
+        QVERIFY(startup->setProperty("opening", true));
+        QTRY_VERIFY(shown());
+        auto* thread = startup->findChild<QQuickItem*>(QStringLiteral("startupBrandThread"));
+        auto* emblem = startup->findChild<QQuickItem*>(QStringLiteral("startupBrandEmblem"));
+        QVERIFY(thread && emblem);
+        double phaseAtReveal = emblem->isVisible() ? thread->property("phase").toDouble() : -1.0;
+        const auto reveal = connect(emblem, &QQuickItem::visibleChanged, this, [&] {
+            if (emblem->isVisible()) {
+                phaseAtReveal = thread->property("phase").toDouble();
+            }
+        });
+        QTRY_COMPARE(thread->property("phase").toDouble(), 1.0);
+        QTRY_VERIFY(emblem->isVisible());
+        QCOMPARE(phaseAtReveal, 1.0);
+        disconnect(reveal);
+        QVERIFY(startup->setProperty("opening", false));
+        QVERIFY(!shown());
+
+        QVERIFY(root->setProperty("reduceMotion", true));
+        QVERIFY(startup->setProperty("opening", true));
+        QTRY_VERIFY(shown());
+        emblem = startup->findChild<QQuickItem*>(QStringLiteral("startupBrandEmblem"));
+        thread = startup->findChild<QQuickItem*>(QStringLiteral("startupBrandThread"));
+        QVERIFY(emblem && thread);
+        QVERIFY(emblem->isVisible());
+        QVERIFY(!thread->isVisible());
+        QCOMPARE(thread->property("phase").toDouble(), 0.0);
+        QVERIFY(startup->setProperty("opening", false));
+        QVERIFY(!shown());
+    }
+
     void brokenThemeKeepsThePreviousOne() {
         auto p = prefs();
         auto e = engine(p.get());

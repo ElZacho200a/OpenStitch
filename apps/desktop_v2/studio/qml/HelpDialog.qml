@@ -45,16 +45,35 @@ Controls.Popup {
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
-        Text {
-            objectName: "helpAbout"
+        Controls.ScrollView {
+            id: aboutPage
             visible: dialog.mode === "about"
             Layout.fillWidth: true
-            text: dialog.hasHelp ? help.aboutText : ""
-            wrapMode: Text.WordWrap
-            color: Theme.muted
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.bodySize
-            Accessible.name: text
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: aboutPage.availableWidth
+                spacing: 10
+                StudioBrand {
+                    objectName: "aboutBrand"
+                    signature: true
+                    visible: status === Image.Ready
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 350
+                    Layout.preferredHeight: width * 220 / 840
+                    Layout.alignment: Qt.AlignHCenter
+                }
+                Text {
+                    objectName: "helpAbout"
+                    Layout.fillWidth: true
+                    text: dialog.hasHelp ? help.aboutText : ""
+                    wrapMode: Text.WordWrap
+                    color: Theme.muted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.bodySize
+                    Accessible.name: text
+                }
+            }
         }
         Text {
             objectName: "helpTool"
@@ -96,7 +115,10 @@ Controls.Popup {
                 }
             }
         }
-        Item { Layout.fillHeight: dialog.mode !== "guide" }
+        Item {
+            visible: dialog.mode === "tool"
+            Layout.fillHeight: true
+        }
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }

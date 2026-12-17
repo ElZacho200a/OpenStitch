@@ -1,6 +1,9 @@
 # OpenStitch Studio
 
-> Nom temporaire — voir ADR-001.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="resources/brand/exports/signature-horizontale-sombre-512.png">
+  <img src="resources/brand/exports/signature-horizontale-clair-512.png" alt="" width="420">
+</picture>
 
 Logiciel de bureau **libre et gratuit** de numérisation pour broderie machine : de l'image matricielle au fichier de broderie (DST en premier), avec contrôle manuel à chaque étape.
 
@@ -9,6 +12,8 @@ Logiciel de bureau **libre et gratuit** de numérisation pour broderie machine :
 - **Licence** : [Apache-2.0](LICENSE) — voir [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 - **Interface** : Qt 6 Widgets (LGPL, liaison dynamique) — le cœur ne dépend jamais de Qt
 - **Fonctionnement** : 100 % local, sans compte, sans cloud, sans télémétrie
+
+Les variantes du logo et leurs règles d’usage figurent dans le [guide de marque](resources/brand/README.md).
 
 ## Installer sans compiler
 

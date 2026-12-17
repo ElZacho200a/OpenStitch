@@ -55,7 +55,7 @@ OutputBaseFilename=OpenStitchStudio-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Use the built-in setup icon until a dedicated .ico is provided.
+SetupIconFile=..\..\resources\brand\exports\openstitch.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
@@ -73,7 +73,7 @@ Name: "associatefiles"; Description: "Associer les projets OpenStitch (.osp) à 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.osp"; ValueType: string; ValueName: ""; ValueData: "OpenStitchStudio.Project"; Flags: uninsdeletevalue; Tasks: associatefiles
 Root: HKA; Subkey: "Software\Classes\OpenStitchStudio.Project"; ValueType: string; ValueName: ""; ValueData: "Projet OpenStitch Studio"; Flags: uninsdeletekey; Tasks: associatefiles
-Root: HKA; Subkey: "Software\Classes\OpenStitchStudio.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: associatefiles
+Root: HKA; Subkey: "Software\Classes\OpenStitchStudio.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},-102"; Tasks: associatefiles
 Root: HKA; Subkey: "Software\Classes\OpenStitchStudio.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associatefiles
 
 [Files]
