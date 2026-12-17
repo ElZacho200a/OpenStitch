@@ -63,7 +63,7 @@ ColumnLayout {
         font.pixelSize: Theme.smallSize
         selectByMouse: true
         validator: DoubleValidator { notation: DoubleValidator.StandardNotation; locale: "C" }
-        background: Rectangle { color: Theme.raised; border.color: Theme.border; radius: 3 }
+        background: Rectangle { color: Theme.raised; border.color: Theme.border; radius: Theme.radius }
     }
 
     // L'état d'abord : on sait sur quoi on agit avant de lire les boutons.

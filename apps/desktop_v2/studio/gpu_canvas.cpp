@@ -651,6 +651,11 @@ void GpuCanvas::zoomToScale(double pxPerMm) {
     viewUpdated();
 }
 
+void GpuCanvas::resetZoom() {
+    // Reset to 1 px/mm (100% zoom — 1 mm on screen = 1 mm in model)
+    zoomToScale(1.0);
+}
+
 bool GpuCanvas::zoomPrevious() {
     if (viewHistory_.empty()) {
         return false;

@@ -112,6 +112,10 @@ public:
     Q_INVOKABLE bool mirror(bool horizontal);
     Q_INVOKABLE bool scale(double factor, double anchorXmm, double anchorYmm); // ancre en mm scène
     Q_INVOKABLE bool duplicate(double offsetMm = 5.0);
+    // Presse-papiers : copier/couper/coller la sélection (objets de broderie et/ou formes).
+    Q_INVOKABLE bool copySelection();
+    Q_INVOKABLE bool cutSelection();
+    Q_INVOKABLE bool pasteSelection();
     // Suppr de l'espace Points : supprime les objets sélectionnés. Une forme n'est conservée que si
     // une AUTRE de ses couches de points reste ; sinon elle part avec sa dernière couche (même
     // résultat que Suppr dans l'espace Vecteur). Une étape d'annulation.

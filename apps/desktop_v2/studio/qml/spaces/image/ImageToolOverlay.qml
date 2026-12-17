@@ -59,7 +59,7 @@ Item {
         y: area.mouseY + 14
         width: 18
         height: 18
-        radius: 9
+        radius: Theme.radius
         color: area.hoverColor.length > 0 ? area.hoverColor : "transparent"
         border.color: Theme.border
         border.width: 2

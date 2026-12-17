@@ -123,7 +123,7 @@ ColumnLayout {
                 objectName: "renderFabricSwatch"
                 implicitWidth: 22
                 implicitHeight: 22
-                radius: 4
+                radius: Theme.radius
                 border.width: 1
                 border.color: Theme.outline
                 color: root.ready ? analysis.renderSettings.fabricColor : Theme.raised

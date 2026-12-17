@@ -145,9 +145,9 @@ ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 6
                                 spacing: 4
-                                Rectangle { width: parent.width * 0.8; height: 4; radius: 2; color: card.sw.foreground || Theme.foreground }
-                                Rectangle { width: parent.width * 0.6; height: 3; radius: 1.5; color: card.sw.muted || Theme.muted }
-                                Rectangle { width: parent.width * 0.7; height: 3; radius: 1.5; color: card.sw.muted || Theme.muted }
+                                Rectangle { width: parent.width * 0.8; height: 4; radius: Theme.radius; color: card.sw.foreground || Theme.foreground }
+                                Rectangle { width: parent.width * 0.6; height: 3; radius: Theme.radius; color: card.sw.muted || Theme.muted }
+                                Rectangle { width: parent.width * 0.7; height: 3; radius: Theme.radius; color: card.sw.muted || Theme.muted }
                             }
                         }
                         Rectangle {
@@ -155,7 +155,7 @@ ColumnLayout {
                             width: parent.width * 0.42; height: 16
                             radius: Math.min(8, card.sw.radius || 8)
                             color: card.sw.accent || Theme.accent
-                            Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: 3; radius: 1.5; color: card.sw.accentInk || Theme.accentInk }
+                            Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: 3; radius: Theme.radius; color: card.sw.accentInk || Theme.accentInk }
                         }
                         Rectangle {
                             x: parent.width * 0.5 + 4; y: 32
@@ -168,7 +168,7 @@ ColumnLayout {
                             spacing: 4
                             Repeater {
                                 model: [card.sw.secondaryAccent, card.sw.info, card.sw.accent]
-                                Rectangle { required property var modelData; width: 8; height: 8; radius: 4; color: modelData || Theme.accent }
+                                Rectangle { required property var modelData; width: 8; height: 8; radius: Theme.radius; color: modelData || Theme.accent }
                             }
                         }
                     }

@@ -502,7 +502,7 @@ Item {
                         }
                     }
 
-                    Controls.ScrollBar.horizontal: Controls.ScrollBar {}
+                    Controls.ScrollBar.horizontal: StudioScrollBar {}
                     delegate: Rectangle {
                         id: swatch
                         required property var modelData

@@ -220,7 +220,7 @@ Item {
         implicitWidth: tabsRow.implicitWidth + 8
         width: implicitWidth
         height: 40
-        radius: 12
+        radius: Theme.cardRadius
         color: Theme.background
         border.width: 1
         border.color: Theme.divider
@@ -237,7 +237,7 @@ Item {
             width: currentTab ? currentTab.width : 0
             height: parent.height - 8
             themeStyle: host.tabSelectedStyle
-            radius: 9
+            radius: Theme.radius
             fill: Theme.accent
             animated: false
             // Pas de glissement à l'ouverture : la pastille est posée d'emblée sur l'étape active.
@@ -276,7 +276,7 @@ Item {
                         focusStyle: Theme.style("tab", "default", "focus")
                         focused: tab.activeFocus
                         focusBorder: tab.current ? Theme.accentInk : Theme.focus
-                        radius: 9
+                        radius: Theme.radius
                         fill: tab.current ? "transparent" : tab.down ? Theme.hover
                                : tab.hovered ? Theme.raised : "transparent"
                     }
@@ -293,7 +293,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 20
                                 height: 20
-                                radius: 10
+                                radius: Theme.radius
                                 color: tab.current ? Theme.accentInk : Theme.raised
                                 border.width: badgeState === "empty" ? 0 : 2
                                 border.color: host.stateColor(badgeState)
@@ -366,7 +366,7 @@ Item {
                 Rectangle {
                     implicitWidth: 10
                     implicitHeight: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: host.stateColor(banner.info.state)
                 }
                 Text {

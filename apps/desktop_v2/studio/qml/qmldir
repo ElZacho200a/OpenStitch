@@ -29,6 +29,10 @@ StudioSwitch 1.0 StudioSwitch.qml
 StudioSlider 1.0 StudioSlider.qml
 StudioSpinBox 1.0 StudioSpinBox.qml
 StudioComboBox 1.0 StudioComboBox.qml
+StudioMenu 1.0 StudioMenu.qml
+StudioMenuItem 1.0 StudioMenuItem.qml
+StudioMenuSeparator 1.0 StudioMenuSeparator.qml
+StudioScrollBar 1.0 StudioScrollBar.qml
 ThreadColorDialog 1.0 ThreadColorDialog.qml
 FadeProperties 1.0 FadeProperties.qml
 BoundaryBlendPanel 1.0 BoundaryBlendPanel.qml

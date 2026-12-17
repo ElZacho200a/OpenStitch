@@ -24,7 +24,7 @@ Controls.ToolTip {
     background: ThemedSurface {
         themeStyle: tip.themeStyle
         fill: Theme.raised
-        radius: 4
+        radius: Theme.radius
         borderWidth: 1
         border: Theme.border
         animated: false
