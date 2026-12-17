@@ -452,6 +452,9 @@ Window {
         case "cmd.edit.rotate-ccw": editor.rotate90(false); break
         case "cmd.edit.mirror-h": editor.mirror(true); break
         case "cmd.edit.mirror-v": editor.mirror(false); break
+        case "cmd.edit.copy": editor.copySelection(); break
+        case "cmd.edit.paste": editor.pasteSelection(); break
+        case "cmd.edit.cut": editor.cutSelection(); break
         case "cmd.edit.eyedropper": editor.eyedropper = !editor.eyedropper; break
         case "cmd.select.all": editor.selectAll(); break
         case "cmd.select.invert": editor.invertSelection(); break
@@ -464,6 +467,7 @@ Window {
         case "cmd.view.zoom-in": if (canvas) canvas.zoomAt(1.25, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-out": if (canvas) canvas.zoomAt(0.8, canvas.width / 2, canvas.height / 2); break
         case "cmd.view.zoom-selection": if (canvas) canvas.zoomToSelection(); break
+        case "cmd.view.zoom-reset": if (canvas) canvas.resetZoom(); break
         case "cmd.prefs.open": prefsDialog.openDialog(); break
         case "cmd.panels.open": panelsMenu.open(); break
         case "cmd.companion.open": companionPanel.openPanel(); break
@@ -577,7 +581,11 @@ Window {
     Shortcut { sequence: "Ctrl+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(true) }
     Shortcut { sequence: "Ctrl+Shift+R"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.rotate90(false) }
     Shortcut { sequence: "Ctrl+Shift+H"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(true) }
-    Shortcut { sequence: "Ctrl+Shift+V"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(false) }
+    Shortcut { sequence: "Ctrl+M"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: editor.mirror(false) }
+    Shortcut { sequence: "Ctrl+C"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: window.dispatch("cmd.edit.copy") }
+    Shortcut { sequence: "Ctrl+V"; enabled: !textCanvasEditor.visible && !studio.busy; onActivated: window.dispatch("cmd.edit.paste") }
+    Shortcut { sequence: "Ctrl+X"; enabled: !textCanvasEditor.visible && studio.hasSelection; onActivated: window.dispatch("cmd.edit.cut") }
+    Shortcut { sequence: "Ctrl+0"; enabled: !textCanvasEditor.visible; onActivated: window.dispatch("cmd.view.zoom-reset") }
     Shortcut { sequence: "PgUp"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("forward") }
     Shortcut { sequence: "PgDown"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("backward") }
     Shortcut { sequence: "End"; enabled: studio.hasSelection && !window.keyboardOwnedByControl; onActivated: editor.stack("front") }
