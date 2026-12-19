@@ -82,7 +82,7 @@ Item {
             objectName: "cropHandle_" + modelData.name
             width: 14
             height: 14
-            radius: 3
+            radius: Theme.radius
             color: Theme.accent
             border.color: Theme.accentInk
             x: frame.x + modelData.fx * frame.width - width / 2

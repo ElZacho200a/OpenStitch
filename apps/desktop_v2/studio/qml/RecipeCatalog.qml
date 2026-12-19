@@ -48,7 +48,7 @@ ColumnLayout {
         selectByMouse: true
         onTextChanged: catalog.query = text
         background: Rectangle {
-            radius: 3
+            radius: Theme.radius
             color: Theme.raised
             border.width: 1
             border.color: search.activeFocus ? Theme.accent : Theme.border
@@ -123,7 +123,7 @@ ColumnLayout {
                 Rectangle {
                     visible: tile.modelData.approximation
                     anchors { top: parent.top; right: parent.right; margins: 4 }
-                    width: 16; height: 16; radius: 8
+                    width: 16; height: 16; radius: Theme.radius
                     color: Theme.warning
                     Text {
                         anchors.centerIn: parent

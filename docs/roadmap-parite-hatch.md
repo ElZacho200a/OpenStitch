@@ -5064,3 +5064,4 @@ ouvrant le lot (§0.1).
 | 2026-12-19 | Claude (intégration PR #531) | Backend IA Unlimited-SVG (image redessinée en SVG puis masques), mode vLLM et import SVG en couleurs. |
 | 2026-12-19 | Claude (intégration PR #506) | NET-WIFI-01, lot 1 : machine à états pure de l'envoi Wi-Fi (libs/machine_transfer). Aucun transport réel ; aucune entrée de parité concernée. |
 | 2026-12-19 | Claude (intégration PR #503) | Page de découverte avec exemple de numérisation reproductible. Aucune entrée de parité concernée. |
+| 2026-12-19 | Claude (intégration PR #534) | Studio : raccourcis clavier sans conflit, copier/coller/couper (PR #533, contenue dans #534) et composants/thèmes unifiés (PR #534). Aucune entrée de parité concernée. |

@@ -445,7 +445,7 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 contentWidth: width
                 contentHeight: panel.scrollBody ? slot.implicitHeight + 12 : height
-                Controls.ScrollBar.vertical: Controls.ScrollBar {
+                Controls.ScrollBar.vertical: StudioScrollBar {
                     policy: panel.scrollBody ? Controls.ScrollBar.AsNeeded : Controls.ScrollBar.AlwaysOff
                 }
                 // ColumnLayout, pas Item : le contenu (ImagePrepSection, LayerPanel, ParamSection…)

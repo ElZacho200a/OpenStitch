@@ -36,7 +36,7 @@ Controls.Switch {
         focusStyle: Theme.style("switch.track", "default", "focus")
         focused: control.visualFocus
         focusBorder: Theme.foreground
-        radius: height / 2
+        radius: Theme.radius
         fill: control.checked ? Theme.accent : Theme.raised
         borderWidth: Theme.borderWidth
         border: control.checked ? Theme.accent : Theme.muted
@@ -49,7 +49,7 @@ Controls.Switch {
             width: 14
             height: 14
             themeStyle: thumbStyle
-            radius: 7
+            radius: Theme.radius
             fill: control.checked ? Theme.accentInk : Theme.foreground
             scale: thumbStyle.scale !== undefined && !Theme.reducedMotion ? thumbStyle.scale : 1
             Behavior on x { NumberAnimation { duration: Theme.animationMs; easing.type: Theme.easingEmphasis } }

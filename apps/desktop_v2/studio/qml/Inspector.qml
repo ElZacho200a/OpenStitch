@@ -58,7 +58,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         // Visible tant que le contenu déborde : sur une fenêtre basse (1000×640) les réglages
         // sous les en-têtes ne sont atteignables qu'en défilant, et une barre masquée ne le dit pas.
-        Controls.ScrollBar.vertical: Controls.ScrollBar {
+        Controls.ScrollBar.vertical: StudioScrollBar {
             id: flickBar
             objectName: "inspectorScrollBar"
             policy: flick.contentHeight > flick.height + 1 ? Controls.ScrollBar.AlwaysOn
@@ -67,13 +67,13 @@ Item {
             implicitWidth: 10
             background: Rectangle {
                 implicitWidth: 10
-                radius: 5
+                radius: Theme.radius
                 color: Theme.raised
                 visible: flickBar.size < 1
             }
             contentItem: Rectangle {
                 implicitWidth: 6
-                radius: 3
+                radius: Theme.radius
                 color: flickBar.pressed ? Theme.accent : Theme.muted
                 visible: flickBar.size < 1
             }
@@ -180,7 +180,7 @@ Item {
                     selectByMouse: true
                     Accessible.name: qsTr("Chercher un réglage")
                     background: Rectangle {
-                        radius: 3
+                        radius: Theme.radius
                         color: Theme.raised
                         border.width: 1
                         border.color: search.activeFocus ? Theme.accent : Theme.border
@@ -206,7 +206,7 @@ Item {
                     objectName: "inspectorColourSwatch"
                     implicitWidth: 24
                     implicitHeight: 24
-                    radius: 5
+                    radius: Theme.radius
                     border.width: 1
                     border.color: Theme.outline
                     color: root.ctl && root.ctl.colour !== "" ? root.ctl.colour : Theme.raised
@@ -424,7 +424,7 @@ Item {
                     font.pixelSize: Theme.smallSize
                     selectByMouse: true
                     background: Rectangle {
-                        radius: 3
+                        radius: Theme.radius
                         color: Theme.raised
                         border.width: 1
                         border.color: presetName.activeFocus ? Theme.accent : Theme.border

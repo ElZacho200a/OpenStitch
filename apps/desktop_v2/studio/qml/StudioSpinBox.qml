@@ -50,7 +50,7 @@ Controls.SpinBox {
         implicitWidth: 24
         implicitHeight: 24
         themeStyle: Theme.style("button", "default", Theme.stateOf(control.enabled, control.up.pressed, false, control.up.hovered))
-        radius: Math.min(5, Theme.radius)
+        radius: Theme.radius
         fill: control.up.pressed ? Theme.hover : control.up.hovered ? Theme.hover : Theme.raised
         borderWidth: Theme.borderWidth
         border: Theme.outline
@@ -66,7 +66,7 @@ Controls.SpinBox {
         implicitWidth: 24
         implicitHeight: 24
         themeStyle: Theme.style("button", "default", Theme.stateOf(control.enabled, control.down.pressed, false, control.down.hovered))
-        radius: Math.min(5, Theme.radius)
+        radius: Theme.radius
         fill: control.down.pressed ? Theme.hover : control.down.hovered ? Theme.hover : Theme.raised
         borderWidth: Theme.borderWidth
         border: Theme.outline
@@ -82,7 +82,7 @@ Controls.SpinBox {
         focused: control.activeFocus
         focusBorder: Theme.accent
         alert: control.invalid
-        radius: 5
+        radius: Theme.radius
         fill: control.enabled ? Theme.surface : Theme.background
         borderWidth: Theme.borderWidth
         border: control.hovered ? Theme.muted : Theme.outline

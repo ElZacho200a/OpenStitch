@@ -329,7 +329,7 @@ FocusScope {
                             padding: 3
                             Accessible.name: qsTr("Fil %1").arg(modelData.label)
                             contentItem: Rectangle {
-                                radius: 3
+                                radius: Theme.radius
                                 color: threadSwatch.modelData.color
                             }
                             onClicked: root.setValue("rgb", modelData.color.toString())

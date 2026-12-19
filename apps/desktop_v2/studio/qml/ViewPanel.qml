@@ -285,7 +285,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 16
                                         height: 16
-                                        radius: 3
+                                        radius: Theme.radius
                                         color: colourRow.modelData.id
                                         border.width: 1
                                         border.color: Theme.outline

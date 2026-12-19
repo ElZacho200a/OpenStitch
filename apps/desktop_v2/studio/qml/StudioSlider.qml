@@ -42,7 +42,7 @@ Controls.Slider {
         width: control.availableWidth
         height: control.trackStyle.height !== undefined ? control.trackStyle.height : 4
         themeStyle: control.trackStyle
-        radius: 2
+        radius: Theme.radius
         fill: Theme.hover
         borderWidth: Theme.borderWidth
         border: Theme.outline
@@ -52,7 +52,7 @@ Controls.Slider {
             visible: control.visualPosition > 0
             height: parent.height
             themeStyle: Theme.style("slider.fill", "default", control.themeState)
-            radius: 2
+            radius: Theme.radius
             fill: Theme.accent
             animated: false
         }
@@ -72,7 +72,7 @@ Controls.Slider {
         focusStyle: Theme.style("slider.handle", "default", "focus")
         focused: control.visualFocus
         focusBorder: Theme.foreground
-        radius: width / 2
+        radius: Theme.radius
         fill: control.pressed ? Theme.accentPressed : Theme.accent
         borderWidth: Theme.borderWidth
         border: Theme.accentPressed
@@ -85,7 +85,7 @@ Controls.Slider {
             anchors.bottomMargin: 7
             width: sliderValue.implicitWidth + 12
             height: sliderValue.implicitHeight + 6
-            radius: Theme.radius / 2
+            radius: Theme.radius
             color: Theme.surface
             border.color: Theme.accent
             // Le texte de la bulle ne suit pas l'agrandissement de la poignée.

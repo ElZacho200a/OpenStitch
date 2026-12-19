@@ -191,7 +191,7 @@ Controls.Popup {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: panel.hasCompanion ? companion.proposal.items : []
-                    Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                    Controls.ScrollBar.vertical: StudioScrollBar { policy: Controls.ScrollBar.AsNeeded }
                     delegate: Text {
                         required property var modelData
                         width: ListView.view.width - 10

@@ -145,7 +145,7 @@ Item {
         y: root.box.y + root.box.height / 2 - height / 2
         width: 12
         height: 12
-        radius: 6
+        radius: Theme.radius
         color: Theme.surface
         border.color: Theme.accent
         border.width: 2
@@ -188,7 +188,7 @@ Item {
         y: canvas ? Math.max(4, canvas.ghostRect.y - height - 4) : 0
         width: infoText.implicitWidth + 12
         height: infoText.implicitHeight + 6
-        radius: 3
+        radius: Theme.radius
         color: Theme.surface
         border.color: Theme.border
         Text {

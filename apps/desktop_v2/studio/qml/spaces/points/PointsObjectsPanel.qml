@@ -170,7 +170,7 @@ ColumnLayout {
         bottomMargin: 4
         // Visible dès que des objets dépassent : la carte est basse sur une fenêtre de 640 px
         // et seule une barre apparente dit qu'il y en a d'autres sous la ligne coupée.
-        Controls.ScrollBar.vertical: Controls.ScrollBar {
+        Controls.ScrollBar.vertical: StudioScrollBar {
             id: listBar
             objectName: "objectListScrollBar"
             policy: objectList.contentHeight > objectList.height + 1 ? Controls.ScrollBar.AlwaysOn
@@ -178,13 +178,13 @@ ColumnLayout {
             implicitWidth: 10
             background: Rectangle {
                 implicitWidth: 10
-                radius: 5
+                radius: Theme.radius
                 color: Theme.raised
                 visible: listBar.size < 1
             }
             contentItem: Rectangle {
                 implicitWidth: 6
-                radius: 3
+                radius: Theme.radius
                 color: listBar.pressed ? Theme.accent : Theme.muted
                 visible: listBar.size < 1
             }
@@ -235,7 +235,7 @@ ColumnLayout {
                 Rectangle {
                     implicitWidth: 12
                     implicitHeight: 12
-                    radius: 6 // ronde : ne se confond pas avec une case à cocher
+                    radius: Theme.radius
                     color: objectRow.modelData.color
                     border.width: 1
                     border.color: Qt.alpha(Theme.faint, 0.4)
@@ -323,7 +323,7 @@ ColumnLayout {
         contentHeight: editActions.implicitHeight + 24
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
-        Controls.ScrollBar.vertical: Controls.ScrollBar { }
+        Controls.ScrollBar.vertical: StudioScrollBar { }
 
         EditBar {
             id: editActions

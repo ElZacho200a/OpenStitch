@@ -145,6 +145,8 @@ public:
     Q_INVOKABLE bool zoomToSelection();
     // Absolute scale in px/mm, anchored on the viewport centre (100 % = physical size).
     Q_INVOKABLE void zoomToScale(double pxPerMm);
+    // Reset zoom to 1:1 (1 px = 1 mm at screen DPI) — standard "100%" zoom.
+    Q_INVOKABLE void resetZoom();
     // Présélection d'un objet depuis une liste (survol d'une ligne) ; "" l'efface. UI seulement.
     Q_INVOKABLE void previewObject(const QString& id);
     Q_INVOKABLE bool zoomPrevious();

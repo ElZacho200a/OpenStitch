@@ -218,7 +218,7 @@ Rectangle {
             id: dot
             implicitWidth: 8
             implicitHeight: 8
-            radius: 4
+            radius: Theme.radius
             color: bar.stateName === "upToDate" ? Theme.success
                    : bar.stateName === "stale" ? Theme.warning : Theme.faint
         }

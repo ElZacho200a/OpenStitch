@@ -92,7 +92,7 @@ Controls.Popup {
                         : a.bundled === b.bundled ? a.name.localeCompare(b.name) : a.bundled ? -1 : 1)
             }
             Keys.onReturnPressed: if (currentIndex >= 0) menu.pick(model[currentIndex])
-            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            Controls.ScrollBar.vertical: StudioScrollBar {}
             delegate: RowLayout {
                 id: row
                 required property var modelData
