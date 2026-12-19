@@ -22,11 +22,11 @@ def _chunk(name: bytes, payload: bytes) -> bytes:
 
 
 def encode(width: int, height: int, mode: str, pixels: bytes) -> bytes:
-    """`mode` : "L" (gris) ou "RGB" ; `pixels` : lignes contigues sans remplissage."""
-    channels = {"L": 1, "RGB": 3}[mode]
+    """`mode` : "L" (gris), "RGB" ou "RGBA" ; `pixels` : lignes contigues sans remplissage."""
+    channels = {"L": 1, "RGB": 3, "RGBA": 4}[mode]
     if width <= 0 or height <= 0 or len(pixels) != width * height * channels:
         raise PngError("dimensions incoherentes avec le tampon de pixels")
-    color_type = 0 if channels == 1 else 2
+    color_type = {1: 0, 3: 2, 4: 6}[channels]
     stride = width * channels
     raw = b"".join(b"\0" + pixels[y * stride : (y + 1) * stride] for y in range(height))
     ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)

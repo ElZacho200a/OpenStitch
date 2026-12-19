@@ -3,14 +3,14 @@
 l'API est identique (le paquet `sam2` installe dans l'environnement decide du modele).
 
 Le checkpoint et sa configuration sont donnes explicitement (jamais deduits) ; `model_hash` est le
-SHA-256 du fichier. Invite supportee : `box`. Les scores sont ceux rapportes par le modele.
+SHA-256 du fichier. Invites supportees : `box` et `point` (clics, trois candidats). Les scores sont ceux rapportes par le modele.
 """
 from __future__ import annotations
 
 import threading
 from pathlib import Path
 
-from backend import Backend, BackendError, Context, PredictRequest
+from backend import Backend, BackendError, Context, PredictRequest, point_prompt
 from common import box_xyxy, load_rgb, pick_device, sha256_file, write_masks
 import hashlib
 
@@ -30,7 +30,7 @@ class Sam2BoxBackend(Backend):
             if self._hash is None and self.checkpoint.is_file():
                 self._hash = sha256_file(self.checkpoint)
         return {"backend_id": self.backend_id, "backend_revision": self.revision, "display_name": self.display,
-                "model_id": self.checkpoint.stem, "model_hash": self._hash, "prompts": ["box"],
+                "model_id": self.checkpoint.stem, "model_hash": self._hash, "prompts": ["box", "point"],
                 "devices": ["cpu", "cuda"], "license_code": "Apache-2.0", "license_weights": self.license_weights,
                 "experimental": True}
 
@@ -82,6 +82,16 @@ class Sam2BoxBackend(Backend):
             predictor.set_image(array)
             for idx, prompt in enumerate(request.prompts):
                 ctx.check_cancelled()
+                if prompt.get("kind") == "point":
+                    # Clics : les trois candidats de SAM 2 (du plus fin au plus large), tous rendus.
+                    points, labels = point_prompt(prompt, source_size[0], source_size[1])
+                    coords = np.array([[x * scale, y * scale] for x, y in points], dtype=np.float32)
+                    masks, scores, _ = predictor.predict(point_coords=coords,
+                                                         point_labels=np.array(labels, dtype=np.int32),
+                                                         multimask_output=True)
+                    for k in range(len(scores)):
+                        items.append({"mask": masks[k] > 0, "confidence": float(scores[k]), "prompt_index": idx})
+                    continue
                 box = np.array(box_xyxy(prompt, source_size, scale), dtype=np.float32)
                 masks, scores, _ = predictor.predict(box=box, multimask_output=False)
                 items.append({"mask": masks[0] > 0, "confidence": float(scores[0]), "prompt_index": idx})

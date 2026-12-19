@@ -1,0 +1,125 @@
+{
+ "case_id": "lac-monochrome-01",
+ "image": "source.png",
+ "sha256": "3292960e8f1671ff30d988d77a1d1899871126cf71ebf96826a6ca63788c2d35",
+ "width_px": 1000,
+ "height_px": 750,
+ "rights": {
+  "license": "Apache-2.0",
+  "author": "auteur du depot OpenStitch",
+  "provided": "2026-12-01",
+  "redistributable": true,
+  "notes": "paysage monochrome brode (branche, lac, rive, arbres lointains) sur toile ecrue, reduite a 1000 px de large depuis l'original 1448x1086"
+ },
+ "protocol": "entite rendue en UNE region : une meme region contient tous les points 'pos' et aucun point 'neg'",
+ "entities": {
+  "branche": {
+   "pos": [
+    [
+     420,
+     159
+    ],
+    [
+     61,
+     235
+    ],
+    [
+     794,
+     27
+    ],
+    [
+     265,
+     400
+    ],
+    [
+     87,
+     457
+    ]
+   ],
+   "neg": [
+    [
+     600,
+     249
+    ],
+    [
+     350,
+     470
+    ]
+   ]
+  },
+  "eau": {
+   "pos": [
+    [
+     414,
+     483
+    ],
+    [
+     207,
+     622
+    ],
+    [
+     691,
+     442
+    ]
+   ],
+   "neg": [
+    [
+     829,
+     622
+    ],
+    [
+     600,
+     249
+    ]
+   ]
+  },
+  "rive": {
+   "pos": [
+    [
+     829,
+     622
+    ],
+    [
+     760,
+     691
+    ],
+    [
+     932,
+     518
+    ]
+   ],
+   "neg": [
+    [
+     622,
+     552
+    ]
+   ]
+  },
+  "arbres_lointains": {
+   "pos": [
+    [
+     449,
+     373
+    ],
+    [
+     691,
+     380
+    ],
+    [
+     300,
+     379
+    ]
+   ],
+   "neg": [
+    [
+     622,
+     304
+    ],
+    [
+     622,
+     442
+    ]
+   ]
+  }
+ }
+}

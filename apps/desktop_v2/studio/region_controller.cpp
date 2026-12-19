@@ -728,6 +728,16 @@ QString RegionController::paintStroke(const QVariantList& pointsPx, bool erase) 
 // --- Régénération -------------------------------------------------------------------------
 
 void RegionController::regenerate(bool resegment, bool confirmed, const QVariantMap& request) {
+    runRegeneration(resegment ? RegenerationMode::Resegment : RegenerationMode::Regenerate,
+                    confirmed, request);
+}
+
+void RegionController::regenerateAllLayers(bool confirmed, const QVariantMap& request) {
+    runRegeneration(RegenerationMode::AllLayers, confirmed, request);
+}
+
+void RegionController::runRegeneration(RegenerationMode mode, bool confirmed,
+                                       const QVariantMap& request) {
     // Réglages satin du panneau, sauf s'ils sont déjà dans la demande (reprise après confirmation).
     QVariantMap settings = request;
     const QVariantMap satin = studio_.satinOptions();
@@ -741,7 +751,7 @@ void RegionController::regenerate(bool resegment, bool confirmed, const QVariant
         if (edits.retouchedObjects > 0) {
             // La demande est mémorisée ici : quel que soit le panneau qui confirme, c'est bien
             // elle (même mode, mêmes réglages) qui sera exécutée.
-            pendingResegment_ = resegment;
+            pendingMode_ = mode;
             pendingSettings_ = settings;
             confirmText_ =
                 QStringLiteral(
@@ -777,12 +787,20 @@ void RegionController::regenerate(bool resegment, bool confirmed, const QVariant
     const image::Image image = std::move(*working);
     setWarnings({}); // les avertissements décrivent la génération précédente
     busy_ = true;
+    runningMode_ = mode;
     emit busyChanged();
     task_ = tasks_.submit<Regeneration>(
         "Régénération des objets",
-        [snapshot, revision, image, digitize, resegment](const TaskContext& task) {
-            return resegment ? resegmentObjects(snapshot, revision, image, digitize, task)
-                             : regenerateObjects(snapshot, revision, image, digitize, task);
+        [snapshot, revision, image, digitize, mode](const TaskContext& task) {
+            switch (mode) {
+            case RegenerationMode::AllLayers:
+                return resegmentAllLayers(snapshot, revision, digitize, task);
+            case RegenerationMode::Resegment:
+                return resegmentObjects(snapshot, revision, image, digitize, task);
+            case RegenerationMode::Regenerate:
+                break;
+            }
+            return regenerateObjects(snapshot, revision, image, digitize, task);
         },
         [this](Result<Regeneration>&& r) { finishRegeneration(std::move(r)); });
 }
@@ -816,7 +834,10 @@ void RegionController::finishRegeneration(Result<Regeneration>&& r) {
     if (!warnings_.isEmpty()) {
         kept += QStringLiteral(" %1 : voir le détail.").arg(warningSummary());
     }
-    setMessage(QStringLiteral("Objets régénérés : %1 → %2. Annulable (Ctrl+Z).")
+    setMessage((runningMode_ == RegenerationMode::AllLayers
+                    ? QStringLiteral("Calques numérisés chacun avec ses couleurs : %1 → %2 objets. "
+                                     "Annulable (Ctrl+Z).")
+                    : QStringLiteral("Objets régénérés : %1 → %2. Annulable (Ctrl+Z)."))
                        .arg(r->objectsBefore)
                        .arg(r->objectsAfter) +
                    kept,
@@ -828,7 +849,7 @@ void RegionController::confirmRegeneration() {
     if (confirmText_.isEmpty()) {
         return;
     }
-    regenerate(pendingResegment_, true, pendingSettings_);
+    runRegeneration(pendingMode_, true, pendingSettings_);
 }
 
 void RegionController::cancelConfirmation() {

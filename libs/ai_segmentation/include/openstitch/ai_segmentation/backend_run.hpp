@@ -21,6 +21,8 @@ namespace openstitch::ai_segmentation {
 struct BackendRunRequest {
     BackendConfig backend;
     PromptKind prompt{PromptKind::Automatic};
+    // Invites complètes (clics, boîtes) ; vide = une seule invite de type `prompt`.
+    std::vector<Prompt> prompts;
     std::filesystem::path job_dir; // contient `image_file` ; reçoit masks/*.png
     std::string image_file{"input.png"};
     // Options propres au backend (« profile », « max_resolution »…), transmises telles quelles.

@@ -114,7 +114,7 @@ class WorkerTests(unittest.TestCase):
                          ("hello", "openstitch.ai.backend/1", "fake-grid"))
         s.send({"id": "c", "type": "capabilities"})
         caps = s.until("capabilities")["backend"]
-        self.assertEqual(caps["prompts"], ["automatic", "box"])
+        self.assertEqual(caps["prompts"], ["automatic", "box", "point"])
         self.assertIn("license_weights", caps)
         s.send({"id": "h", "type": "health"})
         self.assertEqual(s.until("health")["state"], "ready")
@@ -138,6 +138,34 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(sum(1 for v in px if v), m["area_px"])
             self.assertEqual(res["masks"][4]["prompt_index"], 1)
             self.assertEqual(res["masks"][4]["bbox_xywh"], [2, 3, 10, 8])
+
+    def test_point_prompt_gives_three_candidates_of_the_same_prompt(self):
+        # SEG-ENTITY-01 L7 : un clic -> plusieurs candidats emboites, tous rattaches a l'invite.
+        with tempfile.TemporaryDirectory() as tmp:
+            job = make_job(Path(tmp))
+            s = self.open("--backend", "fake-grid")
+            s.until("hello")
+            s.send({"id": "p", "type": "predict", "job_dir": str(job),
+                    "prompts": [{"kind": "point", "points": [[16, 12], [1, 1]], "labels": [1, 0]}]})
+            res = s.until("result")
+            self.assertEqual([m["prompt_index"] for m in res["masks"]], [0, 0, 0])
+            areas = [m["area_px"] for m in res["masks"]]
+            self.assertEqual(areas, sorted(areas))
+            self.assertLess(areas[0], areas[2])
+
+    def test_invalid_point_prompt_is_refused_and_the_worker_survives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            job = make_job(Path(tmp))
+            s = self.open("--backend", "fake-grid")
+            s.until("hello")
+            for i, bad in enumerate([{"points": [[99, 0]], "labels": [1]},   # hors image
+                                     {"points": [[1, 1]], "labels": [0]},    # rien a inclure
+                                     {"points": [[1, 1]], "labels": [1, 0]}]):  # longueurs differentes
+                s.send({"id": f"b{i}", "type": "predict", "job_dir": str(job), "prompts": [{"kind": "point", **bad}]})
+                err = s.until("error")
+                self.assertEqual((err["id"], err["code"]), (f"b{i}", "INVALID_REQUEST"))
+            s.send({"id": "h", "type": "health"})
+            self.assertEqual(s.until("health")["state"], "ready")
 
     def test_unsupported_prompt_is_a_typed_error(self):
         with tempfile.TemporaryDirectory() as tmp:
