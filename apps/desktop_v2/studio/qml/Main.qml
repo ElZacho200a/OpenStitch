@@ -957,36 +957,6 @@ Window {
             }
         }
 
-        // Bande de mode séparée : aucun bouton supplémentaire ne comprime les quatre
-        // onglets experts à la largeur minimale de 1000 px.
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.gap
-            Layout.rightMargin: Theme.gap
-            spacing: 6
-            StudioButton {
-                objectName: "modeSimpleButton"
-                text: qsTr("Simple")
-                active: window.simpleMode
-                enabled: !studio.busy && !textCanvasEditor.visible
-                tooltip: qsTr("Espace de travail simplifié")
-                onClicked: window.chooseExperienceMode(true)
-            }
-            StudioButton {
-                objectName: "modeExpertButton"
-                text: qsTr("Expert")
-                active: !window.simpleMode
-                enabled: !studio.busy && !textCanvasEditor.visible
-                tooltip: qsTr("Retrouver les outils avancés")
-                onClicked: window.chooseExperienceMode(false)
-            }
-            StudioLabel {
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: window.simpleMode ? qsTr("Aperçu simplifié · en développement") : ""
-            }
-        }
-
         Loader {
             id: workspaceLoader
             objectName: "experienceHost"
@@ -1417,6 +1387,34 @@ Window {
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
                 spacing: 12
+                // Bascule Simple / Expert dans la barre d'état : une rangée à part mangeait la
+                // hauteur des panneaux (fenêtre 1000×640), l'en-tête comprimait les quatre onglets.
+                Row {
+                    spacing: 2
+                    StudioButton {
+                        objectName: "modeSimpleButton"
+                        implicitHeight: 22
+                        textSize: Theme.smallSize
+                        quiet: true
+                        text: qsTr("Simple")
+                        active: window.simpleMode
+                        enabled: !studio.busy && !textCanvasEditor.visible
+                        tooltip: window.simpleMode ? qsTr("Aperçu simplifié, en développement")
+                                                   : qsTr("Espace de travail simplifié, en développement")
+                        onClicked: window.chooseExperienceMode(true)
+                    }
+                    StudioButton {
+                        objectName: "modeExpertButton"
+                        implicitHeight: 22
+                        textSize: Theme.smallSize
+                        quiet: true
+                        text: qsTr("Expert")
+                        active: !window.simpleMode
+                        enabled: !studio.busy && !textCanvasEditor.visible
+                        tooltip: qsTr("Retrouver les outils avancés")
+                        onClicked: window.chooseExperienceMode(false)
+                    }
+                }
                 Text {
                     Layout.fillWidth: true
                     text: studio.busy ? qsTr("Opération en cours…  ·  ") + studio.status

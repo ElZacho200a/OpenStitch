@@ -9,23 +9,25 @@ Controls.ScrollBar {
     id: studioScrollBar
 
     policy: Controls.ScrollBar.AsNeeded
+    readonly property int thickness: Theme.densityScale < 0.9 ? 6 : 8
 
     // Track background - subtle, only visible when scrolling
     background: Rectangle {
-        implicitWidth: Theme.densityScale < 0.9 ? 6 : 8
+        implicitWidth: studioScrollBar.thickness
+        implicitHeight: studioScrollBar.thickness
         color: Theme.background
         opacity: studioScrollBar.pressed || studioScrollBar.hovered ? 0.3 : 0.15
-        radius: width / 2
+        radius: studioScrollBar.thickness / 2
         Behavior on opacity {
             NumberAnimation { duration: Theme.feedbackFastMs; easing.type: Theme.easingType }
         }
     }
 
-    // Thumb (handle) - accent color, rounded
+    // Thumb (handle). Same implicit size on both axes: the bar serves both orientations.
     contentItem: Rectangle {
-        implicitWidth: Theme.densityScale < 0.9 ? 6 : 8
-        implicitHeight: 30
-        radius: width / 2
+        implicitWidth: studioScrollBar.thickness
+        implicitHeight: studioScrollBar.thickness
+        radius: studioScrollBar.thickness / 2
         color: Theme.accent
         opacity: studioScrollBar.pressed ? 1 : studioScrollBar.hovered ? 0.9 : 0.7
         border.color: Theme.accentPressed
@@ -33,17 +35,8 @@ Controls.ScrollBar {
         Behavior on opacity {
             NumberAnimation { duration: Theme.feedbackFastMs; easing.type: Theme.easingType }
         }
-        Behavior on y {
-            NumberAnimation {
-                duration: Theme.reducedMotion ? 0 : 100
-                easing.type: Theme.easingType
-            }
-        }
     }
 
-    // No horizontal scrollbar styling needed for now (vertical only in panels)
-    // But we can add it if needed
-
-    // Ensure minimum size for touch
-    minimumSize: Theme.densityScale < 0.9 ? 6 : 8
+    // A ratio of the track (0 to 1), so the thumb stays grabbable on long lists.
+    minimumSize: 0.08
 }

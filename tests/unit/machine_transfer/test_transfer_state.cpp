@@ -16,7 +16,7 @@ TransferState step(TransferState s, TransferEvent e) {
 
 } // namespace
 
-TEST_CASE("machine transfer: chemin nominal jusqu'à la réception confirmée") {
+TEST_CASE("machine transfer: chemin nominal jusqu'a la reception confirmee") {
     auto s = TransferState::Unconfigured;
     s = step(s, TransferEvent::ConfigureMachine);
     REQUIRE(s == TransferState::Available);
@@ -28,7 +28,7 @@ TEST_CASE("machine transfer: chemin nominal jusqu'à la réception confirmée") 
     REQUIRE(s == TransferState::Confirmed);
 }
 
-TEST_CASE("machine transfer: des octets envoyés ne valent pas réception") {
+TEST_CASE("machine transfer: des octets envoyes ne valent pas reception") {
     const auto awaiting = step(step(TransferState::Available, TransferEvent::StartUpload),
                                TransferEvent::BytesWritten);
     REQUIRE(awaiting == TransferState::AwaitingReceipt);
@@ -37,21 +37,21 @@ TEST_CASE("machine transfer: des octets envoyés ne valent pas réception") {
 }
 
 TEST_CASE(
-    "machine transfer: coupure pendant l'écriture donne une issue inconnue, jamais un échec") {
+    "machine transfer: coupure pendant l'ecriture donne une issue inconnue, jamais un echec") {
     const auto transferring = step(TransferState::Available, TransferEvent::StartUpload);
     const auto after_loss = step(transferring, TransferEvent::ConnectionLost);
     REQUIRE(after_loss == TransferState::OutcomeUnknown);
     REQUIRE_FALSE(may_retry_automatically(after_loss));
 }
 
-TEST_CASE("machine transfer: échec de connexion avant écriture reste un échec réessayable") {
+TEST_CASE("machine transfer: echec de connexion avant ecriture reste un echec reessayable") {
     const auto failed = step(step(TransferState::Available, TransferEvent::StartUpload),
                              TransferEvent::ConnectFailed);
     REQUIRE(failed == TransferState::Failed);
     REQUIRE(may_retry_automatically(failed));
 }
 
-TEST_CASE("machine transfer: issue inconnue exige un acquittement de l'opérateur") {
+TEST_CASE("machine transfer: issue inconnue exige un acquittement de l'operateur") {
     const auto unknown = TransferState::OutcomeUnknown;
     REQUIRE_FALSE(next_state(unknown, TransferEvent::StartUpload).has_value());
     REQUIRE(step(unknown, TransferEvent::OperatorAcknowledgeUnknown) == TransferState::Available);
@@ -73,19 +73,19 @@ TEST_CASE("machine transfer: Confirmed seulement depuis AwaitingReceipt ou Outco
     }
 }
 
-TEST_CASE("machine transfer: découverte sans machine trouvée mène à Failed") {
+TEST_CASE("machine transfer: decouverte sans machine trouvee mene a Failed") {
     const auto searching = step(TransferState::Unconfigured, TransferEvent::StartSearch);
     REQUIRE(step(searching, TransferEvent::SearchTimedOut) == TransferState::Failed);
     REQUIRE(step(searching, TransferEvent::MachineFound) == TransferState::Available);
 }
 
-TEST_CASE("machine transfer: retour arrière et nouveau fichier depuis Confirmed") {
+TEST_CASE("machine transfer: retour arriere et nouveau fichier depuis Confirmed") {
     const auto confirmed = TransferState::Confirmed;
     REQUIRE(step(confirmed, TransferEvent::StartUpload) == TransferState::Transferring);
     REQUIRE(step(confirmed, TransferEvent::Reset) == TransferState::Unconfigured);
 }
 
-TEST_CASE("machine transfer: noms d'états stables pour journaux et rapports") {
+TEST_CASE("machine transfer: noms d'etats stables pour journaux et rapports") {
     REQUIRE(to_string(TransferState::OutcomeUnknown) == "outcome_unknown");
     REQUIRE(to_string(TransferState::AwaitingReceipt) == "awaiting_receipt");
     REQUIRE(to_string(TransferState::Confirmed) == "confirmed");

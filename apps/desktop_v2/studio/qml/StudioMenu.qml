@@ -13,20 +13,9 @@ Controls.Menu {
     enter: StudioPopupEnter { }
     exit: StudioPopupExit { }
 
-    // Ensure the menu is positioned correctly relative to the overlay
-    parent: Controls.Overlay.overlay
+    // No `parent` override: `popup(x, y)` takes coordinates local to the caller's item.
 
-    // Reposition at each opening to handle DPI changes, window moves, etc.
-    onAboutToShow: {
-        const overlay = Controls.Overlay.overlay
-        if (!overlay) return
-        // Default positioning is handled by Qt; we only clamp to screen bounds
-        // The actual position is set by the caller via popup(x, y) or position
-    }
-
-    // Delegate for menu items - uses StudioMenuItem
-    delegate: StudioMenuItem {
-        text: modelData
-        onTriggered: studioMenu.close()
-    }
+    // Delegate for the entries Qt creates itself (submenus, actions): their text comes from
+    // the submenu or the action, so none is set here.
+    delegate: StudioMenuItem { }
 }

@@ -80,7 +80,8 @@ TEST_CASE("every legacy canvas tool has a V2 equivalent", "[desktop_v2][tools][p
     }
     // + retouche de points, nœuds du contour, axe du fondu, pinceau de frontière et lasso, propres
     // à la V2
-    CHECK(registry.tools().size() == 27);
+    // + gomme de détail, traits fins et leur gomme, pipette de palette, fond transparent
+    CHECK(registry.tools().size() == 32);
 }
 
 TEST_CASE("workspaces always expose selection and pan", "[desktop_v2][tools]") {

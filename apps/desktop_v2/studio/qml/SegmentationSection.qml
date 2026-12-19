@@ -149,6 +149,10 @@ ColumnLayout {
     // SEG-ENTITY-01 L7 : « Cliquer sur un objet » — l'objet cliqué (modèle IA) devient un calque,
     // brodé ensuite avec ses propres couleurs. En tête de l'onglet, avant les réglages.
     // Changer d'onglet (Régions, IA) ou fermer le panneau quitte la séparation d'objet.
+    // `objectPicker` n'existe que dans le Studio complet ; la carte reste cachée sans lui.
+    readonly property var picker: typeof objectPicker !== "undefined" ? objectPicker
+        : ({ active: false, busy: false, message: "", messageIsError: false, modelAvailable: false,
+             pointCount: 0, candidateCount: 0, candidateIndex: 0 })
     onVisibleChanged: if (!visible && typeof objectPicker !== "undefined" && objectPicker.active) objectPicker.active = false
     ColumnLayout {
         objectName: "objectPickCard"
@@ -158,7 +162,7 @@ ColumnLayout {
         SectionLabel { text: qsTr("SÉPARER LES OBJETS") }
         Text {
             Layout.fillWidth: true
-            visible: !objectPicker.active
+            visible: !section.picker.active
             text: qsTr("Cliquez sur un objet de l'image (bateau, arbre…) : il devient un calque, "
                        + "brodé ensuite avec ses propres couleurs.")
             wrapMode: Text.WordWrap
@@ -167,65 +171,65 @@ ColumnLayout {
         StudioButton {
             objectName: "objectPickToggle"
             Layout.fillWidth: true
-            active: objectPicker.active
+            active: section.picker.active
             Accessible.checkable: true
-            Accessible.checked: objectPicker.active
+            Accessible.checked: section.picker.active
             // Outil facultatif (demande SAM 2) : jamais mis en avant face à « Appliquer ».
-            text: objectPicker.active ? qsTr("Quitter la séparation") : qsTr("Cliquer sur un objet")
+            text: section.picker.active ? qsTr("Quitter la séparation") : qsTr("Cliquer sur un objet")
             tooltip: qsTr("Clic : l'objet ; Alt+clic ou clic droit : une zone à retirer ; Tab : autre "
                           + "proposition ; Entrée : créer le calque ; Échap : recommencer. Demande le "
                           + "modèle IA SAM 2 (Préférences > IA).")
             onClicked: {
                 livePreview.stop()
                 if (imageTools.segPreviewActive) imageTools.cancelSegmentationPreview()
-                objectPicker.active = !objectPicker.active
+                section.picker.active = !section.picker.active
             }
         }
         Text {
             objectName: "objectPickMessage"
             Layout.fillWidth: true
-            visible: objectPicker.message.length > 0
-            text: objectPicker.message
+            visible: section.picker.message.length > 0
+            text: section.picker.message
             wrapMode: Text.WordWrap
-            color: objectPicker.messageIsError ? Theme.error : objectPicker.busy ? Theme.muted : Theme.foreground
+            color: section.picker.messageIsError ? Theme.error : section.picker.busy ? Theme.muted : Theme.foreground
             font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
         }
         StudioButton {
             objectName: "objectPickOpenPreferences"
             quiet: true
-            visible: !objectPicker.active && objectPicker.messageIsError && !objectPicker.modelAvailable
+            visible: !section.picker.active && section.picker.messageIsError && !section.picker.modelAvailable
                      && typeof window !== "undefined"
             text: qsTr("Ouvrir les préférences")
             onClicked: window.openPreferences()
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: objectPicker.active && objectPicker.pointCount > 0
+            visible: section.picker.active && section.picker.pointCount > 0
             StudioButton {
                 objectName: "objectPickNext"
-                enabled: objectPicker.candidateCount > 1 && !objectPicker.busy
-                text: qsTr("Autre proposition (%1/%2)").arg(objectPicker.candidateIndex + 1)
-                                                         .arg(Math.max(1, objectPicker.candidateCount))
+                enabled: section.picker.candidateCount > 1 && !section.picker.busy
+                text: qsTr("Autre proposition (%1/%2)").arg(section.picker.candidateIndex + 1)
+                                                         .arg(Math.max(1, section.picker.candidateCount))
                 tooltip: qsTr("Le modèle propose plusieurs contours, du plus fin au plus large (Tab).")
-                onClicked: objectPicker.nextCandidate()
+                onClicked: section.picker.nextCandidate()
             }
             StudioButton {
                 objectName: "objectPickRestart"
                 quiet: true
                 text: qsTr("Recommencer")
                 tooltip: qsTr("Oublie les clics de cet objet (Échap).")
-                onClicked: objectPicker.reset()
+                onClicked: section.picker.reset()
             }
         }
         StudioButton {
             objectName: "objectPickCreate"
             Layout.fillWidth: true
-            visible: objectPicker.active && objectPicker.pointCount > 0
+            visible: section.picker.active && section.picker.pointCount > 0
             emphasized: true
-            enabled: objectPicker.candidateCount > 0 && !objectPicker.busy
+            enabled: section.picker.candidateCount > 0 && !section.picker.busy
             text: qsTr("Créer le calque")
             tooltip: qsTr("L'objet affiché devient un calque ; l'image garde le reste. Annulable (Ctrl+Z, Entrée).")
-            onClicked: objectPicker.createLayer()
+            onClicked: section.picker.createLayer()
         }
     }
     // SEG-ENTITY-01 L7 : une image découpée en calques (un objet par calque) devient sa broderie,
