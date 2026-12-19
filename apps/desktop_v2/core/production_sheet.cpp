@@ -6,6 +6,7 @@
 #include <set>
 
 #include "openstitch/stitch/sequence.hpp"
+#include "openstitch/stitch/timing.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 
 namespace openstitch::desktop_v2 {
@@ -40,9 +41,9 @@ Result<ProductionSheet> buildProductionSheet(const document::Project& project,
     sheet.trims = stats.trims;
     sheet.colorChanges = stats.color_changes;
     sheet.threadMetres = stats.thread_length_um / 1.0e6;
-    sheet.minutesAt800spm = static_cast<double>(stats.stitches) / 800.0 +
-                            static_cast<double>(stats.color_changes) * 0.5 +
-                            static_cast<double>(stats.trims) * (4.0 / 60.0);
+    stitch::MachineTiming profile;
+    profile.stitches_per_minute = 800.0;
+    sheet.minutesAt800spm = stitch::estimate_timing(*sequence, profile).totals.seconds() / 60.0;
     if (stats.stitches > 0) {
         sheet.designWidthMm = mm(Micrometers{stats.bounds.max.x.value - stats.bounds.min.x.value});
         sheet.designHeightMm = mm(Micrometers{stats.bounds.max.y.value - stats.bounds.min.y.value});
