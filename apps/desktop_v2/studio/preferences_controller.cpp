@@ -12,7 +12,7 @@
 namespace openstitch::desktop_v2::studio {
 
 namespace {
-constexpr const char* kSessionKeys[] = {"file", "workspace", "editOpen", "treeMode", "zoom"};
+constexpr const char* kSessionKeys[] = {"file", "workspace", "space", "editOpen", "treeMode", "zoom"};
 
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == '\r' || s.back() == ' ')) {
@@ -31,6 +31,7 @@ PreferencesController::PreferencesController(std::filesystem::path configDir, QO
 void PreferencesController::load() {
     prefs_ = loadPreferences(prefsFile_);
     reducedMotion_ = false;
+    experienceMode_ = QStringLiteral("expert");
     session_.clear();
     panelLayout_.clear();
     std::ifstream in(extraFile_);
@@ -42,6 +43,12 @@ void PreferencesController::load() {
         }
         const auto key = line.substr(0, eq);
         const auto value = trim(line.substr(eq + 1));
+        if (key == "experienceMode") {
+            if (value == "simple" || value == "expert") {
+                experienceMode_ = QString::fromStdString(value);
+            }
+            continue;
+        }
         if (key == "reducedMotion") {
             reducedMotion_ = value == "1";
             continue;
@@ -77,6 +84,7 @@ void PreferencesController::save() const {
     std::filesystem::create_directories(extraFile_.parent_path(), ec);
     std::ofstream out(extraFile_, std::ios::trunc);
     out << "reducedMotion=" << (reducedMotion_ ? "1" : "0") << '\n';
+    out << "experienceMode=" << experienceMode_.toStdString() << '\n';
     for (const auto& [key, value] : session_) {
         out << key << '=' << value << '\n';
     }
@@ -85,6 +93,20 @@ void PreferencesController::save() const {
             out << "panel." << panelId << '.' << field << '=' << value << '\n';
         }
     }
+}
+
+QString PreferencesController::experienceMode() const {
+    return experienceMode_;
+}
+
+void PreferencesController::setExperienceMode(const QString& id) {
+    if ((id != QStringLiteral("simple") && id != QStringLiteral("expert")) ||
+        id == experienceMode_) {
+        return;
+    }
+    experienceMode_ = id;
+    save();
+    emit experienceModeChanged();
 }
 
 QString PreferencesController::theme() const {
@@ -230,7 +252,12 @@ void PreferencesController::forgetSession() {
 void PreferencesController::resetDefaults() {
     prefs_ = Preferences{};
     reducedMotion_ = false;
+    const bool modeChanged = experienceMode_ != QStringLiteral("expert");
+    experienceMode_ = QStringLiteral("expert");
     save();
+    if (modeChanged) {
+        emit experienceModeChanged();
+    }
     emit changed();
 }
 
