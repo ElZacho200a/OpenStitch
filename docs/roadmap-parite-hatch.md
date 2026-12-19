@@ -5063,3 +5063,4 @@ ouvrant le lot (§0.1).
 | 2026-12-19 | Claude (partition de couture, Studio) | HP-SIM-002 (statut inchangé, ◐) : la barre de simulation est remplacée par la partition de couture (une piste par fil, isolation d’un passage, navigation). HP-UX : barre de réglages rapides sur la sélection d’un objet (couleur, type, écart, angle), mêmes commandes annulables que l’inspecteur. Recette Studio à faire. |
 | 2026-12-19 | Claude (intégration PR #531) | Backend IA Unlimited-SVG (image redessinée en SVG puis masques), mode vLLM et import SVG en couleurs. |
 | 2026-12-19 | Claude (intégration PR #506) | NET-WIFI-01, lot 1 : machine à états pure de l'envoi Wi-Fi (libs/machine_transfer). Aucun transport réel ; aucune entrée de parité concernée. |
+| 2026-12-19 | Claude (intégration PR #503) | Page de découverte avec exemple de numérisation reproductible. Aucune entrée de parité concernée. |
