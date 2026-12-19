@@ -5,7 +5,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
+#include <format>
+
+#include "machine_number.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -14,21 +16,8 @@ double clampTo(double v, double lo, double hi) {
     return std::isfinite(v) ? std::clamp(v, lo, hi) : lo;
 }
 
-bool parseDouble(std::string_view s, double& out) {
-    const std::string copy(s);
-    char* end = nullptr;
-    const double v = std::strtod(copy.c_str(), &end);
-    if (end == copy.c_str() || *end != '\0' || !std::isfinite(v)) {
-        return false;
-    }
-    out = v;
-    return true;
-}
-
 std::string num(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.3f", v);
-    return buf;
+    return std::format("{:.3f}", v);
 }
 } // namespace
 
@@ -114,12 +103,12 @@ std::string renderSettingsToText(const RenderSettings& s) {
 }
 
 bool renderSettingsApply(RenderSettings& s, std::string_view key, std::string_view value) {
-    double v = 0.0;
     const auto number = [&](double& target, double lo, double hi) {
-        if (!parseDouble(value, v)) {
+        const auto v = parseStoredNumber(value);
+        if (!v) {
             return false;
         }
-        target = std::clamp(v, lo, hi);
+        target = std::clamp(*v, lo, hi);
         return true;
     };
     if (key == "px_per_mm") {

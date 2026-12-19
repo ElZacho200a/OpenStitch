@@ -5070,3 +5070,4 @@ ouvrant le lot (§0.1).
 | 2026-12-19 | Claude (intégration PR #503) | Page de découverte avec exemple de numérisation reproductible. Aucune entrée de parité concernée. |
 | 2026-12-19 | Claude (intégration PR #534) | Studio : raccourcis clavier sans conflit, copier/coller/couper (PR #533, contenue dans #534) et composants/thèmes unifiés (PR #534). Aucune entrée de parité concernée. |
 | 2026-12-19 | Claude (intégration PR #492) | SEG-ENTITY-01 : banc d'entités, numérisation par calques et clic par objet (détail dans les entrées de la PR). |
+| 2026-12-19 | Claude (intégration PR #491) | Preset et paquet Linux de Studio (contribution AlexandreGirold). Aucune entrée de parité concernée. |

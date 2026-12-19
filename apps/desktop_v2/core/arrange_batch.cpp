@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <set>
 
 #include "openstitch/commands/placement_ops.hpp"
@@ -22,9 +22,7 @@ struct Box {
 };
 
 std::string num(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.4f", v);
-    return buf;
+    return std::format("{:.4f}", v);
 }
 
 std::string wrap(const std::string& ops) {

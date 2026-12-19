@@ -26,7 +26,7 @@ std::string idList(const std::vector<std::uint64_t>& ids) {
 }
 
 std::string num(double v) {
-    return std::to_string(std::round(v * 1e6) / 1e6);
+    return QString::number(v, 'f', 6).toStdString();
 }
 
 } // namespace
