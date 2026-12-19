@@ -45,6 +45,9 @@ Path oriented_as(const Path& path, bool wantPositive) {
     }
     Path reversed = path;
     std::reverse(reversed.nodes.begin(), reversed.nodes.end());
+    for (auto& node : reversed.nodes) {
+        std::swap(node.tan_in, node.tan_out); // cf. boolean.cpp : courbe parcourue à l'envers
+    }
     return reversed;
 }
 

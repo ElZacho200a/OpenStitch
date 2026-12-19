@@ -81,6 +81,13 @@ struct PredictResult {
     std::vector<Detection> detections;
     std::int64_t elapsed_ms{0};
     std::vector<std::string> warnings;
+    // `artifacts.svg` (facultatif) : dessin vectoriel du backend, relatif à `job_dir`, dont la
+    // vue couvre exactement l'image source (unlimited-svg). Un client qui l'ignore reste valide.
+    std::optional<std::string> svg_artifact;
+    // `quality` (facultatif) : fidélité du dessin rendu à l'image source, mesurée par le backend
+    // (écart CIELAB moyen, part de l'image mal redessinée). Jamais synthétisée côté client.
+    std::optional<double> mean_delta_e;
+    std::optional<double> bad_fraction;
 };
 
 struct Prompt {
@@ -113,6 +120,9 @@ struct ProgressMsg {
     std::string id;
     std::string stage;
     std::optional<double> fraction;
+    // Aperçu du résultat en cours (PNG relatif à `job_dir`), facultatif : un backend qui dessine
+    // progressivement (unlimited-svg) le rafraîchit pendant la génération.
+    std::optional<std::string> preview;
 };
 struct CancelledMsg {
     std::string id;

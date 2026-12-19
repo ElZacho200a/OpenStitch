@@ -24,10 +24,14 @@ class Cancelled(Exception):
 class Context:
     request_id: str
     cancel_event: threading.Event
-    _progress: Callable[[str, float | None], None]
+    _progress: Callable[..., None]
 
-    def progress(self, stage: str, fraction: float | None = None) -> None:
-        self._progress(stage, fraction)
+    def progress(self, stage: str, fraction: float | None = None, preview: str | None = None) -> None:
+        """`preview` : image d'apercu (PNG relatif a `job_dir`) du resultat en cours de calcul."""
+        if preview is None:
+            self._progress(stage, fraction)
+        else:
+            self._progress(stage, fraction, preview)
 
     def check_cancelled(self) -> None:
         if self.cancel_event.is_set():

@@ -4,6 +4,11 @@
 #include "segmentation_settings.hpp"
 #include "task_pump.hpp"
 
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 
 #include <QColor>
@@ -14,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 
 #include "ai_segmentation_service.hpp"
 #include "openstitch/ai_segmentation/backend_registry.hpp"
@@ -234,6 +240,18 @@ ImageController::ImageController(StudioController& studio, QObject* parent)
     refreshTimer_.setSingleShot(true);
     refreshTimer_.setInterval(0);
     connect(&refreshTimer_, &QTimer::timeout, this, [this] { refreshNow(); });
+    aiProgressTimer_.setInterval(500);
+    connect(&aiProgressTimer_, &QTimer::timeout, this, [this] {
+        for (const auto& info : tasks_.running()) {
+            if (info.id != aiRunTask_) {
+                continue;
+            }
+            const auto base = tr("Segmentation par IA");
+            setBusy(true, info.total > 0
+                              ? tr("%1 — %2 %").arg(base).arg(info.done * 100 / info.total)
+                              : tr("%1 — préparation du modèle").arg(base));
+        }
+    });
     token_ = studio_.session().subscribe([this](ChangeKind kind) {
         const auto source = studio_.session().project().imageSourceId();
         if (kind == ChangeKind::Replaced || source != observedImageSource_) {
@@ -900,18 +918,55 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     const auto revision = session.revision();
     const ObjectId target = snapshot->imageSourceId();
     const bool classicalOnly = request.engine == desktop_v2::kAiEngineClassical;
+    // « Vecteurs » : un backend qui rend un dessin (unlimited-svg) est importé en objets ; les
+    // autres, et tout échec de l'import, retombent sur les régions.
+    const bool toVectors =
+        options.value(QStringLiteral("destination")).toString() == QLatin1String("vectors");
+    const double mmPerPx = snapshot->imageSource().mm_per_px.value;
+    const int maxThreads =
+        std::clamp(static_cast<int>(numberOr(options, "max_threads", 12)), 0, 256);
     const auto label =
         classicalOnly ? tr("Segmentation couleur (CIELAB)") : tr("Segmentation par IA");
     aiBusy_ = true;
     emit aiChanged();
     setBusy(true, label);
+    if (!classicalOnly) {
+        aiProgressTimer_.start();
+        // Aperçu progressif : écrit dans un fichier temporaire propre à chaque image reçue (le
+        // nom change, QML ne garde pas une ancienne version en cache), sur le fil de l'interface.
+        request.on_preview = [this](std::vector<std::uint8_t> png) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, png = std::move(png)] {
+                    if (!aiBusy_) {
+                        return;
+                    }
+                    const QString path = QDir::temp().filePath(
+                        QStringLiteral("openstitch-ai-preview-%1.png").arg(++aiPreviewCount_ % 2));
+                    QFile file(path);
+                    if (file.open(QIODevice::WriteOnly)) {
+                        file.write(reinterpret_cast<const char*>(png.data()),
+                                   static_cast<qint64>(png.size()));
+                        file.close();
+                        aiPreview_ = QUrl::fromLocalFile(path);
+                        aiPreview_.setQuery(QStringLiteral("n=%1").arg(aiPreviewCount_));
+                        emit aiPreviewChanged();
+                    }
+                },
+                Qt::QueuedConnection);
+        };
+    }
     aiRunTask_ = tasks_.submit<desktop_v2::AiSegmentationOutcome>(
         label.toStdString(),
         [snapshot, request](const TaskContext& task) -> Result<desktop_v2::AiSegmentationOutcome> {
             return desktop_v2::segmentWithAi(snapshot->imageSource(), request, task);
         },
-        [this, revision, target](Result<desktop_v2::AiSegmentationOutcome>&& result) {
+        [this, revision, target, toVectors, mmPerPx,
+         maxThreads](Result<desktop_v2::AiSegmentationOutcome>&& result) {
+            aiProgressTimer_.stop();
             aiRunTask_ = 0;
+            aiPreview_.clear();
+            emit aiPreviewChanged();
             aiBusy_ = false;
             setBusy(false);
             emit aiChanged();
@@ -931,6 +986,13 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
                 return;
             }
             auto outcome = std::move(*result);
+            QString vectorRefusal;
+            if (toVectors && !outcome.svg_layers.empty()) {
+                vectorRefusal = importAiDrawing(outcome, mmPerPx, maxThreads);
+                if (vectorRefusal.isEmpty()) {
+                    return;
+                }
+            }
             const int regions = static_cast<int>(outcome.segmentation.region_count());
             auto command = std::make_unique<commands::CompositeCommand>("Segmenter l'image");
             command->add(std::make_unique<commands::SetSegmentationCommand>(
@@ -946,11 +1008,69 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
             if (!outcome.notice.empty()) {
                 text = fromUtf8(outcome.notice) + QStringLiteral(" ") + text;
             }
+            if (toVectors) {
+                text +=
+                    outcome.svg_layers.empty()
+                        ? tr(" Ce moteur ne rend pas de dessin vectoriel : résultat en régions.")
+                        : tr(" Import en vecteurs impossible (%1) : résultat en régions.")
+                              .arg(vectorRefusal);
+            }
             // Un repli (backend demandé mais indisponible) reste visible comme avertissement.
             setMessage(text, false);
             emit segmentationAppliedToLayer(target);
             emit segmentationApplied(regionCount());
         });
+}
+
+QString ImageController::importAiDrawing(const desktop_v2::AiSegmentationOutcome& outcome,
+                                         double mmPerPx, int maxThreads) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path file =
+        fs::temp_directory_path(ec) /
+        ("openstitch-ai-drawing-" + std::to_string(studio_.session().revision()) + ".svg");
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << outcome.svg_layers;
+        if (!out) {
+            return tr("fichier temporaire impossible à écrire");
+        }
+    }
+    // Vue du dessin = image de travail : même largeur physique, centrée sur l'origine comme elle.
+    QJsonObject op{{QStringLiteral("op"), QStringLiteral("import_svg")},
+                   {QStringLiteral("file"), QString::fromStdString(file.generic_string())},
+                   {QStringLiteral("stitch_type"), QStringLiteral("auto")},
+                   {QStringLiteral("layers"), QStringLiteral("flatten")},
+                   {QStringLiteral("clip_to_view"), true},
+                   {QStringLiteral("drop_background"), true},
+                   {QStringLiteral("width_mm"), outcome.working_width * mmPerPx},
+                   // Les nuances d'un même aplat (dégradés du modèle) deviennent un seul fil.
+                   {QStringLiteral("merge_distance"), 3.0},
+                   {QStringLiteral("max_colors"), maxThreads},
+                   {QStringLiteral("name"), fromUtf8(outcome.engine_label)}};
+    const QJsonObject batch{{QStringLiteral("schema"), QStringLiteral("openstitch.batch/1")},
+                            {QStringLiteral("operations"), QJsonArray{op}}};
+    auto& session = studio_.session();
+    const auto before = session.project().vector_objects.size();
+    const auto applied =
+        session.applyBatch(QJsonDocument(batch).toJson(QJsonDocument::Compact).toStdString(),
+                           "Importer le dessin IA en objets");
+    fs::remove(file, ec);
+    if (!applied.committed) {
+        const auto& r = applied.report;
+        return r.error_message.empty() ? tr("import refusé") : fromUtf8(r.error_message);
+    }
+    const auto created = session.project().vector_objects.size() - before;
+    QString text = tr("%1 : dessin importé en %2 objets vectoriels colorés, formes superposées "
+                      "découpées (Ctrl+Z pour annuler).")
+                       .arg(fromUtf8(outcome.engine_label))
+                       .arg(static_cast<int>(created));
+    if (!outcome.notice.empty()) {
+        text = fromUtf8(outcome.notice) + QStringLiteral(" ") + text;
+    }
+    setMessage(text, false);
+    emit aiDrawingImported(static_cast<int>(created));
+    return {};
 }
 
 void ImageController::cancelTask() {
