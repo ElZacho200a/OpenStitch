@@ -10,9 +10,12 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <unordered_map>
+#include <variant>
 
+#include "openstitch/stitch_analysis/color_blocks.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/stitch_render/segments.hpp"
 
@@ -22,6 +25,7 @@ struct ViewController::SimData {
     std::shared_ptr<const document::Project> project;
     std::shared_ptr<const stitch::StitchSequence> sequence;
     SimulationMarks marks;
+    QVariantList tracks;
     std::set<std::uint64_t> visible;
     bool imported{false};
     std::vector<OverlayJump> jumps;
@@ -511,13 +515,15 @@ void ViewController::centerOnModel(double xMm, double yMm) {
 void ViewController::onSceneChanged() {
     const PerfScope perf("view.onSceneChanged");
     const auto& scene = studio_.scene();
-    if (!scene) {
+    // Never apply offsets from the previous sequence to the new canvas while
+    // its simulation data is still being prepared.
+    if (!scene || (sim_ && sim_->revision != scene->revision)) {
         sim_.reset();
+        stopSimulation();
+        emit scoreChanged();
+    }
+    if (!scene) {
         tasks_.cancelAll();
-        if (playing_) {
-            pause();
-        }
-        emit simChanged();
         return;
     }
     rebuildSimData();
@@ -630,6 +636,34 @@ void ViewController::rebuildSimData() {
             }
             data->stitchesBefore.push_back(stitches);
             data->segmentsBefore.push_back(segments);
+            // Same boundaries as the colour film, including stops and repeated threads.
+            // Positions count machine commands; the label counts needle penetrations only.
+            // A thread keeps its lane when it returns. A catalogue reference is
+            // distinct from a free RGB colour, even when both look identical.
+            using Thread = std::variant<thread_palette::ThreadKey, std::array<std::uint8_t, 3>>;
+            std::map<Thread, int> lanes;
+            for (const auto& block : stitch_analysis::color_blocks(*project, *data->sequence)) {
+                const auto count =
+                    data->stitchesBefore[block.end] - data->stitchesBefore[block.start];
+                if (!count) {
+                    continue;
+                }
+                const QColor color(block.rgb[0], block.rgb[1], block.rgb[2]);
+                const auto& key = block.thread_key;
+                const auto lane = lanes
+                                      .try_emplace(key ? Thread{*key} : Thread{block.rgb},
+                                                   static_cast<int>(lanes.size()))
+                                      .first->second;
+                const auto label = key ? QString::fromStdString(key->chart_id + " " + key->code)
+                                       : color.name().toUpper();
+                data->tracks.append(QVariantMap{{"color", color},
+                                                {"lane", lane},
+                                                {"label", label},
+                                                {"start", static_cast<int>(block.start)},
+                                                {"end", static_cast<int>(block.end)},
+                                                {"firstStitch", data->stitchesBefore[block.start]},
+                                                {"stitches", count}});
+            }
             return std::shared_ptr<const SimData>(std::move(data));
         },
         [this, revision](Result<std::shared_ptr<const SimData>>&& result) {
@@ -638,10 +672,48 @@ void ViewController::rebuildSimData() {
                 return;
             }
             sim_ = std::move(*result);
+            soloTrack_ = -1;
             position_ = std::min<std::size_t>(position_, sim_->sequence->commands.size());
             publish();
+            emit scoreChanged();
             emit simChanged();
         });
+}
+
+QVariantList ViewController::scoreTracks() const {
+    return sim_ ? sim_->tracks : QVariantList{};
+}
+
+int ViewController::scorePosition() const {
+    return sim_ && simActive_ ? static_cast<int>(sim_->stitchesBefore[position_]) : 0;
+}
+
+void ViewController::seekScore(int stitches) {
+    if (!sim_) {
+        return;
+    }
+    pause();
+    const auto& prefix = sim_->stitchesBefore;
+    const auto target = static_cast<std::uint32_t>(std::max(0, stitches));
+    if (target >= prefix.back()) {
+        goTo(sim_->sequence->commands.size());
+        return;
+    }
+    // At a colour boundary skip non-sewing commands up to the next penetration.
+    const auto next = std::upper_bound(prefix.begin(), prefix.end(), target);
+    goTo(target == 0 ? 0 : static_cast<std::size_t>(next - prefix.begin() - 1));
+}
+
+void ViewController::isolateTrack(int index) {
+    if (!sim_ || index < 0 || index >= sim_->tracks.size()) {
+        return;
+    }
+    pause();
+    soloTrack_ = index;
+    simActive_ = true;
+    position_ = sim_->tracks.at(index).toMap().value("end").toUInt();
+    publish();
+    emit simChanged();
 }
 
 int ViewController::simTotal() const {
@@ -662,9 +734,10 @@ void ViewController::goTo(std::size_t position) {
         return;
     }
     position = std::min(position, sim_->sequence->commands.size());
-    if (position == position_ && simActive_) {
+    if (position == position_ && simActive_ && soloTrack_ < 0) {
         return;
     }
+    soloTrack_ = -1;
     position_ = position;
     simActive_ = true;
     publish();
@@ -677,6 +750,7 @@ void ViewController::startSimulation() {
                            : QStringLiteral("Rien à simuler : ouvrez une broderie"));
         return;
     }
+    soloTrack_ = -1;
     simActive_ = true;
     position_ = 0;
     publish();
@@ -685,6 +759,7 @@ void ViewController::startSimulation() {
 
 void ViewController::stopSimulation() {
     pause();
+    soloTrack_ = -1;
     simActive_ = false;
     position_ = sim_ ? sim_->sequence->commands.size() : 0;
     publish();
@@ -694,6 +769,10 @@ void ViewController::stopSimulation() {
 void ViewController::play() {
     if (!sim_) {
         return;
+    }
+    if (soloTrack_ >= 0) {
+        position_ = sim_->tracks.at(soloTrack_).toMap().value("start").toUInt();
+        soloTrack_ = -1;
     }
     if (!simActive_ || position_ >= sim_->sequence->commands.size()) {
         position_ = 0;
@@ -867,8 +946,9 @@ void ViewController::publish() {
     // The realistic raster replaces the flat stitches while it is on; the canvas keeps its
     // geometry untouched so switching back is instantaneous.
     const auto realistic = images_.find(QStringLiteral("realistic"));
-    overlays->showStitches = layerStitches_ && realistic == images_.end();
-    if (realistic != images_.end()) {
+    const bool useRaster = !simActive_ && realistic != images_.end();
+    overlays->showStitches = layerStitches_ && !useRaster;
+    if (useRaster) {
         overlays->images.push_back(realistic->second);
     }
     overlays->showHoop = layerHoop_;
@@ -892,13 +972,17 @@ void ViewController::publish() {
         }
     }
     overlays->markers = markers_;
-    if (layerJumps_ && sim_) {
+    if (layerJumps_ && sim_ && soloTrack_ < 0) {
         overlays->jumps = sim_->jumps;
     }
-    if (layerTrims_ && sim_) {
+    if (layerTrims_ && sim_ && soloTrack_ < 0) {
         overlays->trims = sim_->trims;
     }
     overlays->visibleSegments = simActive_ ? segmentsAt(position_) : CanvasOverlays::all;
+    if (soloTrack_ >= 0) {
+        overlays->firstSegment =
+            segmentsAt(sim_->tracks.at(soloTrack_).toMap().value("start").toUInt());
+    }
     overlays->realistic = realistic_ && realisticOnGpu();
     overlays->realisticStyle = realisticStyle_;
     canvas_->setOverlays(std::move(overlays));
