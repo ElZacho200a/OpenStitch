@@ -10,7 +10,7 @@ couvert par un test automatisé de ce lot ; rien n'est revendiqué sans test.
 Studio a **un** canevas de rendu (`GpuCanvas`, `canvas_renderer.cpp`) monté par quatre espaces de
 travail (`qml/spaces/SpaceHost.qml`, Ctrl+1 à Ctrl+4). Chaque espace déclare les couches de rendu
 qu'il affiche (`canvasLayers`). La simulation n'est pas un espace : c'est un mode de l'espace Points
-ouvert depuis le hub Vue (`ViewPanel.qml`, `SimulationBar.qml`, Ctrl+L).
+porté par la partition de couture (`ViewPanel.qml`, `StitchScore.qml`, Ctrl+L).
 
 | Canevas / mode | Fichiers | Couches affichées | Notion de calque aujourd'hui |
 |---|---|---|---|
@@ -18,7 +18,7 @@ ouvert depuis le hub Vue (`ViewPanel.qml`, `SimulationBar.qml`, Ctrl+L).
 | Segmentation | `SegmentationSpace.qml`, `segmentation_space_controller.*`, `layers/region_layer.*` | source (option), régions, contours | même sélecteur ; « Segmenter tous les calques » ; opacité des régions |
 | Vecteurs | `VectorSpace.qml`, `vector_space_controller.*`, `layers/vector_layer.*` | formes | même sélecteur ; onglet Calques (`LayerPanel` + `ObjectTree`) ; « Vectoriser les N calques segmentés » |
 | Points | `PointsSpace.qml`, `points_space_controller.*`, `PointsObjectsPanel.qml` | points, sélection | `LayerPanel` + arbre ; filtres d'affichage par objet |
-| Simulation (mode de Points) | `ViewPanel.qml`, `SimulationBar.qml`, `RealisticToggle.qml` | points cousus progressivement, rendu réaliste | aucune : simule tout ce qui est visible |
+| Simulation (mode de Points) | `ViewPanel.qml`, `StitchScore.qml`, `RealisticToggle.qml` | points cousus progressivement, rendu réaliste | aucune : simule tout ce qui est visible |
 
 ## 2. Modèle de calques
 

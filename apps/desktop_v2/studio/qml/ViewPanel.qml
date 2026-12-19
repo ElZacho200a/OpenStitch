@@ -17,8 +17,13 @@ Item {
     // Multi-key commands (simulation, realistic view) remain window-wide.
     readonly property bool canvasShortcutsEnabled: active && canvasItem !== undefined
                                                    && canvasItem !== null && canvasItem.activeFocus
-    // "", "view", "threads", "analysis"
+    // "", "view", "threads", "analysis", "score"
     property string openPanel: ""
+    readonly property bool scoreOpen: active && openPanel === "score"
+    readonly property bool scoreAvailable: scoreOpen || (ready && view.scoreTracks.length > 0)
+    onScoreOpenChanged: {
+        if (!scoreOpen && ready && view.simActive) view.stopSimulation()
+    }
     // Strict millimetre parser: rejects partial input such as "2mm" and supports
     // a comma decimal separator for French keyboard layouts.
     function parseMm(text) {
@@ -71,7 +76,7 @@ Item {
             Shortcut { sequence: "1"; enabled: hub.canvasShortcutsEnabled; onActivated: view.zoomActualSize() }
             Shortcut { sequence: "Shift+F"; enabled: hub.canvasShortcutsEnabled; onActivated: view.zoomSelection() }
             Shortcut { sequence: "Alt+Left"; enabled: hub.active; onActivated: view.zoomPreviousView() }
-            Shortcut { sequence: "Ctrl+L"; enabled: hub.active; onActivated: view.simActive ? view.stopSimulation() : view.startSimulation() }
+            Shortcut { sequence: "Ctrl+L"; enabled: hub.active && hub.scoreAvailable; onActivated: hub.toggle("score") }
             Shortcut { sequence: "Ctrl+Shift+T"; enabled: hub.active; onActivated: view.toggleRealistic() }
 
             // Rulers (model mm, Y up). At most ~60 labels, rebuilt on view change only.
@@ -116,7 +121,7 @@ Item {
                 StudioButton { objectName: "viewPanelButton"; text: qsTr("Vue"); checkable: true; checked: hub.openPanel === "view"; onClicked: hub.toggle("view") }
                 StudioButton { objectName: "threadsPanelButton"; text: qsTr("Fils"); checkable: true; checked: hub.openPanel === "threads"; onClicked: hub.toggle("threads") }
                 StudioButton { objectName: "analysisPanelButton"; text: qsTr("Analyse"); checkable: true; checked: hub.openPanel === "analysis"; onClicked: hub.toggle("analysis") }
-                StudioButton { objectName: "simulationButton"; text: qsTr("Simulation"); shortcutLabel: "Ctrl+L"; checkable: true; checked: view.simActive; enabled: view.simReady; onClicked: view.simActive ? view.stopSimulation() : view.startSimulation() }
+                StudioButton { objectName: "scoreButton"; text: qsTr("Partition"); shortcutLabel: "Ctrl+L"; checkable: true; checked: hub.scoreOpen; enabled: hub.scoreAvailable; onClicked: hub.toggle("score") }
                }
               }
             }
@@ -124,7 +129,7 @@ Item {
             Rectangle {
                 id: drawer
                 objectName: "viewDrawer"
-                readonly property bool opened: hub.openPanel !== ""
+                readonly property bool opened: hub.openPanel !== "" && hub.openPanel !== "score"
                 visible: opened || opacity > 0
                 enabled: opened
                 opacity: opened ? 1 : 0
@@ -464,14 +469,25 @@ Item {
                 }
             }
 
-            SimulationBar {
-                visible: view.simActive
-                anchors.left: parent.left
-                anchors.leftMargin: 18
+            // Points hosts the same score in its thread strip. The other spaces
+            // have only the canvas toolbar, so keep the score at its lower edge.
+            Loader {
+                active: hub.toolbarVisible && hub.scoreOpen
+                anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 66
-                width: Math.min(760, parent.width - 36)
-                controller: view
+                anchors.bottomMargin: 8
+                width: Math.max(0, parent.width - 16)
+                sourceComponent: StudioCard {
+                    implicitHeight: embeddedScore.preferredHeight
+                    MouseArea { anchors.fill: parent }
+                    StitchScore {
+                        id: embeddedScore
+                        anchors.fill: parent
+                        controller: view
+                        maxHeight: Math.max(150, inner.height * 0.55)
+                        onDismissed: hub.openPanel = ""
+                    }
+                }
             }
         }
     }

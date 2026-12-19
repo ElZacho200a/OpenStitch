@@ -106,7 +106,7 @@ set(studio_qml_files
     qml/CanvasContextMenu.qml qml/HoopPopover.qml qml/TransformHandles.qml qml/EditBar.qml qml/FilePanel.qml
     qml/Inspector.qml qml/ParamField.qml qml/ParamSection.qml qml/RecipeCatalog.qml
     qml/DockPanel.qml qml/DockPanelRegistry.qml
-    qml/ViewPanel.qml qml/SimulationBar.qml qml/AnalysisPanel.qml qml/ThreadPanel.qml
+    qml/ViewPanel.qml qml/StitchScore.qml qml/AnalysisPanel.qml qml/ThreadPanel.qml
     qml/PreparePanel.qml qml/ImagePrepSection.qml qml/SegmentationSection.qml qml/SegmentationPalette.qml
     qml/RegionTools.qml qml/ThreadColorDialog.qml qml/AiSection.qml qml/CompanionPanel.qml qml/PreferencesDialog.qml
     qml/HelpDialog.qml qml/ShortcutsSheet.qml
@@ -123,6 +123,7 @@ list(APPEND studio_qml_files qml/spaces/segmentation/SegmentationPanels.qml qml/
     qml/spaces/segmentation/RegionContextMenu.qml)
 list(APPEND studio_qml_files
     qml/spaces/points/PointsToolRail.qml qml/spaces/points/PointsPanelBar.qml
+    qml/spaces/points/SelectionBar.qml
     qml/spaces/points/PointsOptionsBar.qml qml/spaces/points/PointsObjectsPanel.qml)
 
 add_executable(openstitch_v2_studio WIN32 main.cpp)

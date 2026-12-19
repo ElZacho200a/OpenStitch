@@ -382,7 +382,9 @@ struct GeometryRoot : QSGNode {
     }
 };
 
-void applySimulation(GeometryRoot& root, const Vertices& vertices, std::size_t visibleSegments) {
+void applySimulation(GeometryRoot& root, const Vertices& vertices, const CanvasOverlays& overlays) {
+    const auto visibleSegments = overlays.visibleSegments;
+    const auto first = overlays.firstSegment * 6;
     auto& st = root.stitches;
     clearChildren(*st.tail);
     const std::size_t shown = visibleSegments == CanvasOverlays::all
@@ -390,11 +392,13 @@ void applySimulation(GeometryRoot& root, const Vertices& vertices, std::size_t v
                                   : std::min(vertices.size(), visibleSegments * 6);
     for (std::size_t i = 0; i < st.batches.size(); ++i) {
         const std::size_t begin = i * kBatchVertices;
-        const bool full = begin + kBatchVertices <= shown;
+        const auto start = std::max(begin, first);
+        const auto end = std::min(begin + kBatchVertices, shown);
+        const bool full = begin >= first && begin + kBatchVertices <= shown;
         st.batches[i]->setOpacity(full ? 1.0 : 0.0);
-        if (!full && begin < shown) {
-            const Vertices prefix(vertices.begin() + static_cast<std::ptrdiff_t>(begin),
-                                  vertices.begin() + static_cast<std::ptrdiff_t>(shown));
+        if (!full && start < end) {
+            const Vertices prefix(vertices.begin() + static_cast<std::ptrdiff_t>(start),
+                                  vertices.begin() + static_cast<std::ptrdiff_t>(end));
             appendGeometry(*st.tail, prefix);
         }
     }
@@ -592,6 +596,7 @@ struct RealisticLayer : QSGOpacityNode {
     std::shared_ptr<const StudioSceneSnapshot> builtScene;
     RealisticStyle builtStyle;
     std::size_t shownSegments{std::numeric_limits<std::size_t>::max()};
+    std::size_t firstSegment{0};
     bool built{false};
     RealisticLayer() {
         appendChildNode(fabric);
@@ -678,23 +683,26 @@ void buildRealistic(RealisticLayer& layer,
 // Simulation : tranches entières visibles ou non ; la tranche du curseur est redessinée en
 // préfixe dans la queue.
 void applyRealisticSimulation(RealisticLayer& layer, const StudioSceneSnapshot& scene,
-                              const RealisticStyle& style, std::size_t visibleSegments,
+                              const RealisticStyle& style, const CanvasOverlays& overlays,
                               QQuickWindow& window, const ThreadMaterialProvider& materials) {
     const std::size_t total = scene.segments.size();
-    const std::size_t shown =
-        visibleSegments == CanvasOverlays::all ? total : std::min(total, visibleSegments);
-    if (layer.shownSegments == shown) {
+    const auto shown = std::min(total, overlays.visibleSegments);
+    if (layer.shownSegments == shown && layer.firstSegment == overlays.firstSegment) {
         return;
     }
+    layer.firstSegment = overlays.firstSegment;
     layer.shownSegments = shown;
     clearChildren(*layer.tail);
     for (std::size_t i = 0; i < layer.chunks.size(); ++i) {
         const auto& chunk = layer.chunks[i];
-        const bool full = chunk.first + chunk.count <= shown;
+        const auto start = std::max(chunk.first, overlays.firstSegment);
+        const auto end = std::min(chunk.first + chunk.count, shown);
+        const bool full =
+            chunk.first >= overlays.firstSegment && chunk.first + chunk.count <= shown;
         layer.chunkNodes[i]->setOpacity(full ? 1.0 : 0.0);
-        if (!full && chunk.first < shown) {
-            const std::size_t count = shown - chunk.first;
-            const std::span<const StudioSegment> part(scene.segments.data() + chunk.first, count);
+        if (!full && start < end) {
+            const std::size_t count = end - start;
+            const std::span<const StudioSegment> part(scene.segments.data() + start, count);
             const auto rgb = layer.runs[chunk.run].rgb;
             if (style.shadow > 0.0 && materials.interleavesShadows()) {
                 std::vector<RealisticVertex> both(count * kInterleavedVerticesPerSegment);
@@ -801,7 +809,7 @@ public:
             root->frame->setOpacity(overlays.showHoop ? 1.0 : 0.0);
             root->stitches.all->setOpacity(overlays.showStitches ? 1.0 : 0.0);
             if (state.scene && state.layers.stitches) {
-                applySimulation(*root, state.scene->vertices, overlays.visibleSegments);
+                applySimulation(*root, state.scene->vertices, overlays);
             }
         }
         // Les formes vectorielles sont des triangles en mm scène : la matrice de la caméra les
@@ -906,8 +914,8 @@ private:
             result.realisticMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
         }
         if (want && (result.realisticBuilt || dirty.geometry || overlayDirty)) {
-            applyRealisticSimulation(layer, *state.scene, overlays.realisticStyle,
-                                     overlays.visibleSegments, window, materialProvider());
+            applyRealisticSimulation(layer, *state.scene, overlays.realisticStyle, overlays, window,
+                                     materialProvider());
         }
         layer.setOpacity(want && overlays.showStitches ? 1.0 : 0.0);
         if (want) {
@@ -1019,7 +1027,7 @@ public:
                 overlays.showStitches && state.layers.stitches
                     ? std::min(state.scene->segments.size(), overlays.visibleSegments)
                     : std::size_t{0};
-            for (std::size_t i = 0; i < shown; ++i) {
+            for (std::size_t i = overlays.firstSegment; i < shown; ++i) {
                 const auto& s = state.scene->segments[i].thread;
                 pen.setColor(QColor(s.rgb[0], s.rgb[1], s.rgb[2]));
                 painter.setPen(pen);

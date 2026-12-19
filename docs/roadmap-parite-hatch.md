@@ -2667,6 +2667,7 @@ Aujourd'hui : lecture/pause, curseur, compteur, repère d'aiguille (~60 pas/s).
 
 ### HP-SIM-002 — Navigation par objet / couleur / point [P1] — ◐ Partiel (2026-10-25)
 - Livré (2026-10-25) : Barre `SimulationNavBar` : point ◀/▶, objet ⏮/⏭ (met en pause), ajoutée au menu des barres.
+- Livré (2026-12-19, Studio) : partition de couture (Ctrl+L) : une piste par fil, un segment par passage, isolation d'un passage, navigation par point / objet / couleur / calque / motif, clic et glisser sur la règle. Reste : recette Studio par l'utilisateur.
 - Hatch : Stitch Player : sauter à l'objet ou à la couleur suivant(e) /
   précédent(e), pas à pas avant/arrière.
 
@@ -5057,3 +5058,4 @@ ouvrant le lot (§0.1).
 | 2026-12-07 | Claude (outillage build) | Roadmap : aucune entrée de parité concernée. `scripts/worktree-seed-build.ps1` va au bout sous Windows PowerShell 5.1 : le stderr de `cmake` n’interrompt plus le seed avant le renommage des `.tlog` (seul le code de sortie compte), et la taille de la source est affichée avant la copie. |
 | 2026-12-10 | Claude (filtres de la segmentation) | HP-UX-065 : l'espace Segmentation filtre l'affichage des regions (interrupteur, couleur, plage d'aire en mm2) ; le canevas et la liste suivent, une region masquee n'est pas selectionnable, et regler un filtre ferme l'apercu en direct qui recouvrait les regions. Vue seule. Statuts inchanges. |
 | 2026-12-11 | Claude (panneaux coupés à droite) | HP-UX-065 (statut inchangé) : les panneaux « Vue » et Segmentation (onglets Segmentation, Régions, IA) ne coupent plus leurs contrôles. Cause : un enfant incompressible (rangée, libellé de case, titre de section) élargissait toute la colonne. Cases et titres passent à la ligne, les rangées se replient ; QTest de largeur à 340 et 280 px. Pas de recette Studio ni les autres panneaux vérifiés. |
+| 2026-12-19 | Claude (partition de couture, Studio) | HP-SIM-002 (statut inchangé, ◐) : la barre de simulation est remplacée par la partition de couture (une piste par fil, isolation d’un passage, navigation). HP-UX : barre de réglages rapides sur la sélection d’un objet (couleur, type, écart, angle), mêmes commandes annulables que l’inspecteur. Recette Studio à faire. |

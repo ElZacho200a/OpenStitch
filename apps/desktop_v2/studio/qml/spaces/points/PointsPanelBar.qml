@@ -5,7 +5,7 @@ import "../.."
 
 // Barre compacte des panneaux de l'espace « Points » : réglages par type de point à gauche
 // (Satin, Fondu, Retouche, Tirage, Appliqué, Script), affichage à droite (Réaliste, Vue, Fils, Analyse,
-// Simulation). Un seul panneau latéral est ouvert à la fois : l'espace ferme le hub frère dès
+// Partition). Un seul panneau latéral est ouvert à la fois : l'espace ferme le hub frère dès
 // qu'un hub ouvre un panneau. Étroite, la barre ne garde que les icônes (infobulles).
 Rectangle {
     id: bar
@@ -74,7 +74,19 @@ Rectangle {
         Tab { objectName: "viewPanelButton"; visible: bar.viewHub.ready; iconName: "view"; text: bar.label(qsTr("Vue")); tooltip: qsTr("Vue : filtres, calques, grille, zoom"); checked: bar.viewHub.openPanel === "view"; onClicked: bar.viewHub.toggle("view") }
         Tab { objectName: "threadsPanelButton"; visible: bar.viewHub.ready; iconName: "thread"; text: bar.label(qsTr("Fils")); tooltip: qsTr("Fils et ordre des couleurs"); checked: bar.viewHub.openPanel === "threads"; onClicked: bar.viewHub.toggle("threads") }
         Tab { objectName: "analysisPanelButton"; visible: bar.viewHub.ready; iconName: "analysis"; text: bar.label(qsTr("Analyse")); tooltip: qsTr("Analyse de la broderie"); checked: bar.viewHub.openPanel === "analysis"; onClicked: bar.viewHub.toggle("analysis") }
-        Tab { objectName: "simulationButton"; visible: bar.viewHub.ready; iconName: "play"; text: bar.label(qsTr("Simulation")); shortcutLabel: "Ctrl+L"; showShortcutLabel: false; tooltip: qsTr("Simulation de la couture"); checked: bar.vw !== null && bar.vw.simActive; enabled: bar.vw !== null && bar.vw.simReady; onClicked: bar.vw.simActive ? bar.vw.stopSimulation() : bar.vw.startSimulation() }
+        Tab {
+            objectName: "scoreButton"
+            visible: bar.viewHub.ready
+            iconName: "list"
+            text: bar.labelSettings(qsTr("Partition"))
+            tooltip: qsTr("Partition de couture : isoler un passage ou lire le motif")
+            shortcutLabel: "Ctrl+L"
+            showShortcutLabel: false
+            checked: bar.viewHub.openPanel === "score"
+            enabled: bar.viewHub.scoreAvailable
+            disabledReason: qsTr("Aucun point à lire")
+            onClicked: bar.viewHub.toggle("score")
+        }
         }
     }
     Rectangle { anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 1; color: Theme.divider }
