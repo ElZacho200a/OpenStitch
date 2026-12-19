@@ -261,6 +261,20 @@ Item {
                              || ["guide", "break", "guided"].indexOf(root.digitizeController.mode) < 0
                 }
 
+                Loader {
+                    id: selectionTools
+                    active: root.active && root.selectedCount === 1 && inspectorArea.active
+                            && (!root.toolController || root.toolController.activeTool === "select")
+                            && (!root.digitizeController || root.digitizeController.mode === "")
+                            && (root.openPanel === "" || root.openPanel === "score")
+                            && (typeof view === "undefined" || !view.simActive)
+                    sourceComponent: SelectionBar {
+                        canvas: spaceCanvas
+                        controller: inspectorPanel.ctl
+                        selectionId: studio.primarySelectionId
+                    }
+                }
+
                 CanvasContextMenu {
                     id: contextMenu
                     scriptAvailable: typeof selectionScript !== "undefined"
@@ -437,9 +451,22 @@ Item {
             StudioCard {
                 id: threadStrip
                 objectName: "pointsThreadStrip"
-                visible: swatches.count > 0
+                readonly property bool expanded: viewHub.scoreOpen
+                visible: swatches.count > 0 || expanded
                 Layout.fillWidth: true
-                implicitHeight: 52
+                implicitHeight: scoreLoader.item ? scoreLoader.item.preferredHeight : 52
+                Layout.minimumHeight: implicitHeight
+
+                Loader {
+                    id: scoreLoader
+                    anchors.fill: parent
+                    active: threadStrip.expanded
+                    sourceComponent: StitchScore {
+                        controller: view
+                        maxHeight: Math.max(150, Math.floor((root.height - pointsBars.height) * 0.55))
+                        onDismissed: viewHub.openPanel = ""
+                    }
+                }
 
                 // Chiffres utiles du motif, à droite des bobines.
                 Text {
@@ -448,7 +475,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: threadStrip.width >= 520
+                    visible: !threadStrip.expanded && threadStrip.width >= 520
                     text: qsTr("%1 objets · %2 fils").arg(studio.objects.length).arg(swatches.count)
                     color: Theme.muted
                     font.family: Theme.fontFamily
@@ -459,7 +486,11 @@ Item {
                     id: swatches
                     anchors.fill: parent
                     anchors.margins: 12
-                    anchors.rightMargin: stripStats.visible ? stripStats.width + 32 : 12
+                    anchors.leftMargin: scoreLoader.item ? scoreLoader.item.rackLeft : 12
+                    anchors.topMargin: threadStrip.expanded ? 13 : 12
+                    anchors.bottomMargin: threadStrip.expanded ? parent.height - 43 : 12
+                    anchors.rightMargin: threadStrip.expanded ? 2 * Theme.controlHeight + 24
+                                         : stripStats.visible ? stripStats.width + 32 : 12
                     orientation: ListView.Horizontal
                     boundsBehavior: Flickable.StopAtBounds
                     clip: true

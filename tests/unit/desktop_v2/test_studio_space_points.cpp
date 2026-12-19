@@ -214,6 +214,157 @@ private slots:
         QCOMPARE(list->property("contentY").toDouble(), top);
     }
 
+    void scoreIsolatesOnePassAndSeeksByCommand() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.session.applyBatch(batchAddRect({60, 0}, 20, 20), "B").committed);
+        QVERIFY(rig.session.applyBatch(batchAddRect({90, 0}, 20, 20), "C").committed);
+        const auto second = rig.session.project().embroidery_objects[1].id;
+        rig.session.execute(std::make_unique<commands::SetObjectThreadCommand>(
+            std::vector<ObjectId>{second}, std::nullopt, std::array<std::uint8_t, 3>{255, 0, 0}));
+        QTRY_COMPARE_WITH_TIMEOUT(rig.view.scoreTracks().size(), 3, 15000);
+        const auto tracks = rig.view.scoreTracks();
+        QCOMPARE(tracks[0].toMap()["color"], tracks[2].toMap()["color"]);
+        const auto history = rig.session.undoNames().size();
+        QVERIFY(press(rig.window, "scoreButton"));
+        QTRY_VERIFY(named(rig.window, "scoreSpool1"));
+        auto* score = named(rig.window, "stitchScore");
+        auto* canvas = rig.view.canvas();
+        QVERIFY(score && canvas);
+        QTRY_VERIFY(score->height() > 140);
+        auto* first = named(rig.window, "scoreSegment0");
+        auto* middle = named(rig.window, "scoreSegment1");
+        auto* last = named(rig.window, "scoreSegment2");
+        QVERIFY(first && middle && last);
+        QVERIFY(!named(rig.window, "scoreSpool2"));
+        QCOMPARE(first->parentItem(), last->parentItem());
+        QVERIFY(first->parentItem() != middle->parentItem());
+        QVERIFY(first->x() < middle->x() && middle->x() < last->x());
+        QTRY_VERIFY(canvas->mapToScene({0, canvas->height()}).y() <= score->mapToScene({0, 0}).y());
+        auto* shade = named(rig.window, "scoreShade1");
+        QVERIFY(shade);
+        QCOMPARE(shade->property("text").toString(), QStringLiteral("Rouge"));
+        const auto expanded = score->height();
+        QVERIFY(mouseClick(rig.window, "scoreFold"));
+        QTRY_VERIFY(score->height() < expanded);
+        QVERIFY(mouseClick(rig.window, "scoreFold"));
+        QTRY_COMPARE(score->height(), expanded);
+        auto* grip = named(rig.window, "scoreGrip");
+        QVERIFY(grip);
+        const auto start = grip->mapToScene({grip->width() / 2, 5}).toPoint();
+        QTest::mousePress(rig.window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(rig.window, start + QPoint(0, 25));
+        QTest::mouseRelease(rig.window, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 25));
+        QTRY_VERIFY(score->height() < expanded);
+        QVERIFY(score->setProperty("requestedHeight", 0));
+        QTRY_COMPARE(score->height(), expanded);
+        auto* needle = named(rig.window, "scoreNeedle");
+        QVERIFY(needle && needle->isVisible());
+        const auto initialX = needle->x();
+        QVERIFY(mouseClick(rig.window, "scoreRuler"));
+        QVERIFY(needle->x() > initialX);
+        const auto total = score->property("total").toInt();
+        QVERIFY(std::abs(rig.view.scorePosition() - total / 2) <= total / 100 + 1);
+        QVERIFY(mouseClick(rig.window, "scoreSpool1"));
+        QCOMPARE(rig.view.soloTrack(), 1);
+        QCOMPARE(rig.view.simPosition(), tracks[1].toMap()["end"].toInt());
+        const auto isolated = rig.view.canvas()->overlays();
+        QVERIFY(isolated->firstSegment > 0);
+        QVERIFY(isolated->visibleSegments > isolated->firstSegment);
+        QVERIFY(press(rig.window, "scoreStart"));
+        QCOMPARE(rig.view.simPosition(), tracks[1].toMap()["start"].toInt());
+        QCOMPARE(rig.view.canvas()->overlays()->visibleSegments, isolated->firstSegment);
+        QVERIFY(press(rig.window, "scorePlay"));
+        QVERIFY(rig.view.playing());
+        QVERIFY(press(rig.window, "scorePlay"));
+        QVERIFY(!rig.view.playing());
+        QVERIFY(press(rig.window, "scoreAll"));
+        QVERIFY(!rig.view.simActive());
+        QCOMPARE(rig.view.scorePosition(), 0);
+        QCOMPARE(needle->x(), initialX);
+        QVERIFY(mouseClick(rig.window, "scoreSegment2"));
+        QCOMPARE(score->property("passage").toInt(), 2);
+        QVERIFY(press(rig.window, "scoreStart"));
+        QCOMPARE(rig.view.simPosition(), tracks[2].toMap()["start"].toInt());
+        QVERIFY(press(rig.window, "scoreSpool0"));
+        QCOMPARE(rig.view.soloTrack(), 2);
+        QVERIFY(rig.view.canvas()->overlays()->firstSegment >= isolated->visibleSegments);
+        QVERIFY(press(rig.window, "scoreClose"));
+        QVERIFY(!rig.view.simActive());
+        QCOMPARE(rig.view.canvas()->overlays()->firstSegment, std::size_t{0});
+        QTest::keyClick(rig.window, Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(named(rig.window, "stitchScore"));
+        QTest::keyClick(rig.window, Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(!named(rig.window, "stitchScore"));
+        QCOMPARE(rig.session.undoNames().size(), history);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    void selectionBarEditsOneObjectAndStaysOutOfTheWay() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.session.applyBatch(batchAddRect({60, 0}, 20, 20), "B").committed);
+        const auto& objects = rig.session.project().embroidery_objects;
+        const auto first = objects[0].id.value;
+        const auto second = objects[1].id.value;
+        const auto shown = [&] {
+            auto* bar = named(rig.window, "pointsSelectionBar");
+            return bar && bar->isVisible();
+        };
+        QVERIFY(!shown());
+        rig.studio.selectObject(QString::number(first));
+        QTRY_VERIFY(shown());
+
+        // La barre reste dans le canevas et ne recouvre pas la sélection.
+        auto* bar = named(rig.window, "pointsSelectionBar");
+        auto* canvas = rig.view.canvas();
+        const QRectF box = bar->mapRectToItem(canvas, QRectF(0, 0, bar->width(), bar->height()));
+        QVERIFY(QRectF(0, 0, canvas->width(), canvas->height()).contains(box));
+        QVERIFY(!box.intersects(canvas->selectionRect()));
+
+        // Écart : une saisie validée est une seule étape d'annulation.
+        auto history = rig.session.undoNames().size();
+        const auto spacing = rig.inspector.field("row_spacing_mm")["text"].toString();
+        QVERIFY(mouseClick(rig.window, "selectionSpacing"));
+        QTest::keyClick(rig.window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(rig.window, Qt::Key_0);
+        QTest::keyClick(rig.window, Qt::Key_Period);
+        QTest::keyClick(rig.window, Qt::Key_8);
+        QTest::keyClick(rig.window, Qt::Key_Return);
+        QTRY_COMPARE(rig.session.undoNames().size(), history + 1);
+        QVERIFY(rig.inspector.field("row_spacing_mm")["text"].toString() != spacing);
+        rig.session.undo();
+        QTRY_COMPARE(named(rig.window, "selectionSpacing")->property("text").toString(), spacing);
+
+        // Couleur : le dialogue applique à l'objet visé.
+        history = rig.session.undoNames().size();
+        QTRY_VERIFY(shown());
+        QVERIFY(press(rig.window, "selectionColour"));
+        auto* dialog =
+            named(rig.window, "pointsSelectionBar")->findChild<QObject*>("selectionColourDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(dialog->setProperty("selectedColor", QColor(0, 128, 0)));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QTRY_COMPARE(rig.inspector.colour(), QStringLiteral("#008000"));
+        QCOMPARE(rig.session.undoNames().size(), history + 1);
+
+        // Fermeture : masquée jusqu'à la sélection suivante.
+        QTRY_VERIFY(shown());
+        QVERIFY(press(rig.window, "selectionDismiss"));
+        QVERIFY(!shown());
+        rig.studio.selectObject(QString::number(second));
+        QTRY_VERIFY(shown());
+
+        // Pendant la lecture, la barre disparaît.
+        QTRY_VERIFY(rig.view.simReady());
+        rig.view.startSimulation();
+        QTRY_VERIFY(!shown());
+        rig.view.stopSimulation();
+        QTRY_VERIFY(shown());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
     void threadStripSelectsMovesAndRecolors() {
         Rig rig;
         open(rig);

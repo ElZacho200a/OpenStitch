@@ -771,31 +771,39 @@ void StudioViewTest::mainQmlHostsEveryPanel() {
     QVERIFY(press(window, "checkHoopButton"));
     QVERIFY(!analysis.message().isEmpty());
 
-    // Simulation bar.
-    QTRY_VERIFY(named(window, "simulationButton")->isEnabled());
-    QVERIFY(press(window, "simulationButton"));
-    QVERIFY(view.simActive());
-    QTRY_VERIFY(named(window, "simNextStitch") != nullptr);
+    // One score for playback and navigation, initially showing the whole motif.
+    QVERIFY(!named(window, "simulationButton"));
+    QTRY_VERIFY(named(window, "scoreButton")->isEnabled());
+    QVERIFY(press(window, "scoreButton"));
+    QVERIFY(!view.simActive());
+    QTRY_VERIFY(named(window, "scoreNext") != nullptr);
     // F29-02: transport remains reachable on narrow canvases, and buttons
     // communicate the true bounds of the stitch sequence.
-    auto* simBar = named(window, "simulationBar");
-    auto* scroll = named(window, "simulationTransportScroll");
-    QVERIFY(simBar && scroll);
-    QVERIFY(simBar->setProperty("width", 420.0));
+    auto* score = named(window, "stitchScore");
+    auto* scroll = named(window, "scoreTransport");
+    auto* unit = named(window, "scoreUnit");
+    QVERIFY(score && scroll && unit);
+    QVERIFY(score->setProperty("width", 420.0));
     QTRY_VERIFY(scroll->property("contentWidth").toDouble() > scroll->width());
-    QTRY_VERIFY(!named(window, "simPrevStitch")->isEnabled());
-    QVERIFY(press(window, "simNextStitch"));
-    QCOMPARE(view.simPosition(), 1);
-    QVERIFY(press(window, "simPlayButton"));
+    QTRY_VERIFY(!named(window, "scorePrevious")->isEnabled());
+    QVERIFY(press(window, "scoreNext"));
+    QCOMPARE(view.scorePosition(), 1);
+    QVERIFY(press(window, "scorePrevious"));
+    QCOMPARE(view.scorePosition(), 0);
+    QVERIFY(unit->setProperty("currentIndex", 2));
+    QVERIFY(press(window, "scoreNext"));
+    QVERIFY(view.simPosition() > 0 && view.simPosition() < view.simTotal());
+    QVERIFY(press(window, "scorePlay"));
     QVERIFY(view.playing());
     view.advance(600'000);
     QCOMPARE(view.simPosition(), view.simTotal());
-    QTRY_VERIFY(!named(window, "simNextStitch")->isEnabled());
-    QTRY_VERIFY(!named(window, "simToEnd")->isEnabled());
-    view.setSimPosition(0);
-    QTRY_VERIFY(named(window, "simToEnd")->isEnabled());
-    QVERIFY(press(window, "simToEnd"));
-    QVERIFY(press(window, "simClose"));
+    QTRY_VERIFY(!named(window, "scoreNext")->isEnabled());
+    QVERIFY(unit->setProperty("currentIndex", 4));
+    QVERIFY(press(window, "scorePrevious"));
+    QCOMPARE(view.simPosition(), 0);
+    QVERIFY(press(window, "scoreNext"));
+    QCOMPARE(view.simPosition(), view.simTotal());
+    QVERIFY(press(window, "scoreClose"));
     QVERIFY(!view.simActive());
 
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));

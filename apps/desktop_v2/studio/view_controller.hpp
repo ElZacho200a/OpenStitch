@@ -58,6 +58,9 @@ class ViewController : public QObject {
     Q_PROPERTY(bool playing READ playing NOTIFY simChanged)
     Q_PROPERTY(int simPosition READ simPosition WRITE setSimPosition NOTIFY simChanged)
     Q_PROPERTY(int simTotal READ simTotal NOTIFY simChanged)
+    Q_PROPERTY(QVariantList scoreTracks READ scoreTracks NOTIFY scoreChanged)
+    Q_PROPERTY(int scorePosition READ scorePosition NOTIFY simChanged)
+    Q_PROPERTY(int soloTrack READ soloTrack NOTIFY simChanged)
     Q_PROPERTY(double simSpeed READ simSpeed WRITE setSimSpeed NOTIFY simChanged)
     Q_PROPERTY(int machineSpm READ machineSpm WRITE setMachineSpm NOTIFY simChanged)
     Q_PROPERTY(QString simTimeText READ simTimeText NOTIFY simChanged)
@@ -103,6 +106,11 @@ public:
 
     // --- Simulation --------------------------------------------------------------------------
     Q_INVOKABLE void startSimulation();
+    Q_INVOKABLE void isolateTrack(int index);
+    Q_INVOKABLE void seekScore(int stitches);
+    [[nodiscard]] int scorePosition() const;
+    [[nodiscard]] QVariantList scoreTracks() const;
+    [[nodiscard]] int soloTrack() const { return soloTrack_; }
     Q_INVOKABLE void stopSimulation();
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
@@ -179,6 +187,7 @@ signals:
     void changed();
     void displayChanged();
     void simChanged();
+    void scoreChanged();
     void messageChanged();
     void realisticChanged();     // bascule demandée par l'utilisateur
     void realisticModeChanged(); // chemin effectif (GPU / CPU) connu ou modifié
@@ -219,6 +228,7 @@ private:
     std::shared_ptr<const SimData> sim_;
     std::uint64_t simRevision_{0};
     bool simActive_{false};
+    int soloTrack_{-1};
     bool playing_{false};
     std::size_t position_{0};
     double speed_{20.0};
