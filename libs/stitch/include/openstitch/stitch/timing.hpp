@@ -42,12 +42,14 @@ struct TimingTimeline {
     std::vector<double> prefix_seconds;
     TimingTotals totals;
     [[nodiscard]] double elapsed_seconds(std::size_t command_count) const {
-        return prefix_seconds.empty() ? 0.0 :
-            prefix_seconds[std::min(command_count, prefix_seconds.size() - 1)];
+        return prefix_seconds.empty()
+                   ? 0.0
+                   : prefix_seconds[std::min(command_count, prefix_seconds.size() - 1)];
     }
     [[nodiscard]] double command_seconds(std::size_t i) const {
-        return i < prefix_seconds.size() && prefix_seconds.size() - i > 1 ?
-            prefix_seconds[i + 1] - prefix_seconds[i] : 0.0;
+        return i < prefix_seconds.size() && prefix_seconds.size() - i > 1
+                   ? prefix_seconds[i + 1] - prefix_seconds[i]
+                   : 0.0;
     }
 };
 
@@ -58,16 +60,21 @@ inline double positive(double x, double fallback) {
 inline double nonnegative(double x) {
     return std::isfinite(x) && x > 0.0 ? x : 0.0;
 }
-struct Delta { double x{}, y{}; };
+struct Delta {
+    double x{}, y{};
+};
 inline Delta delta(Vec2um from, Vec2um to) {
     return {(static_cast<double>(to.x.value) - static_cast<double>(from.x.value)) / 1000.0,
             (static_cast<double>(to.y.value) - static_cast<double>(from.y.value)) / 1000.0};
 }
-inline double length(Delta d) { return std::hypot(d.x, d.y); }
+inline double length(Delta d) {
+    return std::hypot(d.x, d.y);
+}
 
 // Rest-to-rest triangular or trapezoidal travel.
 inline double travel_seconds(double d, double v, double a) {
-    if (d <= 0.0) return 0.0;
+    if (d <= 0.0)
+        return 0.0;
     const double threshold = v * v / a;
     return d <= threshold ? 2.0 * std::sqrt(d / a) : d / v + v / a;
 }
@@ -101,7 +108,8 @@ inline double travel_seconds(double d, double v, double a) {
     bool sewing = false;
     for (std::size_t i = 0; i < n; ++i) {
         const auto& c = cmds[i];
-        if (c.type == CommandType::End) break;
+        if (c.type == CommandType::End)
+            break;
         if (c.type == CommandType::Stitch) {
             const Delta d = delta(prev, c.pos);
             prev = c.pos;
@@ -110,14 +118,16 @@ inline double travel_seconds(double d, double v, double a) {
             if (sewing) {
                 // Approximate acceleration needed to change frame velocity in one stitch period.
                 const double change = length({d.x - last.x, d.y - last.y});
-                if (change > 0.0) cap = std::min(cap, std::sqrt(turn_a / change));
+                if (change > 0.0)
+                    cap = std::min(cap, std::sqrt(turn_a / change));
             }
             rates[i] = std::min(cap, sewing ? last_rate + up : (accel > 0.0 ? entry : nominal));
             last = d;
             last_rate = rates[i];
             sewing = true;
         } else {
-            if (c.type == CommandType::Jump) prev = c.pos;
+            if (c.type == CommandType::Jump)
+                prev = c.pos;
             sewing = false;
         }
     }
@@ -125,7 +135,8 @@ inline double travel_seconds(double d, double v, double a) {
     last_rate = nominal;
     for (std::size_t i = n; i-- > 0;) {
         if (rates[i] > 0.0) {
-            rates[i] = std::min(rates[i], sewing ? last_rate + down : (decel > 0.0 ? entry : nominal));
+            rates[i] =
+                std::min(rates[i], sewing ? last_rate + down : (decel > 0.0 ? entry : nominal));
             last_rate = rates[i];
             sewing = true;
         } else {
@@ -137,33 +148,35 @@ inline double travel_seconds(double d, double v, double a) {
     for (std::size_t i = 0; i < n; ++i) {
         double seconds = 0.0;
         const auto& c = cmds[i];
-        if (!ended) switch (c.type) {
-        case CommandType::Stitch:
-            if (rates[i] > 0.0) seconds = 1.0 / rates[i];
-            result.totals.stitch_seconds += seconds;
-            prev = c.pos;
-            break;
-        case CommandType::Jump:
-            seconds = travel_seconds(length(delta(prev, c.pos)), jump_v, jump_a)
-                      + nonnegative(timing.jump_seconds);
-            result.totals.jump_seconds += seconds;
-            prev = c.pos;
-            break;
-        case CommandType::Trim:
-            seconds = nonnegative(timing.trim_seconds);
-            result.totals.trim_seconds += seconds;
-            break;
-        case CommandType::ColorChange:
-            seconds = nonnegative(timing.color_change_seconds);
-            result.totals.color_change_seconds += seconds;
-            break;
-        case CommandType::Stop:
-            ++result.totals.manual_stops;
-            break;
-        case CommandType::End:
-            ended = true;
-            break;
-        }
+        if (!ended)
+            switch (c.type) {
+            case CommandType::Stitch:
+                if (rates[i] > 0.0)
+                    seconds = 1.0 / rates[i];
+                result.totals.stitch_seconds += seconds;
+                prev = c.pos;
+                break;
+            case CommandType::Jump:
+                seconds = travel_seconds(length(delta(prev, c.pos)), jump_v, jump_a) +
+                          nonnegative(timing.jump_seconds);
+                result.totals.jump_seconds += seconds;
+                prev = c.pos;
+                break;
+            case CommandType::Trim:
+                seconds = nonnegative(timing.trim_seconds);
+                result.totals.trim_seconds += seconds;
+                break;
+            case CommandType::ColorChange:
+                seconds = nonnegative(timing.color_change_seconds);
+                result.totals.color_change_seconds += seconds;
+                break;
+            case CommandType::Stop:
+                ++result.totals.manual_stops;
+                break;
+            case CommandType::End:
+                ended = true;
+                break;
+            }
         result.prefix_seconds[i + 1] = result.prefix_seconds[i] + seconds;
     }
     return result;

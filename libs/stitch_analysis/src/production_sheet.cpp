@@ -256,10 +256,11 @@ ProductionSheet make_production_sheet(const document::Project& project,
         out.thread_length_mm = lengthUm / 1000.0;
         // Include intervening control commands (color change, etc.) in the next block.
         // The last block also owns any trailing control commands.
-        const auto timedEnd = b + 1 == blocks.size() ? cmds.size() :
-            std::max(timedUntil, std::min(cb.end, cmds.size()));
-        out.minutes = (timeline.elapsed_seconds(timedEnd) -
-                       timeline.elapsed_seconds(timedUntil)) / 60.0;
+        const auto timedEnd = b + 1 == blocks.size()
+                                  ? cmds.size()
+                                  : std::max(timedUntil, std::min(cb.end, cmds.size()));
+        out.minutes =
+            (timeline.elapsed_seconds(timedEnd) - timeline.elapsed_seconds(timedUntil)) / 60.0;
         timedUntil = timedEnd;
         sheet.thread_length_m += out.thread_length_mm / 1000.0;
         sheet.blocks.push_back(std::move(out));
@@ -494,13 +495,16 @@ std::string production_to_html(const ProductionSheet& s, const ProductionHtmlOpt
     row("Temps de broderie estimé", format_duration_fr(s.estimated_minutes));
     h += "</table>\n";
     h += "<p class=\"small\">Hypothèses du temps estimé : " + fmt_fr(s.stitches_per_minute, 0) +
-         " points par minute maximum, " + fmt_fr(s.color_change_seconds, 0) + " s par changement de fil, " +
-         fmt_fr(s.trim_seconds, 0) + " s par coupe" +
-         (s.jump_seconds > 0.0 ? ", " + fmt_fr(s.jump_seconds, 1) + " s de surcoût fixe par saut" : std::string()) +
+         " points par minute maximum, " + fmt_fr(s.color_change_seconds, 0) +
+         " s par changement de fil, " + fmt_fr(s.trim_seconds, 0) + " s par coupe" +
+         (s.jump_seconds > 0.0 ? ", " + fmt_fr(s.jump_seconds, 1) + " s de surcoût fixe par saut"
+                               : std::string()) +
          " (couture " + format_duration_fr(s.stitch_minutes) + ", changements de fil " +
          format_duration_fr(s.color_change_minutes) + ", coupes " +
          format_duration_fr(s.trim_minutes) + ", sauts " + format_duration_fr(s.jump_minutes) +
-         "). Cadence progressive et déplacements estimés selon la géométrie ; modèle non calibré. Les arrêts manuels ne sont pas chronométrés. La vitesse réelle dépend de la machine et du motif ; la longueur de fil "
+         "). Cadence progressive et déplacements estimés selon la géométrie ; modèle non calibré. "
+         "Les arrêts manuels ne sont pas chronométrés. La vitesse réelle dépend de la machine et "
+         "du motif ; la longueur de fil "
          "ne compte ni le fil de canette ni les points de saut.</p>\n";
 
     // Tableau des blocs dans l'ordre de couture.

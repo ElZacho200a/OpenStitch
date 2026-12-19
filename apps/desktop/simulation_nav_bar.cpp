@@ -61,7 +61,7 @@ void SimulationNavBar::setSequence(const stitch::StitchSequence* sequence) {
     index_ = sequence_ != nullptr ? stitch_render::build_simulation_index(*sequence_)
                                   : stitch_render::SimulationIndex{};
     timeline_ = sequence_ != nullptr ? stitch::estimate_timing(*sequence_, timing_)
-                                    : stitch::TimingTimeline{};
+                                     : stitch::TimingTimeline{};
     const bool enabled = sequence_ != nullptr && !sequence_->commands.empty();
     for (QAction* a : {stepBackAct_, stepForwardAct_, prevObjectAct_, nextObjectAct_}) {
         a->setEnabled(enabled);

@@ -103,9 +103,11 @@ ToolRegistry ToolRegistry::builtin() {
     // Zones de détail (segmentation) : raccourcis unifiés avec l'espace Segmentation (Q / Maj+Q).
     r.add({"detail", "Zones de détail", "Q", Z, Gesture::Stroke, "DetailBrush"});
     r.add({"detail.erase", "Gomme de détail", "Maj+Q", Z, Gesture::Stroke, "DetailErase"});
-    // Zones de traits fins (segmentation) : raccourcis Alt+W / Alt+Maj+W pour éviter conflit avec W (warp-brush).
+    // Zones de traits fins (segmentation) : raccourcis Alt+W / Alt+Maj+W pour éviter conflit avec W
+    // (warp-brush).
     r.add({"linework", "Zones de traits fins", "Alt+W", Z, Gesture::Stroke, "LineworkBrush"});
-    r.add({"linework.erase", "Gomme de traits fins", "Alt+Maj+W", Z, Gesture::Stroke, "LineworkErase"});
+    r.add({"linework.erase", "Gomme de traits fins", "Alt+Maj+W", Z, Gesture::Stroke,
+           "LineworkErase"});
     // Pipette de palette (segmentation) : Alt+K pour éviter conflit avec K (couteau).
     r.add({"refpick", "Pipette de palette", "Alt+K", Z, Gesture::Pick, "RefPick"});
     // Fond transparent / pipette image (espace Image) : Maj+I.

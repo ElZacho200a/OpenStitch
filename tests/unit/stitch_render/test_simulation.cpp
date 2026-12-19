@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-#include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 
 #include "openstitch/stitch_render/simulation.hpp"
 
@@ -60,16 +60,19 @@ TEST_CASE("simulation elapsed minutes follow the production hypotheses", "[simul
     t.trim_seconds = 6.0;
     CHECK(simulation_elapsed_minutes(seq, -1, t) == Catch::Approx(0.0));
     const auto timeline = stitch::estimate_timing(seq, t);
-    CHECK(simulation_elapsed_minutes(seq, 2, t) == Catch::Approx(timeline.elapsed_seconds(3) / 60.0));
-    CHECK(simulation_elapsed_minutes(seq, 3, t) - simulation_elapsed_minutes(seq, 2, t)
-          == Catch::Approx(0.1));
-    CHECK(simulation_elapsed_minutes(seq, 99, t) == Catch::Approx(timeline.totals.seconds() / 60.0));
+    CHECK(simulation_elapsed_minutes(seq, 2, t) ==
+          Catch::Approx(timeline.elapsed_seconds(3) / 60.0));
+    CHECK(simulation_elapsed_minutes(seq, 3, t) - simulation_elapsed_minutes(seq, 2, t) ==
+          Catch::Approx(0.1));
+    CHECK(simulation_elapsed_minutes(seq, 99, t) ==
+          Catch::Approx(timeline.totals.seconds() / 60.0));
     CHECK(timeline.totals.stitch_seconds > 7.0 / 10.0);
     CHECK(simulation_machine_steps_per_second(t) == Catch::Approx(10.0));
     CHECK(simulation_color_rank(build_simulation_index(seq), 8) == 2);
 }
 
-TEST_CASE("machine timing distinguishes cuts, jump lengths and real interruptions", "[simulation]") {
+TEST_CASE("machine timing distinguishes cuts, jump lengths and real interruptions",
+          "[simulation]") {
     using T = stitch::CommandType;
     const auto movement = [](T type, int x, std::uint64_t source = 1) {
         auto c = cmd(type, source);
@@ -79,7 +82,8 @@ TEST_CASE("machine timing distinguishes cuts, jump lengths and real interruption
     stitch::StitchSequence continuous, fragmented;
     for (int i = 0; i < 80; ++i) {
         continuous.commands.push_back(movement(T::Stitch, i * 1000, i < 40 ? 1 : 2));
-        if (i == 40) fragmented.commands.push_back(movement(T::Trim, 39'000));
+        if (i == 40)
+            fragmented.commands.push_back(movement(T::Trim, 39'000));
         fragmented.commands.push_back(continuous.commands.back());
     }
     const auto a = stitch::estimate_timing(continuous);
@@ -92,7 +96,7 @@ TEST_CASE("machine timing distinguishes cuts, jump lengths and real interruption
     CHECK(a.command_seconds(40) == Catch::Approx(a.command_seconds(39)));
 
     stitch::StitchSequence jumps;
-    jumps.commands = {movement(T::Jump, 1000), movement(T::Jump, 101'000),
+    jumps.commands = {movement(T::Jump, 1000),    movement(T::Jump, 101'000),
                       movement(T::Trim, 101'000), movement(T::ColorChange, 101'000),
                       movement(T::Stop, 101'000), movement(T::End, 101'000)};
     const auto j = stitch::estimate_timing(jumps);

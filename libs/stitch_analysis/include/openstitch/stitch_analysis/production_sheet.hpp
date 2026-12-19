@@ -38,7 +38,7 @@ struct ProductionOptions {
     double stitches_per_minute{700.0}; // plage usuelle 600-800 points/min
     double color_change_seconds{30.0}; // temps d'un changement de fil
     double trim_seconds{5.0};          // temps d'une coupe
-    double jump_seconds{0.0};          // HP-PROD-002 : surcoût fixe par saut (en plus du mouvement)
+    double jump_seconds{0.0}; // HP-PROD-002 : surcoût fixe par saut (en plus du mouvement)
 
     // Vrai : le cadre est `project.canvas` et sert aussi de zone d'analyse
     // (« hors cadre »). Faux (DST relu, aucun cadre connu) : pas de cadre.

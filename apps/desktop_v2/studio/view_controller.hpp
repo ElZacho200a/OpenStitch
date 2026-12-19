@@ -18,10 +18,10 @@
 #include "canvas_renderer.hpp"
 #include "display_filters.hpp"
 #include "gpu_canvas.hpp"
+#include "openstitch/stitch/timing.hpp"
 #include "simulation_nav.hpp"
 #include "studio_controller.hpp"
 #include "task_manager.hpp"
-#include "openstitch/stitch/timing.hpp"
 
 namespace openstitch::desktop_v2::studio {
 

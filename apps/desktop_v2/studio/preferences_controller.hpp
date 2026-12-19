@@ -24,7 +24,8 @@ namespace openstitch::desktop_v2::studio {
 // feuille d'aide les liste telle qu'elle est définie.
 class PreferencesController : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString experienceMode READ experienceMode WRITE setExperienceMode NOTIFY experienceModeChanged)
+    Q_PROPERTY(QString experienceMode READ experienceMode WRITE setExperienceMode NOTIFY
+                   experienceModeChanged)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
     Q_PROPERTY(QString effectiveTheme READ effectiveTheme NOTIFY changed)
     // Thème actif du moteur de thèmes (ThemeController) ; `theme` reste l'apparence demandée.

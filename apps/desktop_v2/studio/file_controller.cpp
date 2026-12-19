@@ -756,9 +756,10 @@ void FileController::importImageLayers(const QVariantList& urls) {
             current.selectImageSource(first);
             emit imageImported();
             // Un objet par calque (SEG-ENTITY-01 L7) : dire où se trouve le geste qui les brode.
-            QString message = fittedScale.value < originalScale.value
-                                  ? tr("%n image(s) importée(s) et ajustée(s) au cadre.", nullptr, count)
-                                  : tr("%n image(s) importée(s) en calques.", nullptr, count);
+            QString message =
+                fittedScale.value < originalScale.value
+                    ? tr("%n image(s) importée(s) et ajustée(s) au cadre.", nullptr, count)
+                    : tr("%n image(s) importée(s) en calques.", nullptr, count);
             if (count > 1) {
                 message += tr(" Pour broder chaque calque avec ses propres couleurs : espace "
                               "Segmentation, « Numériser chaque calque séparément ».");

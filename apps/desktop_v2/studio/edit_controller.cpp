@@ -922,7 +922,8 @@ bool EditController::pasteSelection() {
         return refuse(QStringLiteral("Coller : données invalides dans le presse-papiers"));
     }
     const auto obj = doc.object();
-    if (obj.value("type").toString() != "openstitch.selection" || obj.value("version").toInt() != 1) {
+    if (obj.value("type").toString() != "openstitch.selection" ||
+        obj.value("version").toInt() != 1) {
         return refuse(QStringLiteral("Coller : format non reconnu"));
     }
     const auto idsArray = obj.value("ids").toArray();
@@ -934,7 +935,8 @@ bool EditController::pasteSelection() {
     for (const auto val : idsArray) {
         bool ok = false;
         const auto id = val.toString().toULongLong(&ok);
-        if (ok) ids.push_back(id);
+        if (ok)
+            ids.push_back(id);
     }
     if (ids.empty()) {
         return refuse(QStringLiteral("Coller : aucun ID valide"));

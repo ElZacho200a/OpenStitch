@@ -29,14 +29,15 @@ TEST_CASE("machine transfer: chemin nominal jusqu'à la réception confirmée") 
 }
 
 TEST_CASE("machine transfer: des octets envoyés ne valent pas réception") {
-    const auto awaiting = step(
-        step(TransferState::Available, TransferEvent::StartUpload), TransferEvent::BytesWritten);
+    const auto awaiting = step(step(TransferState::Available, TransferEvent::StartUpload),
+                               TransferEvent::BytesWritten);
     REQUIRE(awaiting == TransferState::AwaitingReceipt);
     REQUIRE_FALSE(next_state(awaiting, TransferEvent::BytesWritten).has_value());
     REQUIRE(step(awaiting, TransferEvent::ReceiptTimeout) == TransferState::OutcomeUnknown);
 }
 
-TEST_CASE("machine transfer: coupure pendant l'écriture donne une issue inconnue, jamais un échec") {
+TEST_CASE(
+    "machine transfer: coupure pendant l'écriture donne une issue inconnue, jamais un échec") {
     const auto transferring = step(TransferState::Available, TransferEvent::StartUpload);
     const auto after_loss = step(transferring, TransferEvent::ConnectionLost);
     REQUIRE(after_loss == TransferState::OutcomeUnknown);
@@ -44,8 +45,8 @@ TEST_CASE("machine transfer: coupure pendant l'écriture donne une issue inconnu
 }
 
 TEST_CASE("machine transfer: échec de connexion avant écriture reste un échec réessayable") {
-    const auto failed = step(
-        step(TransferState::Available, TransferEvent::StartUpload), TransferEvent::ConnectFailed);
+    const auto failed = step(step(TransferState::Available, TransferEvent::StartUpload),
+                             TransferEvent::ConnectFailed);
     REQUIRE(failed == TransferState::Failed);
     REQUIRE(may_retry_automatically(failed));
 }
@@ -58,13 +59,13 @@ TEST_CASE("machine transfer: issue inconnue exige un acquittement de l'opérateu
 }
 
 TEST_CASE("machine transfer: Confirmed seulement depuis AwaitingReceipt ou OutcomeUnknown") {
-    for (auto s : {TransferState::Unconfigured, TransferState::Searching, TransferState::Available,
-                   TransferState::Transferring, TransferState::AwaitingReceipt,
-                   TransferState::OutcomeUnknown, TransferState::Confirmed,
-                   TransferState::Failed}) {
+    for (auto s :
+         {TransferState::Unconfigured, TransferState::Searching, TransferState::Available,
+          TransferState::Transferring, TransferState::AwaitingReceipt,
+          TransferState::OutcomeUnknown, TransferState::Confirmed, TransferState::Failed}) {
         const auto r = next_state(s, TransferEvent::ReceiptReceived);
-        const bool allowed = s == TransferState::AwaitingReceipt ||
-                             s == TransferState::OutcomeUnknown;
+        const bool allowed =
+            s == TransferState::AwaitingReceipt || s == TransferState::OutcomeUnknown;
         REQUIRE(r.has_value() == allowed);
         if (r) {
             REQUIRE(*r == TransferState::Confirmed);

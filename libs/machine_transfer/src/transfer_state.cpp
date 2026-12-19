@@ -30,37 +30,55 @@ Result<TransferState> next_state(TransferState state, TransferEvent event) {
     using E = TransferEvent;
     switch (state) {
     case S::Unconfigured:
-        if (event == E::ConfigureMachine) return S::Available;
-        if (event == E::StartSearch) return S::Searching;
+        if (event == E::ConfigureMachine)
+            return S::Available;
+        if (event == E::StartSearch)
+            return S::Searching;
         break;
     case S::Searching:
-        if (event == E::MachineFound) return S::Available;
-        if (event == E::SearchTimedOut) return S::Failed;
+        if (event == E::MachineFound)
+            return S::Available;
+        if (event == E::SearchTimedOut)
+            return S::Failed;
         break;
     case S::Available:
     case S::Confirmed:
-        if (event == E::StartUpload) return S::Transferring;
-        if (event == E::ConfigureMachine) return S::Available;
-        if (event == E::Reset) return S::Unconfigured;
+        if (event == E::StartUpload)
+            return S::Transferring;
+        if (event == E::ConfigureMachine)
+            return S::Available;
+        if (event == E::Reset)
+            return S::Unconfigured;
         break;
     case S::Transferring:
-        if (event == E::BytesWritten) return S::AwaitingReceipt;
-        if (event == E::ConnectFailed) return S::Failed;
-        if (event == E::ConnectionLost) return S::OutcomeUnknown;
+        if (event == E::BytesWritten)
+            return S::AwaitingReceipt;
+        if (event == E::ConnectFailed)
+            return S::Failed;
+        if (event == E::ConnectionLost)
+            return S::OutcomeUnknown;
         break;
     case S::AwaitingReceipt:
-        if (event == E::ReceiptReceived) return S::Confirmed;
-        if (event == E::ReceiptTimeout) return S::OutcomeUnknown;
-        if (event == E::ConnectionLost) return S::OutcomeUnknown;
+        if (event == E::ReceiptReceived)
+            return S::Confirmed;
+        if (event == E::ReceiptTimeout)
+            return S::OutcomeUnknown;
+        if (event == E::ConnectionLost)
+            return S::OutcomeUnknown;
         break;
     case S::OutcomeUnknown:
-        if (event == E::ReceiptReceived) return S::Confirmed;
-        if (event == E::OperatorAcknowledgeUnknown) return S::Available;
+        if (event == E::ReceiptReceived)
+            return S::Confirmed;
+        if (event == E::OperatorAcknowledgeUnknown)
+            return S::Available;
         break;
     case S::Failed:
-        if (event == E::StartSearch) return S::Searching;
-        if (event == E::ConfigureMachine) return S::Available;
-        if (event == E::Reset) return S::Unconfigured;
+        if (event == E::StartSearch)
+            return S::Searching;
+        if (event == E::ConfigureMachine)
+            return S::Available;
+        if (event == E::Reset)
+            return S::Unconfigured;
         break;
     }
     return fail(ErrorCategory::OperationImpossible,

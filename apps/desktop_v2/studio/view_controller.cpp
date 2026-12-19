@@ -803,8 +803,8 @@ void ViewController::advance(int milliseconds) {
         return;
     }
     const auto total = sim_->sequence->commands.size();
-    const double target = timing_.elapsed_seconds(position_) + carry_ +
-                          speed_ * milliseconds / 1000.0;
+    const double target =
+        timing_.elapsed_seconds(position_) + carry_ + speed_ * milliseconds / 1000.0;
     const auto& prefix = timing_.prefix_seconds;
     const auto it = std::upper_bound(prefix.begin(), prefix.end(), target);
     const auto next = std::min(total, static_cast<std::size_t>(it - prefix.begin() - 1));
