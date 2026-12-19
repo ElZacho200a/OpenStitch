@@ -64,6 +64,12 @@ Path oriented_as(const Path& path, bool wantPositive) {
     }
     Path reversed = path;
     std::reverse(reversed.nodes.begin(), reversed.nodes.end());
+    // Parcouru à l'envers, chaque nœud échange ses tangentes : sans cela, un chemin courbe
+    // (cercle SVG, dont l'axe Y retourné inverse le sens) devient une suite de lentilles qui se
+    // croisent, et la règle NonZero y découpe des trous parasites.
+    for (auto& node : reversed.nodes) {
+        std::swap(node.tan_in, node.tan_out);
+    }
     return reversed;
 }
 
@@ -136,6 +142,38 @@ Result<std::vector<PathSet>> intersect_polygons(const std::vector<PathSet>& a,
 Result<std::vector<PathSet>> difference_polygons(const std::vector<PathSet>& a,
                                                  const std::vector<PathSet>& b) {
     return boolean_op(a, b, Clipper2Lib::ClipType::Difference);
+}
+
+Result<std::vector<PathSet>> stroke_path(const Path& path, Micrometers width) {
+    if (width.value <= 0 || path.nodes.size() < 2) {
+        return std::vector<PathSet>{};
+    }
+    const Polyline flat = flatten(path, Micrometers{20});
+    Clipper2Lib::Path64 line;
+    line.reserve(flat.points.size());
+    for (const auto& p : flat.points) {
+        line.emplace_back(p.x.value, p.y.value);
+    }
+    // Trait fermé : anneau (bords joints) ; trait ouvert : bouts ronds, comme stroke-linecap
+    // round, le rendu le plus proche d'un point de broderie qui s'arrête.
+    const auto end = path.closed ? Clipper2Lib::EndType::Joined : Clipper2Lib::EndType::Round;
+    const Clipper2Lib::Paths64 inflated = Clipper2Lib::InflatePaths(
+        Clipper2Lib::Paths64{line}, width.value / 2.0, Clipper2Lib::JoinType::Round, end);
+    if (inflated.empty()) {
+        return std::vector<PathSet>{};
+    }
+    Clipper2Lib::Clipper64 clipper;
+    clipper.AddSubject(inflated);
+    Clipper2Lib::PolyTree64 tree;
+    if (!clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::NonZero, tree)) {
+        return fail(ErrorCategory::Internal, "Échec de l'opération géométrique",
+                    "Clipper64::Execute (trait) a renvoyé false");
+    }
+    std::vector<PathSet> out;
+    for (const auto& top : tree) {
+        collect(*top, out);
+    }
+    return out;
 }
 
 Result<std::vector<PathSet>> union_polygons(const std::vector<PathSet>& sets) {

@@ -7,8 +7,11 @@
 // classique). Aucun échec n'est silencieux : backend absent, en échec ou sans masque => repli
 // EXPLICITE sur la segmentation couleur classique (CIELAB), avec la raison dans `notice`.
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "openstitch/ai_segmentation/backend_registry.hpp"
 #include "openstitch/core/error.hpp"
@@ -38,7 +41,15 @@ struct AiSegmentationRequest {
     // Options transmises au backend (vide = non transmis).
     std::string profile;
     int max_resolution{0};
+    // Aperçu progressif rendu par le backend (octets PNG), appelé depuis le fil de calcul : la
+    // fonction doit rester sûre vis-à-vis des fils (pas d'accès direct à l'interface).
+    std::function<void(std::vector<std::uint8_t>)> on_preview;
 };
+
+// Part de l'image mal redessinée (mesure `quality.bad_fraction` du backend) au-delà de laquelle
+// le résultat est refusé au profit de la segmentation couleur. Mesure du 2026-12-15
+// (unlimited-svg) : dessin réussi 0,6-2,5 %, dessin raté 22-25 %.
+inline constexpr double kPoorFidelity = 0.12;
 
 struct AiSegmentationOutcome {
     segmentation::Segmentation segmentation;
@@ -46,6 +57,11 @@ struct AiSegmentationOutcome {
     std::string engine_label; // moteur qui a réellement répondu
     std::string notice;       // repli, découpe couleur impossible, modèle utilisé… (français)
     std::size_t mask_count{0};
+    // Dessin vectoriel du backend (SVG dont la vue couvre l'image de travail), vide s'il n'en
+    // fournit pas : le Studio peut l'importer directement en objets plutôt qu'en régions.
+    std::string svg_layers;
+    int working_width{0}; // taille de l'image de travail envoyée au backend (pixels)
+    int working_height{0};
 };
 
 // `source` : image source + pile d'opérations (l'image de travail est celle envoyée au backend).

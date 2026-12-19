@@ -434,10 +434,23 @@ Détail exact des arguments : `openstitch-cli project operations` (texte) ou
   Bézier ; un chemin modifié devient une polyligne. Non modifiable par cette voie : la
   topologie de réseau satin et la bordure.
 - `import_svg` : `file`, `stitch_type` (`auto` = classification tatami/contour de
-  l'auto-numérisation, `tatami`, `running`), `rgb`, `name`. Mêmes formes et mêmes
-  diagnostics que l'ouverture d'un SVG dans l'application : `<text>`, dégradés,
-  filtres… sont **signalés dans `result.warnings`**, jamais ignorés en silence ; les
-  couleurs du SVG ne sont pas reprises (une couleur de fil unique).
+  l'auto-numérisation, `tatami`, `running`), `name`. Mêmes formes et mêmes diagnostics
+  que l'ouverture d'un SVG dans l'application : `<text>`, filtres, `clip-path`… sont
+  **signalés dans `result.warnings`**, jamais ignorés en silence. Options :
+  - **Couleurs** : `colors` vaut `svg` par défaut, et chaque forme prend alors la couleur de
+    son remplissage, ou la moyenne des arrêts d'un dégradé. Un trait de moins de 1 mm devient
+    une ligne au point droit, un trait plus épais une surface. Les voiles d'opacité inférieure
+    à 35 % sont ignorés. Avec `colors` à `single` ou `rgb` (#RRGGBB), une seule couleur de fil.
+  - **Formes superposées** : `layers` vaut `stack` par défaut (formes entières). Avec
+    `flatten`, chaque forme perd ce que les suivantes recouvrent, dans l'ordre du dessin.
+    `overlap_mm` règle le recouvrement gardé dessous (0,3 mm par défaut : pas de jour entre
+    deux couleurs sur le tissu) et `min_area_mm2` écarte les miettes (0,5 mm² par défaut).
+  - **Fils** : `max_colors` limite à N fils et `merge_distance` fusionne les teintes plus
+    proches que cette distance CIEDE2000. Le plus grand aplat garde sa teinte exacte.
+  - **Placement** : `width_mm` impose la largeur physique de la vue du SVG, centrée sur
+    l'origine comme l'image source. `clip_to_view` ne garde que la vue. `drop_background`
+    ne brode pas la forme du fond, la plus basse, si elle couvre au moins 90 % de la vue.
+  C'est ainsi que le Studio importe le dessin d'Unlimited-SVG (voir `docs/ai/unlimited-svg.md`).
 - `add_text` / `set_text` / `remove_text` : lettrage de l'application (un objet texte +
   une lettre = un objet vectoriel et un objet de broderie). `font_file` (TTF/OTF) est
   **obligatoire** : les polices intégrées de l'application sont des ressources Qt,

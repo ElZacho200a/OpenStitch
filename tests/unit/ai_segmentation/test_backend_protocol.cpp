@@ -115,3 +115,15 @@ TEST_CASE("planner detections are parsed without masks") {
     CHECK(r.detections[0].label == "a sailboat");
     CHECK(r.detections[0].bbox_xywh == std::array<int, 4>{70, 58, 101, 115});
 }
+
+TEST_CASE("an svg artifact is optional in a result") {
+    const auto with = parse_worker_message(
+        R"({"id":"p","type":"result","image_sha256":"aa","transform":{},"masks":[],"elapsed_ms":1,"artifacts":{"svg":"unlimited_svg_view.svg"}})");
+    REQUIRE(with.has_value());
+    CHECK(std::get<PredictResult>(*with).svg_artifact ==
+          std::optional<std::string>("unlimited_svg_view.svg"));
+    const auto without = parse_worker_message(
+        R"({"id":"p","type":"result","image_sha256":"aa","transform":{},"masks":[],"elapsed_ms":1})");
+    REQUIRE(without.has_value());
+    CHECK_FALSE(std::get<PredictResult>(*without).svg_artifact.has_value());
+}

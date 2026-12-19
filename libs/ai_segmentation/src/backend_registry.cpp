@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -64,6 +65,13 @@ AiResult<BackendSettings> parse_backend_settings(std::string_view json_text) {
             }
         }
         c.launch.working_dir = item.value("cwd", std::string{});
+        if (const auto t = item.find("task_timeout_s"); t != item.end()) {
+            if (!t->is_number_integer() || t->get<std::int64_t>() <= 0) {
+                return std::unexpected(config_error(
+                    "`task_timeout_s` doit être un entier positif (backend « " + c.id + " »)"));
+            }
+            c.task_timeout = std::chrono::seconds{t->get<std::int64_t>()};
+        }
         out.backends.push_back(std::move(c));
     }
     return out;

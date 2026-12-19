@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <fstream>
+#include <iterator>
 #include <stop_token>
 #include <system_error>
 
@@ -151,7 +153,31 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     run.session.start_timeout = std::chrono::seconds{180};
     std::atomic<bool> cancel{false};
     const std::stop_callback onStop(task.stop, [&cancel] { cancel = true; });
-    auto outcome = run_backend_segmentation(run, factory, {}, &cancel);
+    // Progression du backend (fraction 0..1) relayée en pour mille ; sans fraction (chargement
+    // du modèle), total = 0 : l'interface affiche l'étape sans pourcentage inventé.
+    const auto jobPath = job.path();
+    const auto onProgress = [&task, &request, jobPath](const ai_segmentation::ProgressMsg& p) {
+        if (p.preview && request.on_preview) {
+            // Même garde que les masques : un aperçu ne se lit que dans le dossier de tâche.
+            const std::filesystem::path rel(*p.preview);
+            const bool safe =
+                !rel.empty() && rel.is_relative() && !rel.has_root_name() &&
+                std::none_of(rel.begin(), rel.end(), [](const auto& part) { return part == ".."; });
+            if (safe) {
+                std::ifstream in(jobPath / rel, std::ios::binary);
+                std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(in), {});
+                if (!bytes.empty()) {
+                    request.on_preview(std::move(bytes));
+                }
+            }
+        }
+        if (p.fraction) {
+            task.report(static_cast<std::size_t>(std::clamp(*p.fraction, 0.0, 1.0) * 1000.0), 1000);
+        } else {
+            task.report(0, 0);
+        }
+    };
+    auto outcome = run_backend_segmentation(run, factory, onProgress, &cancel);
 
     if (outcome.status == BackendRunStatus::Cancelled || task.cancelled()) {
         return cancelled_error();
@@ -163,6 +189,15 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
         return classical(source, request, task,
                          "Backend IA « " + name +
                              " » : aucun masque proposé — segmentation couleur (CIELAB).");
+    }
+    // Un dessin qui ne ressemble pas à l'image (le modèle a mal compris) n'entre jamais dans le
+    // document : repli explicite sur la segmentation couleur, avec la mesure du backend.
+    if (outcome.bad_fraction && *outcome.bad_fraction > kPoorFidelity) {
+        return classical(
+            source, request, task,
+            "Backend IA « " + name + " » : dessin peu fidèle (" +
+                std::to_string(static_cast<int>(std::lround(*outcome.bad_fraction * 100.0))) +
+                " % de l'image mal redessinée) — segmentation couleur (CIELAB).");
     }
 
     // 4) Masques -> carte de labels sans chevauchement (tous retenus, ordre par numéro).
@@ -217,6 +252,13 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     result.engine_label = name;
     result.notice = std::to_string(inputs.size()) + " forme(s) proposée(s) par " + name +
                     " (modèle " + outcome.report.model_id + ").";
+    // Dessin vectoriel du backend (unlimited-svg) lu avant que le dossier de tâche disparaisse.
+    if (outcome.svg_artifact) {
+        std::ifstream svg(*outcome.svg_artifact, std::ios::binary);
+        result.svg_layers.assign(std::istreambuf_iterator<char>(svg), {});
+    }
+    result.working_width = working->width;
+    result.working_height = working->height;
 
     // 5) Formes -> blocs de couleur (CIELAB). Un échec ici garde les formes IA telles quelles.
     bool refinedOk = false;
