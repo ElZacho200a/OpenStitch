@@ -155,6 +155,32 @@ Le `.osp` contient l'image source, la segmentation, les objets vectoriels
 (contours éditables) et les objets de broderie dans l'ordre de couture. Rien
 n'est écrit si aucun objet ou aucun point n'est produit (`E_NOTHING_TO_DO`).
 
+### `project digitize-layers <calques.ora | images.png…> -o <projet.osp>`
+
+Numérisation **par calques** (SEG-ENTITY-01 L7) : l'image arrive découpée en grands ensembles
+(un objet détouré par calque, transparent ailleurs ; le reste de l'image dans le calque du fond),
+par exemple les objets cliqués avec SAM (`scripts/ai_bench/click_layers.py`). Chaque calque devient
+un calque du document qui porte **sa propre image** ; il est segmenté et numérisé **seul**, avec sa
+palette, ses satins et ses remplissages, comme le ferait `project digitize` sur cette partie. L'ordre
+des calques (du fond vers le dessus) est l'ordre de couture. Entrée : un fichier OpenRaster (`.ora`,
+même lecteur que l'import de calques de Studio) ou plusieurs images de même taille, du fond vers le
+dessus. Mêmes options de numérisation que `project digitize`, avec trois règles :
+
+- le fond (`--skip-background`) n'est cherché que dans le **calque du fond** ; quand il est laissé en
+  tissu, les pixels de sa couleur (écart RGB ≤ 24) deviennent aussi transparents dans les calques du
+  dessus (ciel entre les feuilles, trait noir sur tissu noir) ;
+- un nom de calque terminé par `[contours]` (ou `[traits]`) le coud en traits, `[formes]` en aplats ;
+  l'étiquette est retirée du nom du calque ;
+- modes `shapes` et `contours` seulement ; `--coherent-lines` refusé.
+
+Rapport `openstitch.digitize-layers-report/1` : par calque, mode, régions, objets, fond ignoré,
+pixels rendus au tissu, raison s'il n'a pas été numérisé (calque entièrement transparent), puis
+points, changements de fil et coupes du projet. `--dst` exporte aussi le DST. Studio ouvre le projet
+avec un calque par objet ; chaque calque garde son image et sa segmentation, re-numérisables à part.
+Limite connue : chaque calque a sa palette et la couture suit les calques, d'où plus de changements
+de fil qu'une numérisation de l'image entière (pas de jeu de fils commun ni de regroupement par
+couleur entre calques).
+
 ### `project digitize-batch <images…> --out-dir <dossier>` *(initiative)*
 
 Un `.osp` par image (`<nom>.osp`), mêmes options de numérisation. Rapport agrégé
@@ -434,10 +460,23 @@ Détail exact des arguments : `openstitch-cli project operations` (texte) ou
   Bézier ; un chemin modifié devient une polyligne. Non modifiable par cette voie : la
   topologie de réseau satin et la bordure.
 - `import_svg` : `file`, `stitch_type` (`auto` = classification tatami/contour de
-  l'auto-numérisation, `tatami`, `running`), `rgb`, `name`. Mêmes formes et mêmes
-  diagnostics que l'ouverture d'un SVG dans l'application : `<text>`, dégradés,
-  filtres… sont **signalés dans `result.warnings`**, jamais ignorés en silence ; les
-  couleurs du SVG ne sont pas reprises (une couleur de fil unique).
+  l'auto-numérisation, `tatami`, `running`), `name`. Mêmes formes et mêmes diagnostics
+  que l'ouverture d'un SVG dans l'application : `<text>`, filtres, `clip-path`… sont
+  **signalés dans `result.warnings`**, jamais ignorés en silence. Options :
+  - **Couleurs** : `colors` vaut `svg` par défaut, et chaque forme prend alors la couleur de
+    son remplissage, ou la moyenne des arrêts d'un dégradé. Un trait de moins de 1 mm devient
+    une ligne au point droit, un trait plus épais une surface. Les voiles d'opacité inférieure
+    à 35 % sont ignorés. Avec `colors` à `single` ou `rgb` (#RRGGBB), une seule couleur de fil.
+  - **Formes superposées** : `layers` vaut `stack` par défaut (formes entières). Avec
+    `flatten`, chaque forme perd ce que les suivantes recouvrent, dans l'ordre du dessin.
+    `overlap_mm` règle le recouvrement gardé dessous (0,3 mm par défaut : pas de jour entre
+    deux couleurs sur le tissu) et `min_area_mm2` écarte les miettes (0,5 mm² par défaut).
+  - **Fils** : `max_colors` limite à N fils et `merge_distance` fusionne les teintes plus
+    proches que cette distance CIEDE2000. Le plus grand aplat garde sa teinte exacte.
+  - **Placement** : `width_mm` impose la largeur physique de la vue du SVG, centrée sur
+    l'origine comme l'image source. `clip_to_view` ne garde que la vue. `drop_background`
+    ne brode pas la forme du fond, la plus basse, si elle couvre au moins 90 % de la vue.
+  C'est ainsi que le Studio importe le dessin d'Unlimited-SVG (voir `docs/ai/unlimited-svg.md`).
 - `add_text` / `set_text` / `remove_text` : lettrage de l'application (un objet texte +
   une lettre = un objet vectoriel et un objet de broderie). `font_file` (TTF/OTF) est
   **obligatoire** : les polices intégrées de l'application sont des ressources Qt,

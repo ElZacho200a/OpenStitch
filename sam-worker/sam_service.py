@@ -175,6 +175,51 @@ class SamService:
                 raise ModelError("CUDA_OUT_OF_MEMORY", "Memoire GPU insuffisante pendant l'analyse", str(exc)) from exc
             raise ModelError("INFERENCE_FAILED", "L'analyse par le modele IA a echoue", str(exc)) from exc
 
+    def predict_points(self, image: np.ndarray, prompts: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """Masques invites par des clics (SEG-ENTITY-01) : pour chaque invite `{"points": [[x, y], ...],
+        "labels": [1|0, ...]}` (1 = inclure, 0 = exclure, coordonnees en pixels de l'image), les trois
+        masques candidats de SAM 2.1 et leur IoU predite. L'image n'est encodee qu'une fois."""
+        if self._sam_model is None:
+            raise ModelError("MODEL_NOT_INSTALLED", "Aucun modele charge")
+        height, width = image.shape[:2]
+        for prompt in prompts:
+            points, labels = prompt.get("points") or [], prompt.get("labels") or []
+            valid = (
+                bool(points)
+                and len(points) == len(labels)
+                and all(lab in (0, 1) for lab in labels)
+                and any(lab == 1 for lab in labels)
+                and all(0 <= x < width and 0 <= y < height for x, y in points)
+            )
+            if not valid:
+                raise ModelError(
+                    "INVALID_PROMPT",
+                    "Invite invalide : points hors image, etiquettes 0/1 ou aucun point a inclure",
+                    str(prompt.get("id", "")),
+                )
+        try:
+            from sam2.sam2_image_predictor import SAM2ImagePredictor
+        except ImportError as exc:
+            raise ModelError("SAM2_NOT_INSTALLED", "Le paquet sam2 n'est pas installe", str(exc)) from exc
+        try:
+            predictor = SAM2ImagePredictor(self._sam_model)
+            predictor.set_image(image)
+            out = []
+            for prompt in prompts:
+                masks, scores, _ = predictor.predict(
+                    point_coords=np.asarray(prompt["points"], dtype=np.float32),
+                    point_labels=np.asarray(prompt["labels"], dtype=np.int32),
+                    multimask_output=True,
+                )
+                out.append(
+                    [{"segmentation": masks[k] > 0, "predicted_iou": float(scores[k])} for k in range(len(scores))]
+                )
+            return out
+        except RuntimeError as exc:
+            if "out of memory" in str(exc).lower():
+                raise ModelError("CUDA_OUT_OF_MEMORY", "Memoire GPU insuffisante pendant l'analyse", str(exc)) from exc
+            raise ModelError("INFERENCE_FAILED", "L'analyse par le modele IA a echoue", str(exc)) from exc
+
     def _build_generator(self, profile: str, overrides: dict[str, Any] | None) -> Any:
         try:
             from sam2.automatic_mask_generator import SAM2AutomaticMaskGenerator

@@ -102,7 +102,7 @@ Item {
                 contentHeight: vectorRail.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: contentHeight > height
-                Controls.ScrollBar.vertical: Controls.ScrollBar {
+                Controls.ScrollBar.vertical: StudioScrollBar {
                     policy: vectorRailScroll.interactive ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
                 }
                 id: vectorRailScroll

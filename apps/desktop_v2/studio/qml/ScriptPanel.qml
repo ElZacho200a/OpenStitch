@@ -58,7 +58,7 @@ Rectangle {
             contentHeight: content.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            Controls.ScrollBar.vertical: StudioScrollBar {}
 
             ColumnLayout {
                 id: content

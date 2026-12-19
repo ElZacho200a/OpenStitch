@@ -49,7 +49,7 @@ Controls.CheckBox {
         focused: control.visualFocus
         focusBorder: Theme.foreground
         alert: control.invalid
-        radius: 4
+        radius: Theme.radius
         fill: control.checkState === Qt.Unchecked ? (control.hovered ? Theme.hover : Theme.raised) : Theme.accent
         borderWidth: Theme.borderWidth
         border: control.checkState === Qt.Unchecked ? Theme.muted : Theme.accent

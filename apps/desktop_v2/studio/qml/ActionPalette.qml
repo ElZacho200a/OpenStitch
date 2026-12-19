@@ -184,7 +184,7 @@ Controls.Popup {
                 required property var modelData
                 width: ListView.view.width
                 height: 30
-                radius: 3
+                radius: Theme.radius
                 color: ListView.isCurrentItem && results.activeFocus ? Theme.accentSoft
                        : hit.containsMouse ? Theme.hover : "transparent"
                 opacity: modelData.enabled ? 1 : 0.55

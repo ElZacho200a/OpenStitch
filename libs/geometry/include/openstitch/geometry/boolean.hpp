@@ -43,4 +43,9 @@ namespace openstitch::geometry {
 // n'a aucune surface.
 [[nodiscard]] Result<std::vector<PathSet>> union_polygons(const std::vector<PathSet>& sets);
 
+// Surface couverte par un trait d'épaisseur `width` le long de `path` (SVG `stroke`) : bouts et
+// jointures ronds pour un tracé ouvert, anneau pour un tracé fermé. Épaisseur nulle ou chemin à
+// moins de deux nœuds : liste vide.
+[[nodiscard]] Result<std::vector<PathSet>> stroke_path(const Path& path, Micrometers width);
+
 } // namespace openstitch::geometry

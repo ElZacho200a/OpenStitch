@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -229,4 +230,37 @@ TEST_CASE("svg : <use> circulaire ou sans cible ne boucle pas et est signale") {
     REQUIRE(result.has_value());
     CHECK(result->objects.size() == 1);
     CHECK(result->warnings.size() >= 2);
+}
+
+TEST_CASE("svg : couleurs, traits et groupes herites dans styles") {
+    const std::string svg =
+        R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 100 100">
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" style="stop-color:#ffffff"/></linearGradient></defs>
+  <g id="fond" fill="#ff0000" opacity="0.5">
+    <rect width="100" height="100"/>
+    <path d="M0 0L50 50" fill="none" stroke="rgb(0,0,255)" stroke-width="20"/>
+  </g>
+  <rect x="10" y="10" width="10" height="10" style="fill:url(#g)"/>
+  <g transform="scale(2)"><circle id="rond" cx="10" cy="10" r="5" fill="#0f0" stroke="blue" stroke-width="5"/></g>
+  <rect x="0" y="0" width="5" height="5" fill="black" visibility="hidden"/>
+</svg>)svg";
+    const auto result = decode_svg(to_bytes(svg));
+    REQUIRE(result.has_value());
+    REQUIRE(result->styles.size() == result->objects.size());
+    REQUIRE(result->objects.size() == 4); // la forme masquee n'est pas importee
+    const auto& s = result->styles;
+    using Rgb = std::array<std::uint8_t, 3>;
+    CHECK(s[0].fill == Rgb{255, 0, 0});
+    CHECK(s[0].fill_opacity == Catch::Approx(0.5));
+    CHECK(s[0].group == "fond");
+    CHECK_FALSE(s[1].fill.has_value());
+    CHECK(s[1].stroke == Rgb{0, 0, 255});
+    CHECK(mm(s[1].stroke_width) == Catch::Approx(2.0)); // 20 unites x 0,1 mm
+    CHECK(s[2].fill == Rgb{128, 128, 128});             // moyenne des arrets du degrade
+    CHECK(s[2].group.empty());
+    CHECK(s[3].fill == Rgb{0, 255, 0});
+    CHECK(s[3].element_id == "rond");
+    CHECK(mm(s[3].stroke_width) == Catch::Approx(1.0)); // 5 unites x echelle 2 x 0,1 mm
+    CHECK(s[0].layer < s[1].layer);
+    CHECK(s[2].layer < s[3].layer);
 }

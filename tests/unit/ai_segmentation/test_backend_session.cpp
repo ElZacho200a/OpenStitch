@@ -416,16 +416,19 @@ TEST_CASE("resolution falls back to classical segmentation with a reason") {
 
 TEST_CASE("settings are parsed strictly") {
     const auto ok = parse_backend_settings(
-        R"({"schema":"openstitch.ai.backends/1","preferred":"a","backends":[{"id":"a","command":"python","args":["w.py","--x"],"cwd":"d"},{"id":"b","command":"p","enabled":false}]})");
+        R"({"schema":"openstitch.ai.backends/1","preferred":"a","backends":[{"id":"a","command":"python","args":["w.py","--x"],"cwd":"d"},{"id":"b","command":"p","enabled":false,"task_timeout_s":1800}]})");
     REQUIRE(ok.has_value());
     CHECK(ok->preferred_id == "a");
     REQUIRE(ok->backends.size() == 2);
     CHECK(ok->backends[0].launch.args == std::vector<std::string>{"w.py", "--x"});
     CHECK_FALSE(ok->backends[1].enabled);
+    CHECK_FALSE(ok->backends[0].task_timeout.has_value());
+    CHECK(ok->backends[1].task_timeout == std::chrono::seconds{1800});
     for (
         const char* bad :
         {"not json", R"({"schema":"x","backends":[]})", R"({"schema":"openstitch.ai.backends/1"})",
          R"({"schema":"openstitch.ai.backends/1","backends":[{"id":"a"}]})",
+         R"({"schema":"openstitch.ai.backends/1","backends":[{"id":"a","command":"p","task_timeout_s":0}]})",
          R"({"schema":"openstitch.ai.backends/1","backends":[{"id":"a","command":"p"},{"id":"a","command":"q"}]})"}) {
         CHECK_FALSE(parse_backend_settings(bad).has_value());
     }

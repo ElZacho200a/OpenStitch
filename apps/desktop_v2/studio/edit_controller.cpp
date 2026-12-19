@@ -3,6 +3,8 @@
 #include "change_gate.hpp"
 #include "perf_log.hpp"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QColor>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -879,6 +881,78 @@ bool EditController::duplicate(double offsetMm) {
     // Les copies deviennent la sélection (broderies, ou formes si l'original n'était pas brodé).
     selectMixedIds(createdObjectIds(result.report));
     say(QStringLiteral("%1 objet(s) dupliqué(s)").arg(ids.size()));
+    return true;
+}
+
+bool EditController::copySelection() {
+    const auto ids = selectedGeometryIds();
+    if (ids.empty()) {
+        return refuse(QStringLiteral("Copier : sélection vide"));
+    }
+    // Store as simple JSON array of object IDs (as strings)
+    QJsonArray idsArray;
+    for (const auto id : ids) {
+        idsArray.append(QString::number(id));
+    }
+    QJsonObject clipboardData;
+    clipboardData["version"] = 1;
+    clipboardData["type"] = "openstitch.selection";
+    clipboardData["ids"] = idsArray;
+    QJsonDocument doc(clipboardData);
+    QApplication::clipboard()->setText(doc.toJson(QJsonDocument::Compact));
+    say(QStringLiteral("Copié : %1 objet(s)").arg(ids.size()));
+    return true;
+}
+
+bool EditController::cutSelection() {
+    if (!copySelection()) {
+        return false;
+    }
+    return deleteSelection();
+}
+
+bool EditController::pasteSelection() {
+    const QString text = QApplication::clipboard()->text();
+    if (text.isEmpty()) {
+        return refuse(QStringLiteral("Coller : presse-papiers vide"));
+    }
+    QJsonParseError error;
+    QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+        return refuse(QStringLiteral("Coller : données invalides dans le presse-papiers"));
+    }
+    const auto obj = doc.object();
+    if (obj.value("type").toString() != "openstitch.selection" ||
+        obj.value("version").toInt() != 1) {
+        return refuse(QStringLiteral("Coller : format non reconnu"));
+    }
+    const auto idsArray = obj.value("ids").toArray();
+    if (idsArray.isEmpty()) {
+        return refuse(QStringLiteral("Coller : aucune donnée à coller"));
+    }
+    std::vector<std::uint64_t> ids;
+    ids.reserve(idsArray.size());
+    for (const auto val : idsArray) {
+        bool ok = false;
+        const auto id = val.toString().toULongLong(&ok);
+        if (ok)
+            ids.push_back(id);
+    }
+    if (ids.empty()) {
+        return refuse(QStringLiteral("Coller : aucun ID valide"));
+    }
+    // Use batchDuplicate to create copies at an offset
+    const auto batch = batchDuplicate(ids, {5.0, -5.0});
+    if (batch.empty()) {
+        return refuse(QStringLiteral("Coller : impossible de dupliquer"));
+    }
+    const auto result = studio_.session().applyBatch(batch, "Coller");
+    if (!result.committed) {
+        return refuse(QStringLiteral("Coller refusé"));
+    }
+    // Select the newly created objects
+    selectMixedIds(createdObjectIds(result.report));
+    say(QStringLiteral("Collé : %1 objet(s)").arg(ids.size()));
     return true;
 }
 

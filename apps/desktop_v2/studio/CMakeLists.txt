@@ -28,6 +28,7 @@ add_library(openstitch_studio_ui STATIC
     image_controller_palette.cpp
     region_controller.cpp region_controller.hpp
     detail_zone_controller.cpp detail_zone_controller.hpp
+    object_pick_controller.cpp object_pick_controller.hpp
     satin_controller.cpp satin_controller.hpp
     fade_controller.cpp fade_controller.hpp
     boundary_blend_controller.cpp boundary_blend_controller.hpp
@@ -101,7 +102,8 @@ set(studio_qml_files
     qml/StudioLabel.qml qml/StudioPanel.qml qml/StudioToolTip.qml qml/StudioTextField.qml
     qml/StudioCheckBox.qml qml/StudioSwitch.qml qml/StudioSlider.qml qml/StudioSpinBox.qml
     qml/StudioComboBox.qml qml/StudioCard.qml qml/ThemedSurface.qml qml/StudioPopupBackground.qml
-    qml/StudioPopupEnter.qml qml/StudioPopupExit.qml qml/ThemeGallery.qml qml/ThemeSection.qml
+    qml/StudioPopupEnter.qml qml/StudioPopupExit.qml qml/StudioMenu.qml qml/StudioMenuItem.qml
+    qml/StudioMenuSeparator.qml qml/StudioScrollBar.qml qml/ThemeGallery.qml qml/ThemeSection.qml
     qml/SectionLabel.qml qml/ActionPalette.qml qml/TextCanvasEditor.qml qml/TextFontMenu.qml qml/ObjectTree.qml qml/LayerPanel.qml
     qml/CanvasContextMenu.qml qml/HoopPopover.qml qml/TransformHandles.qml qml/EditBar.qml qml/FilePanel.qml
     qml/Inspector.qml qml/ParamField.qml qml/ParamSection.qml qml/RecipeCatalog.qml
@@ -196,8 +198,7 @@ if(TARGET openstitch-mcp)
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp/$<TARGET_FILE_NAME:openstitch-mcp>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:openstitch-mcp>
+            $<TARGET_RUNTIME_DLLS:openstitch-mcp>
             "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND_EXPAND_LISTS
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")

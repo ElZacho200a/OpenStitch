@@ -162,7 +162,7 @@ Item {
                 clip: contentHeight > height
                 interactive: contentHeight > height
                 boundsBehavior: Flickable.StopAtBounds
-                Controls.ScrollBar.vertical: Controls.ScrollBar { }
+                Controls.ScrollBar.vertical: StudioScrollBar { }
                 ColumnLayout { id: body; spacing: 10; width: bodyFlick.width }
             }
         }
@@ -728,7 +728,7 @@ Item {
             RowLayout {
                 spacing: 6
                 Rectangle {
-                    implicitWidth: 22; implicitHeight: 22; radius: 4
+                    implicitWidth: 22; implicitHeight: 22; radius: Theme.radius
                     color: exportOptionsDialog.rgbToColor(exportOptionsDialog.photoFabricRgb)
                     border.width: 1; border.color: Theme.outline
                 }
@@ -755,7 +755,7 @@ Item {
             RowLayout {
                 spacing: 6
                 Rectangle {
-                    implicitWidth: 22; implicitHeight: 22; radius: 4
+                    implicitWidth: 22; implicitHeight: 22; radius: Theme.radius
                     color: exportOptionsDialog.rgbToColor(exportOptionsDialog.photoBackgroundRgb)
                     border.width: 1; border.color: Theme.outline
                 }

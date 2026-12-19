@@ -1633,7 +1633,7 @@ struct ProductionArgs {
     std::string client;
     double speed{700.0};
     double colorChangeSeconds{30.0};
-    double trimSeconds{2.0};
+    double trimSeconds{5.0};
     double jumpSeconds{0.0};
     std::string placementTemplate; // HP-PROD-003 : gabarit 1:1 en PDF
     std::string paper{"a4"};       // a4 | letter
@@ -1856,11 +1856,11 @@ int main(int argc, char** argv) {
                      "Durée d'un changement de fil en secondes (défaut : 30)")
         ->check(CLI::Range(0.0, 600.0));
     pr_cmd
-        ->add_option("--trim-seconds", pr.trimSeconds, "Durée d'une coupe en secondes (défaut : 2)")
+        ->add_option("--trim-seconds", pr.trimSeconds, "Durée d'une coupe en secondes (défaut : 5)")
         ->check(CLI::Range(0.0, 600.0));
     pr_cmd
         ->add_option("--jump-seconds", pr.jumpSeconds,
-                     "Durée d'un saut en secondes (défaut : 0, non compté)")
+                     "Surcoût fixe par saut en secondes (défaut : 0, déplacement toujours estimé)")
         ->check(CLI::Range(0.0, 600.0));
     pr_cmd->add_option("--placement-template", pr.placementTemplate,
                        "Écrit un gabarit de placement PDF à l'échelle 1:1 (multi-pages)");

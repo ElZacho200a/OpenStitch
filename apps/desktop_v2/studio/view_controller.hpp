@@ -18,6 +18,7 @@
 #include "canvas_renderer.hpp"
 #include "display_filters.hpp"
 #include "gpu_canvas.hpp"
+#include "openstitch/stitch/timing.hpp"
 #include "simulation_nav.hpp"
 #include "studio_controller.hpp"
 #include "task_manager.hpp"
@@ -226,6 +227,8 @@ private:
     std::vector<OverlayMarker> markers_;
     // Simulation
     std::shared_ptr<const SimData> sim_;
+    stitch::TimingTimeline timing_;
+    void rebuildTiming();
     std::uint64_t simRevision_{0};
     bool simActive_{false};
     int soloTrack_{-1};

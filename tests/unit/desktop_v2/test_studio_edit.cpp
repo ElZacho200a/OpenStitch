@@ -1278,6 +1278,7 @@ void StudioEditTest::contextMenuAndEyedropper() {
     QCOMPARE(rig.session.project().vector_objects.size(), shapes);
     QVERIFY(rig.session.undo());
     QMetaObject::invokeMethod(menu, "close");
+    QTRY_VERIFY(!menu->property("visible").toBool());
 
     // QA-STUDIO-001 POP-004 : clic droit sur le vide désélectionne ; le menu grise
     // Dupliquer/Supprimer au lieu de proposer « Supprimer 0 objet(s) » activable.
@@ -1291,6 +1292,9 @@ void StudioEditTest::contextMenuAndEyedropper() {
     QVERIFY(duplicate);
     QVERIFY(!duplicate->property("enabled").toBool());
     QMetaObject::invokeMethod(menu, "close");
+
+    // Le menu se ferme en fondu : un clic pendant le fondu activerait encore une entrée.
+    QTRY_VERIFY(!menu->property("visible").toBool());
 
     // Pipette : la couleur de l'objet cliqué passe à la sélection, en une étape.
     settle(rig);

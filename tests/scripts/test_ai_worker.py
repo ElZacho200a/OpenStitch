@@ -114,7 +114,7 @@ class WorkerTests(unittest.TestCase):
                          ("hello", "openstitch.ai.backend/1", "fake-grid"))
         s.send({"id": "c", "type": "capabilities"})
         caps = s.until("capabilities")["backend"]
-        self.assertEqual(caps["prompts"], ["automatic", "box"])
+        self.assertEqual(caps["prompts"], ["automatic", "box", "point"])
         self.assertIn("license_weights", caps)
         s.send({"id": "h", "type": "health"})
         self.assertEqual(s.until("health")["state"], "ready")
@@ -138,6 +138,34 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(sum(1 for v in px if v), m["area_px"])
             self.assertEqual(res["masks"][4]["prompt_index"], 1)
             self.assertEqual(res["masks"][4]["bbox_xywh"], [2, 3, 10, 8])
+
+    def test_point_prompt_gives_three_candidates_of_the_same_prompt(self):
+        # SEG-ENTITY-01 L7 : un clic -> plusieurs candidats emboites, tous rattaches a l'invite.
+        with tempfile.TemporaryDirectory() as tmp:
+            job = make_job(Path(tmp))
+            s = self.open("--backend", "fake-grid")
+            s.until("hello")
+            s.send({"id": "p", "type": "predict", "job_dir": str(job),
+                    "prompts": [{"kind": "point", "points": [[16, 12], [1, 1]], "labels": [1, 0]}]})
+            res = s.until("result")
+            self.assertEqual([m["prompt_index"] for m in res["masks"]], [0, 0, 0])
+            areas = [m["area_px"] for m in res["masks"]]
+            self.assertEqual(areas, sorted(areas))
+            self.assertLess(areas[0], areas[2])
+
+    def test_invalid_point_prompt_is_refused_and_the_worker_survives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            job = make_job(Path(tmp))
+            s = self.open("--backend", "fake-grid")
+            s.until("hello")
+            for i, bad in enumerate([{"points": [[99, 0]], "labels": [1]},   # hors image
+                                     {"points": [[1, 1]], "labels": [0]},    # rien a inclure
+                                     {"points": [[1, 1]], "labels": [1, 0]}]):  # longueurs differentes
+                s.send({"id": f"b{i}", "type": "predict", "job_dir": str(job), "prompts": [{"kind": "point", **bad}]})
+                err = s.until("error")
+                self.assertEqual((err["id"], err["code"]), (f"b{i}", "INVALID_REQUEST"))
+            s.send({"id": "h", "type": "health"})
+            self.assertEqual(s.until("health")["state"], "ready")
 
     def test_unsupported_prompt_is_a_typed_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -233,6 +261,101 @@ class WorkerTests(unittest.TestCase):
             self.assertIn("checkpoint absent", health["detail"])
             s.send({"id": "p", "type": "predict", "job_dir": str(make_job(Path(tmp)))})
             self.assertIn(s.until("error")["code"], {"CHECKPOINT_NOT_FOUND", "SAM2_NOT_INSTALLED", "MODEL_NOT_INSTALLED"})
+
+    def test_unlimited_svg_backend_reports_unavailable_without_weights(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = self.open("--backend", "unlimited-svg", "--model-dir", tmp)
+            self.assertEqual(s.recv()["backend_id"], "unlimited-svg")
+            s.send({"id": "c", "type": "capabilities"})
+            caps = s.until("capabilities")["backend"]
+            self.assertIsNone(caps["model_hash"])
+            self.assertEqual(caps["prompts"], ["automatic"])
+            self.assertEqual((caps["license_code"], caps["license_weights"]), ("MIT", "MIT"))
+            s.send({"id": "h", "type": "health"})
+            health = s.until("health")
+            self.assertEqual(health["state"], "unavailable")
+            self.assertIn("absent", health["detail"])
+
+
+sys.path.insert(0, str(ROOT / "ai-worker" / "backends"))
+import svg_layers  # noqa: E402
+
+
+class SvgLayersTest(unittest.TestCase):
+    """SVG du modele -> SVG d'etiquettes : une couleur d'identifiant par forme visible."""
+
+    def test_extract_svg_refuses_truncated_output(self):
+        self.assertTrue(svg_layers.extract_svg('bla <svg xmlns="http://www.w3.org/2000/svg"><rect/></svg> x')
+                        .startswith("<svg"))
+        with self.assertRaises(svg_layers.SvgError):
+            svg_layers.extract_svg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0')
+
+    def test_truncated_svg_keeps_complete_shapes_only(self):
+        raw = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="fond">'
+               '<rect width="10" height="10" fill="#fff"/><path d="M0 0L5 5" fill="#f00"/></g>'
+               '<g id="dessus"><circle cx="5" cy="5" r="2" fill="#00f"/><path d="M1 1 L2')
+        svg = svg_layers.repair_truncated_svg(raw)
+        _, layers = svg_layers.label_svg(svg)
+        self.assertEqual([l["tag"] for l in layers], ["rect", "path", "circle"])
+        with self.assertRaises(svg_layers.SvgError):
+            svg_layers.repair_truncated_svg("pas de svg")
+
+    def test_model_xml_slips_are_repaired(self):
+        raw = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="a" fill="#fff" fill="#000">'
+               '<rect width="4" height="4"/><g id="b" opacity=".5" d="M0 0Z"/></g></g>'
+               '<circle cx="5" cy="5" r="2" fill="#00f"/></svg>')
+        _, layers = svg_layers.label_svg(svg_layers.extract_svg(raw))
+        self.assertEqual([(l["tag"], l["fill"]) for l in layers], [("rect", "#ffffff"), ("circle", "#0000ff")])
+
+    def test_crop_to_image_frames_the_source_area(self):
+        svg = svg_layers.crop_to_image('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect/></svg>',
+                                       (462, 0, 1124, 2048), 2048, (548, 999))
+        self.assertIn('viewBox="231 0 562 1024"', svg)
+        self.assertIn('width="548"', svg)
+
+    def test_each_visible_shape_gets_a_unique_flat_label(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
+               '<defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/>'
+               '<stop offset="1" stop-color="#ffffff"/></linearGradient>'
+               '<symbol id="s"><circle cx="1" cy="1" r="1" fill="#00ff00"/></symbol></defs>'
+               '<g fill="#ff0000" opacity="0.9"><rect width="10" height="10"/>'
+               '<path d="M0 0L5 5" fill="none" stroke="#0000ff" stroke-width="2"/></g>'
+               '<rect width="3" height="3" fill="url(#g)"/>'
+               '<rect width="2" height="2" fill="#123456" opacity="0.2"/>'
+               '<use xlink:href="#s" x="4" y="4"/><text>ignore</text></svg>')
+        out, layers = svg_layers.label_svg(svg)
+        self.assertEqual([(l["tag"], l["fill"], l["stroke_only"]) for l in layers],
+                         [("rect", "#ff0000", False), ("path", "#0000ff", True),
+                          ("rect", "#808080", False), ("circle", "#00ff00", False)])
+        self.assertIn('shape-rendering="crispEdges"', out)
+        for i in range(1, 5):
+            self.assertIn(svg_layers.label_color(i), out)
+        self.assertNotIn("opacity", out)
+        self.assertNotIn("url(#g)", out)
+        self.assertNotIn("<use", out)
+
+
+
+try:
+    import numpy  # noqa: F401
+    from PIL import Image
+    HAVE_IMAGING = True
+except ImportError:
+    HAVE_IMAGING = False
+
+
+@unittest.skipUnless(HAVE_IMAGING, "numpy et Pillow requis")
+class FidelityTest(unittest.TestCase):
+    def test_same_drawing_is_faithful_and_a_wrong_one_is_not(self):
+        import fidelity
+        source = Image.new("RGB", (64, 64), (240, 240, 240))
+        source.paste((200, 30, 30), (16, 16, 48, 48))
+        self.assertLess(fidelity.fidelity(source, source.copy())["bad_fraction"], 0.01)
+        wrong = Image.new("RGB", (64, 64), (240, 240, 240))
+        wrong.paste((30, 30, 200), (0, 0, 64, 32))
+        result = fidelity.fidelity(source, wrong)
+        self.assertGreater(result["bad_fraction"], 0.3)
+        self.assertGreater(result["mean_delta_e"], 10)
 
 
 if __name__ == "__main__":

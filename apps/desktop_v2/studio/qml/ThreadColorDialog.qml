@@ -77,7 +77,7 @@ Controls.Dialog {
             contentHeight: swatchFlow.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            Controls.ScrollBar.vertical: StudioScrollBar {}
 
             Flow {
                 id: swatchFlow
@@ -168,7 +168,7 @@ Controls.Dialog {
                 y: hueSlider.topPadding + (hueSlider.availableHeight - height) / 2
                 width: hueSlider.availableWidth
                 height: 10
-                radius: 5
+                radius: Theme.radius
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.000; color: Qt.hsva(0.000, 1, 1, 1) }
@@ -185,7 +185,7 @@ Controls.Dialog {
                 y: hueSlider.topPadding + (hueSlider.availableHeight - height) / 2
                 width: 16
                 height: 16
-                radius: 8
+                radius: Theme.radius
                 color: Qt.hsva(dialog.hue, 1, 1, 1)
                 border.width: hueSlider.activeFocus ? 3 : 2
                 border.color: Theme.foreground
@@ -197,7 +197,7 @@ Controls.Dialog {
             Rectangle {
                 implicitWidth: 28
                 implicitHeight: 28
-                radius: 5
+                radius: Theme.radius
                 color: dialog.selectedColor
                 border.color: Theme.border
             }

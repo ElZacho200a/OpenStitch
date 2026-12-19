@@ -5,7 +5,7 @@ import QtQuick.Controls as Controls
 import "."
 
 // Menu contextuel du canevas (clic droit). Ouvert par `openAt` ; chaque entrée appelle l'EditController.
-Controls.Menu {
+StudioMenu {
     id: menu
     objectName: "canvasContextMenu"
     readonly property bool hasSelection: editor.selectedCount > 0
@@ -27,20 +27,20 @@ Controls.Menu {
     // (« Séparer en formes indépendantes », raccourcis) au lieu d'élargir le menu.
     width: { var w = 0; for (var i = 0; i < count; ++i) w = Math.max(w, itemAt(i).implicitWidth); return Math.max(w, implicitWidth) }
 
-    Controls.Menu {
+    StudioMenu {
         title: qsTr("Sélection")
-        Controls.MenuItem { text: qsTr("Tout sélectionner"); onTriggered: editor.selectAll() }
-        Controls.MenuItem { text: qsTr("Inverser la sélection"); onTriggered: editor.invertSelection() }
-        Controls.MenuItem { text: qsTr("Même couleur"); enabled: menu.hasStitched; onTriggered: editor.selectSameColor() }
-        Controls.MenuItem { text: qsTr("Avec les voisines"); enabled: menu.hasStitched; onTriggered: editor.selectNeighbors() }
-        Controls.MenuItem { text: qsTr("Désélectionner"); enabled: menu.hasSelection; onTriggered: editor.selectNone() }
+        StudioMenuItem { text: qsTr("Tout sélectionner"); onTriggered: editor.selectAll() }
+        StudioMenuItem { text: qsTr("Inverser la sélection"); onTriggered: editor.invertSelection() }
+        StudioMenuItem { text: qsTr("Même couleur"); enabled: menu.hasStitched; onTriggered: editor.selectSameColor() }
+        StudioMenuItem { text: qsTr("Avec les voisines"); enabled: menu.hasStitched; onTriggered: editor.selectNeighbors() }
+        StudioMenuItem { text: qsTr("Désélectionner"); enabled: menu.hasSelection; onTriggered: editor.selectNone() }
     }
-    Controls.Menu {
+    StudioMenu {
         id: typeMenu
         title: qsTr("Type de points")
         Instantiator {
             model: editor.stitchTypes
-            Controls.MenuItem {
+            StudioMenuItem {
                 required property string modelData
                 text: modelData
                 onTriggered: editor.selectByType(modelData)
@@ -49,9 +49,9 @@ Controls.Menu {
             onObjectRemoved: function(index, object) { typeMenu.removeItem(object) }
         }
     }
-    Controls.MenuSeparator { }
-    Controls.MenuItem { objectName: "contextDuplicate"; text: qsTr("Dupliquer"); enabled: menu.hasSelection; onTriggered: editor.duplicate(5) }
-    Controls.MenuItem {
+    StudioMenuSeparator { }
+    StudioMenuItem { objectName: "contextDuplicate"; text: qsTr("Dupliquer"); enabled: menu.hasSelection; onTriggered: editor.duplicate(5) }
+    StudioMenuItem {
         objectName: "contextScript"
         text: qsTr("Script sur la sélection…")
         visible: menu.scriptAvailable
@@ -59,7 +59,7 @@ Controls.Menu {
         enabled: menu.hasStitched
         onTriggered: menu.scriptRequested()
     }
-    Controls.MenuItem {
+    StudioMenuItem {
         objectName: "contextDelete"
         text: menu.shapeScope ? qsTr("Supprimer %1 forme(s)").arg(editor.selectedShapeCount)
                               : qsTr("Supprimer %1 objet(s)").arg(editor.selectedCount)
@@ -68,7 +68,7 @@ Controls.Menu {
     }
     // Espace Points : retirer les points SANS la forme est un choix explicite, jamais l'effet
     // silencieux de Suppr (qui supprime l'objet entier, comme dans l'espace Vecteur).
-    Controls.MenuItem {
+    StudioMenuItem {
         objectName: "contextRemoveStitches"
         visible: !menu.shapeScope
         height: visible ? implicitHeight : 0
@@ -76,9 +76,9 @@ Controls.Menu {
         enabled: !menu.shapeScope && menu.hasStitched
         onTriggered: editor.removeStitchesOnly()
     }
-    Controls.MenuSeparator { }
+    StudioMenuSeparator { }
     // Opérations sur les formes : aussi au clic droit, là où la main est déjà.
-    Controls.Menu {
+    StudioMenu {
         id: shapesMenu
         objectName: "contextShapesMenu"
         readonly property var vec: typeof vectors !== "undefined" ? vectors : null
@@ -89,60 +89,60 @@ Controls.Menu {
         // (« Séparer en formes indépendantes », raccourcis) au lieu d'élargir le menu.
         width: { var w = 0; for (var i = 0; i < count; ++i) w = Math.max(w, itemAt(i).implicitWidth); return Math.max(w, implicitWidth) }
         enabled: some
-        Controls.MenuItem { objectName: "contextUnion"; text: qsTr("Union\tCtrl++"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("union") }
-        Controls.MenuItem { objectName: "contextSubtract"; text: qsTr("Soustraire\tCtrl+-"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("subtract") }
-        Controls.MenuItem { text: qsTr("Intersection\tCtrl+*"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("intersect") }
-        Controls.MenuItem { text: qsTr("Exclusion\tCtrl+^"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("exclude") }
-        Controls.MenuSeparator { }
-        Controls.MenuItem { objectName: "contextBreakApart"; text: qsTr("Séparer en formes indépendantes\tCtrl+Maj+K"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.breakApart() }
-        Controls.MenuItem { text: qsTr("Simplifier"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.simplify(0.1) }
-        Controls.MenuItem { text: qsTr("Lisser"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.smooth(0.15) }
-        Controls.MenuItem { text: qsTr("Combler les trous"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.fillHoles(4) }
-        Controls.MenuItem { text: qsTr("Convertir en courbes"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.convertToCurves() }
+        StudioMenuItem { objectName: "contextUnion"; text: qsTr("Union\tCtrl++"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("union") }
+        StudioMenuItem { objectName: "contextSubtract"; text: qsTr("Soustraire\tCtrl+-"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("subtract") }
+        StudioMenuItem { text: qsTr("Intersection\tCtrl+*"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("intersect") }
+        StudioMenuItem { text: qsTr("Exclusion\tCtrl+^"); enabled: shapesMenu.two; onTriggered: shapesMenu.vec.booleanOp("exclude") }
+        StudioMenuSeparator { }
+        StudioMenuItem { objectName: "contextBreakApart"; text: qsTr("Séparer en formes indépendantes\tCtrl+Maj+K"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.breakApart() }
+        StudioMenuItem { text: qsTr("Simplifier"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.simplify(0.1) }
+        StudioMenuItem { text: qsTr("Lisser"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.smooth(0.15) }
+        StudioMenuItem { text: qsTr("Combler les trous"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.fillHoles(4) }
+        StudioMenuItem { text: qsTr("Convertir en courbes"); enabled: shapesMenu.some; onTriggered: shapesMenu.vec.convertToCurves() }
     }
-    Controls.Menu {
+    StudioMenu {
         title: qsTr("Transformer")
         enabled: menu.hasSelection
-        Controls.MenuItem { text: qsTr("Pivoter de 90° (horaire)"); onTriggered: editor.rotate90(true) }
-        Controls.MenuItem { text: qsTr("Pivoter de 90° (antihoraire)"); onTriggered: editor.rotate90(false) }
-        Controls.MenuItem { text: qsTr("Miroir horizontal"); onTriggered: editor.mirror(true) }
-        Controls.MenuItem { text: qsTr("Miroir vertical"); onTriggered: editor.mirror(false) }
+        StudioMenuItem { text: qsTr("Pivoter de 90° (horaire)"); onTriggered: editor.rotate90(true) }
+        StudioMenuItem { text: qsTr("Pivoter de 90° (antihoraire)"); onTriggered: editor.rotate90(false) }
+        StudioMenuItem { text: qsTr("Miroir horizontal"); onTriggered: editor.mirror(true) }
+        StudioMenuItem { text: qsTr("Miroir vertical"); onTriggered: editor.mirror(false) }
     }
-    Controls.Menu {
+    StudioMenu {
         title: qsTr("Ordre de couture")
         enabled: menu.hasStitched
-        Controls.MenuItem { text: qsTr("Mettre au premier plan"); onTriggered: editor.stack("front") }
-        Controls.MenuItem { text: qsTr("Avancer"); onTriggered: editor.stack("forward") }
-        Controls.MenuItem { text: qsTr("Reculer"); onTriggered: editor.stack("backward") }
-        Controls.MenuItem { text: qsTr("Mettre à l'arrière-plan"); onTriggered: editor.stack("back") }
+        StudioMenuItem { text: qsTr("Mettre au premier plan"); onTriggered: editor.stack("front") }
+        StudioMenuItem { text: qsTr("Avancer"); onTriggered: editor.stack("forward") }
+        StudioMenuItem { text: qsTr("Reculer"); onTriggered: editor.stack("backward") }
+        StudioMenuItem { text: qsTr("Mettre à l'arrière-plan"); onTriggered: editor.stack("back") }
     }
-    Controls.Menu {
+    StudioMenu {
         title: qsTr("Aligner")
         enabled: editor.selectedEmbroideryCount > 1
-        Controls.MenuItem { text: qsTr("À gauche"); onTriggered: editor.align("left") }
-        Controls.MenuItem { text: qsTr("Centrer horizontalement"); onTriggered: editor.align("centerH") }
-        Controls.MenuItem { text: qsTr("À droite"); onTriggered: editor.align("right") }
-        Controls.MenuItem { text: qsTr("En haut"); onTriggered: editor.align("top") }
-        Controls.MenuItem { text: qsTr("Centrer verticalement"); onTriggered: editor.align("centerV") }
-        Controls.MenuItem { text: qsTr("En bas"); onTriggered: editor.align("bottom") }
-        Controls.MenuItem { text: qsTr("Répartir horizontalement"); enabled: editor.selectedEmbroideryCount > 2; onTriggered: editor.distribute(true) }
-        Controls.MenuItem { text: qsTr("Répartir verticalement"); enabled: editor.selectedEmbroideryCount > 2; onTriggered: editor.distribute(false) }
+        StudioMenuItem { text: qsTr("À gauche"); onTriggered: editor.align("left") }
+        StudioMenuItem { text: qsTr("Centrer horizontalement"); onTriggered: editor.align("centerH") }
+        StudioMenuItem { text: qsTr("À droite"); onTriggered: editor.align("right") }
+        StudioMenuItem { text: qsTr("En haut"); onTriggered: editor.align("top") }
+        StudioMenuItem { text: qsTr("Centrer verticalement"); onTriggered: editor.align("centerV") }
+        StudioMenuItem { text: qsTr("En bas"); onTriggered: editor.align("bottom") }
+        StudioMenuItem { text: qsTr("Répartir horizontalement"); enabled: editor.selectedEmbroideryCount > 2; onTriggered: editor.distribute(true) }
+        StudioMenuItem { text: qsTr("Répartir verticalement"); enabled: editor.selectedEmbroideryCount > 2; onTriggered: editor.distribute(false) }
     }
-    Controls.MenuItem { text: qsTr("Grouper"); enabled: editor.selectedEmbroideryCount > 1; onTriggered: editor.group("") }
-    Controls.MenuItem { text: qsTr("Dégrouper"); enabled: menu.hasStitched; onTriggered: editor.ungroup() }
-    Controls.MenuSeparator { }
-    Controls.MenuItem {
+    StudioMenuItem { text: qsTr("Grouper"); enabled: editor.selectedEmbroideryCount > 1; onTriggered: editor.group("") }
+    StudioMenuItem { text: qsTr("Dégrouper"); enabled: menu.hasStitched; onTriggered: editor.ungroup() }
+    StudioMenuSeparator { }
+    StudioMenuItem {
         objectName: "contextHoop"
         text: qsTr("Cadre…")
         onTriggered: menu.hoopRequested(menu.atX, menu.atY)
     }
-    Controls.Menu {
+    StudioMenu {
         id: layerMenu
         title: qsTr("Déplacer vers le calque")
         enabled: menu.hasStitched && editor.layers.length > 0
         Instantiator {
             model: editor.layers
-            Controls.MenuItem {
+            StudioMenuItem {
                 required property var modelData
                 text: modelData.name
                 onTriggered: editor.moveSelectionToLayer(modelData.id)

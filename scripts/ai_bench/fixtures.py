@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fixtures synthetiques du benchmark de segmentation (libres de droits, deterministes).
 
+Deux manifestes : `manifest.json` (scene maritime, ci-dessous) et `entity-manifest.json`
+(entites et parties, SEG-ENTITY-01, voir `entity_scene.py`).
+
 Scene maritime a aplats : voilier (coque, deux voiles de MEME couleur, mat et
 cordages fins), phare (tour a bandes, lanterne, toit, fenetre = trou), mer
 (eau, crete, ecume blanche de MEME couleur que la tour) et ciel. Les couleurs
@@ -139,11 +142,15 @@ def render_labels() -> bytearray:
     return c
 
 
-def render_source(labels: bytearray) -> bytes:
-    palette = {i + 1: o[3] for i, o in enumerate(OBJECTS)}
+def render_source(labels: bytearray, objects=None, texture=None) -> bytes:
+    """Aplat de la couleur de chaque etiquette ; `texture(label, x, y)` peut rendre une autre
+    couleur pour une etiquette donnee (fond tissu), sinon None."""
+    objects = OBJECTS if objects is None else objects
+    palette = {i + 1: bytes(o[3]) for i, o in enumerate(objects)}
     out = bytearray()
-    for v in labels:
-        out += bytes(palette.get(v, (0, 0, 0)))
+    for p, v in enumerate(labels):
+        rgb = texture(v, p % WIDTH, p // WIDTH) if texture else None
+        out += bytes(rgb) if rgb else palette.get(v, bytes(3))
     return bytes(out)
 
 
@@ -194,23 +201,22 @@ def _components_and_holes(mask: bytearray):
     return comps, holes
 
 
-def build() -> dict[str, bytes]:
-    """Retourne {chemin relatif: octets} pour toute la fixture, manifeste compris."""
-    labels = render_labels()
+def build_case(case_id: str, objects, labels: bytearray, *, main_families, relations, protect_holes,
+               scene_plan, notes, texture=None, extra_case=None) -> tuple[dict[str, bytes], dict]:
+    """Retourne ({chemin relatif: octets}, entree de manifeste) pour un cas synthetique."""
     files: dict[str, bytes] = {}
-    source = pngio.encode(WIDTH, HEIGHT, "RGB", render_source(labels))
-    files[f"{CASE_ID}/source.png"] = source
-    objects = []
-    for i, (sid, family, kind, rgb, required) in enumerate(OBJECTS):
+    source = pngio.encode(WIDTH, HEIGHT, "RGB", render_source(labels, objects, texture))
+    files[f"{case_id}/source.png"] = source
+    entries = []
+    for i, (sid, family, kind, rgb, required) in enumerate(objects):
         label = i + 1
         mask = bytearray(1 if v == label else 0 for v in labels)
         area = sum(mask)
         xs = [p % WIDTH for p in range(len(mask)) if mask[p]]
         ys = [p // WIDTH for p in range(len(mask)) if mask[p]]
         comps, holes = _components_and_holes(mask)
-        # le trou de la tour est la fenetre : il compte dans le masque de la tour blanche
         gold_png = pngio.encode(WIDTH, HEIGHT, "L", bytes(v * 255 for v in mask))
-        rel = f"{CASE_ID}/gold/{sid}.png"
+        rel = f"{case_id}/gold/{sid}.png"
         files[rel] = gold_png
         # ancrage : premier pixel du masque (ordre de balayage), toujours dans l'objet
         first = mask.index(1)
@@ -222,62 +228,79 @@ def build() -> dict[str, bytes]:
             "color_rgb": list(rgb),
             "protected": kind == "line" or required,
             "required": required,
-            "main_subject": family in MAIN_SUBJECT_FAMILIES,
+            "main_subject": family in main_families,
             "gold_mask": {"path": rel, "sha256": _sha(gold_png)},
             "area_px": area,
             "bbox_px": [min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1],
             "anchor_px": [first % WIDTH, first // WIDTH],
             "components": comps,
             "holes": holes,
-            "protect_holes": sid in PROTECT_HOLES,
+            "protect_holes": sid in protect_holes,
         }
         if kind == "line":
             entry["width_mm_max"] = 1.0
-        entry.update(RELATIONS.get(sid, {}))
-        objects.append(entry)
+        entry.update(relations.get(sid, {}))
+        entries.append(entry)
     families = []
-    for fam in dict.fromkeys(o[1] for o in OBJECTS):
-        labels_of = {i + 1 for i, o in enumerate(OBJECTS) if o[1] == fam}
+    for fam in dict.fromkeys(o[1] for o in objects):
+        labels_of = {i + 1 for i, o in enumerate(objects) if o[1] == fam}
         mask = bytes(255 if v in labels_of else 0 for v in labels)
         png = pngio.encode(WIDTH, HEIGHT, "L", mask)
-        rel = f"{CASE_ID}/gold/family_{fam}.png"
+        rel = f"{case_id}/gold/family_{fam}.png"
         files[rel] = png
-        families.append({"family": fam, "main_subject": fam in MAIN_SUBJECT_FAMILIES,
+        families.append({"family": fam, "main_subject": fam in main_families,
                          "gold_mask": {"path": rel, "sha256": _sha(png)},
                          "area_px": sum(1 for v in mask if v)})
-    manifest = {
-        "schema": SCHEMA,
-        "cases": [
-            {
-                "case_id": CASE_ID,
-                "image_type": "synthetic-illustration",
-                "source": {
-                    "path": f"{CASE_ID}/source.png",
-                    "sha256": _sha(source),
-                    "width_px": WIDTH,
-                    "height_px": HEIGHT,
-                },
-                "design": {"width_mm": WIDTH / PX_PER_MM, "height_mm": HEIGHT / PX_PER_MM},
-                "px_per_mm": PX_PER_MM,
-                "rights": {
-                    "license": "CC0-1.0",
-                    "author": "OpenStitch contributors",
-                    "generator": "scripts/ai_bench/fixtures.py",
-                    "redistributable": True,
-                },
-                "main_subject_families": MAIN_SUBJECT_FAMILIES,
-                # Plan de scene fourni a l'IA (phrases de localisation) : ne contient aucun masque or.
-                "scene_plan": [{"family": "boat", "phrase": "a sailboat"},
-                               {"family": "lighthouse", "phrase": "a lighthouse"},
-                               {"family": "sea", "phrase": "the sea"}],
-                "families": families,
-                "notes": "Voilier + phare + mer + ecume + elements fins. Couleurs partagees voulues : "
-                "voiles principale/foc, ecume/tour blanche, mat/cordages.",
-                "objects": objects,
-            }
-        ],
+    case = {
+        "case_id": case_id,
+        "image_type": "synthetic-illustration",
+        "source": {
+            "path": f"{case_id}/source.png",
+            "sha256": _sha(source),
+            "width_px": WIDTH,
+            "height_px": HEIGHT,
+        },
+        "design": {"width_mm": WIDTH / PX_PER_MM, "height_mm": HEIGHT / PX_PER_MM},
+        "px_per_mm": PX_PER_MM,
+        "rights": {
+            "license": "CC0-1.0",
+            "author": "OpenStitch contributors",
+            "generator": "scripts/ai_bench/fixtures.py",
+            "redistributable": True,
+        },
+        "main_subject_families": list(main_families),
+        # Plan de scene fourni a l'IA (phrases de localisation) : ne contient aucun masque or.
+        "scene_plan": scene_plan,
+        "families": families,
+        "notes": notes,
+        "objects": entries,
     }
-    files["manifest.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if extra_case:
+        case.update(extra_case)
+    return files, case
+
+
+def _manifest_bytes(cases: list[dict]) -> bytes:
+    manifest = {"schema": SCHEMA, "cases": cases}
+    return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def build() -> dict[str, bytes]:
+    """Retourne {chemin relatif: octets} pour tout le corpus, manifestes compris :
+    `manifest.json` (scene maritime) et `entity-manifest.json` (entites et parties, SEG-ENTITY-01)."""
+    files, marine = build_case(
+        CASE_ID, OBJECTS, render_labels(), main_families=MAIN_SUBJECT_FAMILIES, relations=RELATIONS,
+        protect_holes=PROTECT_HOLES,
+        scene_plan=[{"family": "boat", "phrase": "a sailboat"},
+                    {"family": "lighthouse", "phrase": "a lighthouse"},
+                    {"family": "sea", "phrase": "the sea"}],
+        notes="Voilier + phare + mer + ecume + elements fins. Couleurs partagees voulues : "
+        "voiles principale/foc, ecume/tour blanche, mat/cordages.")
+    files["manifest.json"] = _manifest_bytes([marine])
+    import entity_scene  # noqa: E402  (meme dossier ; importe ici pour eviter un cycle)
+    efiles, entity = entity_scene.build_entity_case()
+    files.update(efiles)
+    files[entity_scene.MANIFEST] = _manifest_bytes([entity])
     return files
 
 

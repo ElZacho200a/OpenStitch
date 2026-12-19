@@ -23,6 +23,8 @@ Item {
     readonly property bool hasTools: typeof imageTools !== "undefined" && typeof regionTools !== "undefined"
     // Zones de détail : outil modal (peindre / gommer) à côté du pinceau de frontière.
     readonly property bool hasDetail: root.hasTools && typeof detailZones !== "undefined"
+    // SEG-ENTITY-01 L7 : outil « Cliquer sur un objet » (ObjectPickController) en cours.
+    readonly property bool picking: root.hasTools && typeof objectPicker !== "undefined" && objectPicker.active
     // Zones de traits fins : même pinceau, second masque (détection des traits renforcée).
     readonly property bool hasLinework: root.hasDetail && typeof lineworkZones !== "undefined"
     readonly property bool lineworkPainting: root.hasLinework && lineworkZones.tool !== ""
@@ -47,19 +49,22 @@ Item {
     // Un seul outil modal à la fois : id de la barre -> état des deux contrôleurs.
     function activateTool(id) {
         if (!root.hasTools) return
-        const zoneTool = id === "detail" || id === "detailErase" || id === "linework" || id === "lineworkErase"
+        // Choisir un outil de la barre (régions, zones de détail ou de traits) quitte la séparation
+        // d'objet : sinon les clics iraient encore au modèle IA (revue UX L7).
+        if (root.picking && id !== "") objectPicker.active = false
+        const zoneTool = id === "detail" || id === "detail.erase" || id === "linework" || id === "linework.erase"
         imageTools.palettePicking = id === "refpick"
         regionTools.tool = (id === "" || zoneTool || id === "refpick") ? "select" : id
         if (root.hasDetail)
-            detailZones.tool = id === "detail" ? "paint" : (id === "detailErase" ? "erase" : "")
+            detailZones.tool = id === "detail" ? "paint" : (id === "detail.erase" ? "erase" : "")
         if (root.hasLinework)
-            lineworkZones.tool = id === "linework" ? "paint" : (id === "lineworkErase" ? "erase" : "")
+            lineworkZones.tool = id === "linework" ? "paint" : (id === "linework.erase" ? "erase" : "")
     }
     readonly property string activeToolId: {
         if (!root.hasTools) return ""
         if (root.refPicking) return "refpick"
-        if (root.lineworkPainting) return lineworkZones.tool === "erase" ? "lineworkErase" : "linework"
-        if (root.detailPainting) return detailZones.tool === "erase" ? "detailErase" : "detail"
+        if (root.lineworkPainting) return lineworkZones.tool === "erase" ? "linework.erase" : "linework"
+        if (root.detailPainting) return detailZones.tool === "erase" ? "detail.erase" : "detail"
         return regionTools.tool !== "select" ? regionTools.tool : ""
     }
 
@@ -108,11 +113,21 @@ Item {
     }
     // Appelé par le Shortcut « Escape » de Main.qml : pinceau ou gomme -> sélection.
     function cancelTool() {
+        // Séparation d'objet : Échap oublie l'objet en cours, puis quitte l'outil.
+        if (root.active && root.picking) {
+            if (objectPicker.pointCount > 0) objectPicker.reset()
+            else objectPicker.active = false
+            return true
+        }
         if (!root.active || !root.hasTools || root.activeToolId === "") return false
         root.activateTool("")
         return true
     }
-    onActiveChanged: { if (active) activate(); else deactivate() }
+    onActiveChanged: {
+        if (active) activate(); else deactivate()
+        // Quitter l'espace quitte la séparation d'objet (revue UX : un mode invisible captait les clics).
+        if (!active && root.picking) objectPicker.active = false
+    }
     Component.onCompleted: { if (active) activate() }
     Component.onDestruction: deactivate()
     Connections {
@@ -147,13 +162,34 @@ Item {
     }
     Shortcut {
         sequence: "Tab"
-        enabled: root.regionStepKeysActive
+        enabled: root.regionStepKeysActive && !root.picking
         onActivated: regionTools.selectNextRegion()
     }
+    // Outil objet : Tab fait défiler les propositions, Entrée crée le calque.
+    Shortcut {
+        sequence: "Tab"
+        enabled: root.active && root.picking
+        onActivated: objectPicker.nextCandidate()
+    }
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        // Pas quand un champ a le clavier (Entrée y valide la saisie).
+        enabled: root.active && root.picking && objectPicker.candidateCount > 0 && !objectPicker.busy
+                 && !(typeof window !== "undefined" && window.keyboardOwnedByControl)
+        onActivated: objectPicker.createLayer()
+    }
+    // Échap : relayé par le Shortcut de Main.qml à `cancelTool()` (un second Shortcut le rendrait
+    // ambigu).
     Shortcut {
         sequence: "Shift+Tab"
-        enabled: root.regionStepKeysActive
+        enabled: root.regionStepKeysActive && !root.picking
         onActivated: regionTools.selectPreviousRegion()
+    }
+    // Quitter l'espace ou prendre un outil de régions quitte la séparation d'objet (revue UX : un
+    // mode invisible captait les clics).
+    Connections {
+        target: root.hasTools ? regionTools : null
+        function onToolChanged() { if (root.picking && regionTools.tool !== "select") objectPicker.active = false }
     }
 
     // Barre latérale commune : outils modaux du canevas (pinceau et gomme de frontière). Les actions
@@ -176,14 +212,14 @@ Item {
             workspaceActive: root.active
             toolPrefix: "regionTool_"
             entries: [
-                { id: "refpick", icon: "eyedropper", label: qsTr("Pipette de palette : épingler les couleurs de l'image"), shortcut: "K", group: "palette" },
+                { id: "refpick", icon: "eyedropper", label: qsTr("Pipette de palette : épingler les couleurs de l'image"), shortcut: "Alt+K", group: "palette" },
                 { id: "lasso", icon: "lasso", label: qsTr("Lasso : entourer les régions à sélectionner (Ctrl ajoute, Alt prend aussi les régions touchées)"), shortcut: "Maj+V", group: "selection" },
                 { id: "brush", icon: "brush", label: qsTr("Pinceau de frontière : peindre la région choisie"), shortcut: "U", group: "regions" },
                 { id: "erase", icon: "eraser", label: qsTr("Gomme : retirer de la région choisie"), shortcut: "Maj+U", group: "regions" },
                 { id: "detail", icon: "detail", label: qsTr("Zones de détail : peindre où garder les petites formes"), shortcut: "Q", group: "detail", enabled: root.hasDetail },
-                { id: "detailErase", icon: "detail-erase", label: qsTr("Gomme de détail : retirer une zone de détail"), shortcut: "Maj+Q", group: "detail", enabled: root.hasDetail },
-                { id: "linework", icon: "linework", label: qsTr("Zones de traits fins : peindre où détecter plus finement les traits"), shortcut: "W", group: "linework", enabled: root.hasLinework },
-                { id: "lineworkErase", icon: "linework-erase", label: qsTr("Gomme de traits fins : retirer une zone de traits fins"), shortcut: "Maj+W", group: "linework", enabled: root.hasLinework }
+                { id: "detail.erase", icon: "detail-erase", label: qsTr("Gomme de détail : retirer une zone de détail"), shortcut: "Maj+Q", group: "detail", enabled: root.hasDetail },
+                { id: "linework", icon: "linework", label: qsTr("Zones de traits fins : peindre où détecter plus finement les traits"), shortcut: "Alt+W", group: "linework", enabled: root.hasLinework },
+                { id: "linework.erase", icon: "linework-erase", label: qsTr("Gomme de traits fins : retirer une zone de traits fins"), shortcut: "Alt+Maj+W", group: "linework", enabled: root.hasLinework }
             ]
             activeTool: root.activeToolId
             onToolTriggered: id => root.activateTool(id)
@@ -273,6 +309,50 @@ Item {
             y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
         }
 
+        // Objet cliqué (SEG-ENTITY-01 L7) : la proposition affichée, teintée, et les clics.
+        Image {
+            objectName: "objectPickOverlay"
+            readonly property double wMm: root.hasTools ? imageTools.imageWidth * imageTools.mmPerPx : 0
+            readonly property double hMm: root.hasTools ? imageTools.imageHeight * imageTools.mmPerPx : 0
+            visible: root.picking && objectPicker.pointCount > 0 && wMm > 0
+            enabled: false
+            cache: false
+            smooth: false
+            fillMode: Image.Stretch
+            source: visible ? "image://prepare/object?rev=" + objectPicker.overlayRevision : ""
+            width: wMm * livePreview.cam.zoom
+            height: hMm * livePreview.cam.zoom
+            x: parent.width / 2 + (-wMm / 2 - livePreview.cam.centerX) * livePreview.cam.zoom
+            y: parent.height / 2 + (-hMm / 2 - livePreview.cam.centerY) * livePreview.cam.zoom
+        }
+
+        // Mode « séparer un objet » rendu visible sur le canevas, avec l'attente du modèle.
+        Rectangle {
+            objectName: "objectPickBadge"
+            visible: root.picking
+            z: 20
+            // En haut, sous la barre de vue : jamais sur les cartes du bas du canevas.
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 76
+            width: Math.min(parent.width - 32, badgeText.implicitWidth + 24)
+            height: badgeText.implicitHeight + 12
+            radius: height / 2
+            color: Theme.panel
+            border.color: Theme.accent
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.parent.width - 56)
+                elide: Text.ElideRight
+                text: !root.picking ? ""
+                      : objectPicker.busy ? qsTr("Recherche de l'objet…")
+                      : objectPicker.pointCount > 0 ? qsTr("Séparation d'objet — Échap : recommencer")
+                      : qsTr("Séparation d'objet — Échap : quitter")
+                color: Theme.foreground; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+            }
+        }
+
         // Zones de traits fins peintes : incrustation cyan, même pose que les zones de détail.
         Image {
             objectName: "lineworkZonesOverlay"
@@ -333,7 +413,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: 16
                     Layout.preferredHeight: 16
-                    radius: 8
+                    radius: Theme.radius
                     color: hoverBadge.hex.length > 0 ? hoverBadge.hex : "transparent"
                     border.color: Theme.foreground
                 }
@@ -367,7 +447,7 @@ Item {
                     objectName: "zoneColorDot"
                     Layout.preferredWidth: 10
                     Layout.preferredHeight: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: root.zoneColor
                 }
                 StudioLabel {
@@ -472,7 +552,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 spacing: 4
-                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5; color: root.detailColor }
+                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: Theme.radius; color: root.detailColor }
                 StudioButton {
                     objectName: "legendDetail"
                     text: legend.dz.hasDetail ? qsTr("Détail %1 %").arg(legend.dz.coveragePercent.toFixed(1)) : qsTr("Détail")
@@ -482,7 +562,7 @@ Item {
                                                         : qsTr("Afficher la carte des zones de détail (orange)")
                     onClicked: legend.dz.overlayVisible = !legend.dz.overlayVisible
                 }
-                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5; color: root.lineworkColor }
+                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: Theme.radius; color: root.lineworkColor }
                 StudioButton {
                     objectName: "legendLinework"
                     text: legend.lz.hasDetail ? qsTr("Traits fins %1 %").arg(legend.lz.coveragePercent.toFixed(1)) : qsTr("Traits fins")
@@ -590,7 +670,7 @@ Item {
                     visible: Theme.reducedMotion
                     width: 10
                     height: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: Theme.info
                 }
                 Controls.BusyIndicator {
@@ -638,7 +718,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 10
                     height: 10
-                    radius: 5
+                    radius: Theme.radius
                     color: Theme.accent
                 }
                 Text {
@@ -707,6 +787,18 @@ Item {
                 root.seg.selectInZone(scene, additive, touching)
             }
             onPressed: function(mouse) {
+                // Outil objet : chaque clic (Alt ou clic droit = exclure) relance le modèle IA. Le
+                // pixel se calcule depuis l'image de travail : pas besoin de segmentation.
+                if (root.picking) {
+                    const sp = pick.scenePoint(mouse.x, mouse.y)
+                    const mm = imageTools.mmPerPx
+                    const fx = sp.x / mm + imageTools.imageWidth / 2
+                    const fy = sp.y / mm + imageTools.imageHeight / 2
+                    if (mm > 0 && fx >= 0 && fy >= 0 && fx < imageTools.imageWidth && fy < imageTools.imageHeight)
+                        objectPicker.addPoint(Math.floor(fx), Math.floor(fy),
+                                              mouse.button === Qt.RightButton || (mouse.modifiers & Qt.AltModifier) !== 0)
+                    return
+                }
                 // Clic droit : sélectionne la région sous le curseur (sauf pinceau/gomme actifs,
                 // où il resterait sans effet visible) puis ouvre le menu contextuel pour elle.
                 if (mouse.button === Qt.RightButton) {

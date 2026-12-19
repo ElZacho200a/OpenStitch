@@ -225,7 +225,7 @@ Rectangle {
         contentWidth: width
         contentHeight: content.implicitHeight
         clip: true
-        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+        Controls.ScrollBar.vertical: StudioScrollBar {}
 
         ColumnLayout {
             id: content
@@ -275,7 +275,7 @@ Rectangle {
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
-                        radius: 1
+                        radius: Theme.radius
                         color: Theme.accent
                         visible: panel.current === row.modelData.index
                     }
@@ -288,7 +288,7 @@ Rectangle {
                         anchors.rightMargin: 6
                         spacing: 8
                         Rectangle {
-                            implicitWidth: 18; implicitHeight: 18; radius: 3
+                            implicitWidth: 18; implicitHeight: 18; radius: Theme.radius
                             color: row.modelData.color
                             border.color: Theme.border
                             Behavior on color { ColorAnimation { duration: Theme.feedbackSlowMs } }
@@ -446,7 +446,7 @@ Rectangle {
                     RowLayout {
                         anchors.fill: parent
                         spacing: 8
-                        Rectangle { implicitWidth: 16; implicitHeight: 16; radius: 3; color: result.modelData.color; border.color: Theme.border }
+                        Rectangle { implicitWidth: 16; implicitHeight: 16; radius: Theme.radius; color: result.modelData.color; border.color: Theme.border }
                         Text { Layout.fillWidth: true; elide: Text.ElideRight; text: result.modelData.code + "  " + result.modelData.name; color: Theme.foreground; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
                         StudioButton {
                             objectName: "threadCatalogOwn"
@@ -528,7 +528,7 @@ Rectangle {
                 clip: true
                 spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
-                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                Controls.ScrollBar.vertical: StudioScrollBar {}
                 // Modèle posé explicitement (pas de liaison) pour garder la position de défilement :
                 // remplacer le modèle ramènerait la liste en haut à chaque ▲/▼.
                 function refresh() {
@@ -554,7 +554,7 @@ Rectangle {
                     id: ord
                     required property var modelData
                     width: ListView.view.width
-                    Rectangle { implicitWidth: 14; implicitHeight: 14; radius: 3; color: ord.modelData.color; border.color: Theme.border }
+                    Rectangle { implicitWidth: 14; implicitHeight: 14; radius: Theme.radius; color: ord.modelData.color; border.color: Theme.border }
                     Text { Layout.fillWidth: true; elide: Text.ElideRight; text: (ord.modelData.position + 1) + ". " + ord.modelData.name; color: Theme.foreground; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
                     StudioButton { objectName: "orderUp" + ord.modelData.position; text: "▲"; quiet: true; enabled: ord.modelData.position > 0; onClicked: panel.controller.moveInOrder(ord.modelData.id, ord.modelData.position - 1) }
                     StudioButton { objectName: "orderDown" + ord.modelData.position; text: "▼"; quiet: true; enabled: ord.modelData.position < orderList.count - 1; onClicked: panel.controller.moveInOrder(ord.modelData.id, ord.modelData.position + 1) }
@@ -588,7 +588,7 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: 6
                         Rectangle {
-                            implicitWidth: 16; implicitHeight: 16; radius: 3
+                            implicitWidth: 16; implicitHeight: 16; radius: Theme.radius
                             color: stockRow.modelData.color
                             border.color: Theme.border
                         }
@@ -684,7 +684,7 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: 5
                         Rectangle {
-                            implicitWidth: 15; implicitHeight: 15; radius: 3
+                            implicitWidth: 15; implicitHeight: 15; radius: Theme.radius
                             color: filmRow.modelData.color
                             border.color: Theme.border
                         }

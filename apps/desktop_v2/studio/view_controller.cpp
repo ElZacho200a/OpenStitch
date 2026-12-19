@@ -520,6 +520,8 @@ void ViewController::onSceneChanged() {
     if (!scene || (sim_ && sim_->revision != scene->revision)) {
         sim_.reset();
         stopSimulation();
+        timing_ = {};
+        carry_ = 0.0;
         emit scoreChanged();
     }
     if (!scene) {
@@ -673,6 +675,7 @@ void ViewController::rebuildSimData() {
             }
             sim_ = std::move(*result);
             soloTrack_ = -1;
+            rebuildTiming();
             position_ = std::min<std::size_t>(position_, sim_->sequence->commands.size());
             publish();
             emit scoreChanged();
@@ -739,6 +742,7 @@ void ViewController::goTo(std::size_t position) {
     }
     soloTrack_ = -1;
     position_ = position;
+    carry_ = 0.0;
     simActive_ = true;
     publish();
     emit simChanged();
@@ -753,6 +757,7 @@ void ViewController::startSimulation() {
     soloTrack_ = -1;
     simActive_ = true;
     position_ = 0;
+    carry_ = 0.0;
     publish();
     emit simChanged();
 }
@@ -797,11 +802,13 @@ void ViewController::advance(int milliseconds) {
     if (!sim_ || !playing_ || milliseconds <= 0) {
         return;
     }
-    carry_ += spm_ / 60.0 * speed_ * milliseconds / 1000.0;
-    const auto whole = static_cast<std::size_t>(carry_);
-    carry_ -= static_cast<double>(whole);
     const auto total = sim_->sequence->commands.size();
-    const auto next = std::min(total, position_ + std::max<std::size_t>(1, whole));
+    const double target =
+        timing_.elapsed_seconds(position_) + carry_ + speed_ * milliseconds / 1000.0;
+    const auto& prefix = timing_.prefix_seconds;
+    const auto it = std::upper_bound(prefix.begin(), prefix.end(), target);
+    const auto next = std::min(total, static_cast<std::size_t>(it - prefix.begin() - 1));
+    carry_ = std::max(0.0, target - timing_.elapsed_seconds(next));
     position_ = next;
     if (next >= total) {
         playing_ = false;
@@ -912,6 +919,7 @@ void ViewController::setMachineSpm(int value) {
         return;
     }
     spm_ = value;
+    rebuildTiming();
     save();
     emit simChanged();
 }
@@ -926,15 +934,21 @@ QString ViewController::simTimeText() const {
         .arg(sim_->stitchesBefore.back());
 }
 
+void ViewController::rebuildTiming() {
+    carry_ = 0.0;
+    stitch::MachineTiming profile;
+    profile.stitches_per_minute = spm_;
+    timing_ = sim_ ? stitch::estimate_timing(*sim_->sequence, profile) : stitch::TimingTimeline{};
+}
+
 QString ViewController::simEstimate() const {
     if (!sim_) {
         return {};
     }
     const auto at = simActive_ ? position_ : sim_->sequence->commands.size();
-    const double perStitch = 60.0 / spm_;
-    return QStringLiteral("%1 / %2 à %3 points/min (hors changements de fil)")
-        .arg(clock(sim_->stitchesBefore[at] * perStitch))
-        .arg(clock(sim_->stitchesBefore.back() * perStitch))
+    return QStringLiteral("%1 / %2 à %3 points/min max (coupes et déplacements inclus)")
+        .arg(clock(timing_.elapsed_seconds(at)))
+        .arg(clock(timing_.totals.seconds()))
         .arg(spm_);
 }
 

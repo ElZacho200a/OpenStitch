@@ -214,7 +214,7 @@ Item {
         contentWidth: width
         contentHeight: fields.implicitHeight + 12
         boundsBehavior: Flickable.StopAtBounds
-        Controls.ScrollBar.vertical: Controls.ScrollBar { visible: !root.embedded }
+        Controls.ScrollBar.vertical: StudioScrollBar { visible: !root.embedded }
 
         ColumnLayout {
             id: fields

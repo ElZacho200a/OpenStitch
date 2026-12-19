@@ -20,7 +20,7 @@ Rectangle {
         anchors.margins: 10
         contentHeight: content.implicitHeight
         clip: true
-        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+        Controls.ScrollBar.vertical: StudioScrollBar {}
 
         ColumnLayout {
             id: content

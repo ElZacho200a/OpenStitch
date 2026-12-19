@@ -113,7 +113,7 @@ Rectangle {
                         controls.seg.toggleColor(modelData.rgb)
                     }
                     background: Rectangle {
-                        radius: 5
+                        radius: Theme.radius
                         color: swatch.modelData.shown ? swatch.modelData.color : "transparent"
                         border.width: swatch.activeFocus ? 2 : 1
                         border.color: swatch.activeFocus ? Theme.accent

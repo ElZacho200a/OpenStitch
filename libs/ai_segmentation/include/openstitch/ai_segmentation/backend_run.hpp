@@ -21,6 +21,8 @@ namespace openstitch::ai_segmentation {
 struct BackendRunRequest {
     BackendConfig backend;
     PromptKind prompt{PromptKind::Automatic};
+    // Invites complètes (clics, boîtes) ; vide = une seule invite de type `prompt`.
+    std::vector<Prompt> prompts;
     std::filesystem::path job_dir; // contient `image_file` ; reçoit masks/*.png
     std::string image_file{"input.png"};
     // Options propres au backend (« profile », « max_resolution »…), transmises telles quelles.
@@ -51,6 +53,12 @@ enum class BackendRunStatus {
 struct BackendRunOutcome {
     BackendRunStatus status{BackendRunStatus::FellBack};
     MaskCollection masks; // identifiants 0..n-1 dans l'ordre du backend
+    // Dessin vectoriel rendu par le backend (`artifacts.svg`), chemin absolu sous `job_dir` ;
+    // absent si le backend n'en fournit pas, ou si le chemin sort du dossier de tâche.
+    std::optional<std::filesystem::path> svg_artifact;
+    // Fidélité rapportée par le backend (`quality`), absente s'il ne la mesure pas.
+    std::optional<double> mean_delta_e;
+    std::optional<double> bad_fraction;
     BackendRunReport report;
     std::string fallback_reason; // phrase utilisable telle quelle (français)
     std::string detail;          // diagnostic technique (infobulle / « Afficher le détail »)

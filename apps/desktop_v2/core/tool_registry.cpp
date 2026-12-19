@@ -100,7 +100,18 @@ ToolRegistry ToolRegistry::builtin() {
     r.add({"bucket", "Pot de peinture", "Alt+G", Z, Gesture::Pick, "Bucket"});
     r.add({"click-to-stitch", "Clic-pour-broder", "A", static_cast<std::uint8_t>(N | Z),
            Gesture::Pick, "ClickToStitch"});
-    r.add({"detail-brush", "Zones de détail", "Q", Z, Gesture::Stroke, "DetailBrush"});
+    // Zones de détail (segmentation) : raccourcis unifiés avec l'espace Segmentation (Q / Maj+Q).
+    r.add({"detail", "Zones de détail", "Q", Z, Gesture::Stroke, "DetailBrush"});
+    r.add({"detail.erase", "Gomme de détail", "Maj+Q", Z, Gesture::Stroke, "DetailErase"});
+    // Zones de traits fins (segmentation) : raccourcis Alt+W / Alt+Maj+W pour éviter conflit avec W
+    // (warp-brush).
+    r.add({"linework", "Zones de traits fins", "Alt+W", Z, Gesture::Stroke, "LineworkBrush"});
+    r.add({"linework.erase", "Gomme de traits fins", "Alt+Maj+W", Z, Gesture::Stroke,
+           "LineworkErase"});
+    // Pipette de palette (segmentation) : Alt+K pour éviter conflit avec K (couteau).
+    r.add({"refpick", "Pipette de palette", "Alt+K", Z, Gesture::Pick, "RefPick"});
+    // Fond transparent / pipette image (espace Image) : Maj+I.
+    r.add({"pick", "Fond transparent", "Maj+I", D, Gesture::Pick, "TransparentPick"});
     // Nouveau en V2 (pas d'équivalent dans l'ancien enum) : retouche point à point.
     // Édition directe des nœuds du contour (poignées, glisser, insertion par double-clic).
     r.add({"node.edit", "Nœuds du contour", "B", static_cast<std::uint8_t>(D | N), Gesture::Pick,

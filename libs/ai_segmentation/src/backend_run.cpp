@@ -91,7 +91,11 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     if (!transport) {
         return fell_back(out, request.backend, describe(transport.error()), &transport.error());
     }
-    auto session = BackendSession::open(std::move(*transport), request.session);
+    SessionOptions options = request.session;
+    if (request.backend.task_timeout) {
+        options.task_timeout = *request.backend.task_timeout;
+    }
+    auto session = BackendSession::open(std::move(*transport), options);
     if (!session) {
         return fell_back(out, request.backend, describe(session.error()), &session.error());
     }
@@ -103,10 +107,15 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     out.report.model_hash = caps->model_hash;
     out.report.license_code = caps->license_code;
     out.report.license_weights = caps->license_weights;
-    if (!caps->supports(request.prompt)) {
-        return fell_back(out, request.backend,
-                         "ne sait pas traiter l'invite « " +
-                             std::string(prompt_kind_name(request.prompt)) + " »");
+    const std::vector<Prompt> prompts =
+        request.prompts.empty() ? std::vector<Prompt>{Prompt{request.prompt, std::nullopt, {}}}
+                                : request.prompts;
+    for (const Prompt& p : prompts) {
+        if (!caps->supports(p.kind)) {
+            return fell_back(out, request.backend,
+                             "ne sait pas traiter l'invite « " +
+                                 std::string(prompt_kind_name(p.kind)) + " »");
+        }
     }
     auto health = session->health();
     if (!health) {
@@ -127,7 +136,7 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
     predict.id = "desktop-predict";
     predict.job_dir = request.job_dir.generic_string();
     predict.image_file = request.image_file;
-    predict.prompts = {Prompt{request.prompt, std::nullopt, {}}};
+    predict.prompts = prompts;
     predict.options = request.options;
     auto result = session->predict(predict, progress, cancel);
     if (!result) {
@@ -168,6 +177,16 @@ BackendRunOutcome run_backend_segmentation(const BackendRunRequest& request,
             return fell_back(out, request.backend, "fichier de masque manquant", &e);
         }
     }
+    if (result->svg_artifact) {
+        // Même garde que les masques : jamais un fichier hors du dossier de tâche.
+        const std::filesystem::path rel(*result->svg_artifact);
+        std::error_code ec;
+        if (safe_relative(rel) && std::filesystem::is_regular_file(request.job_dir / rel, ec)) {
+            out.svg_artifact = request.job_dir / rel;
+        }
+    }
+    out.mean_delta_e = result->mean_delta_e;
+    out.bad_fraction = result->bad_fraction;
     out.status = BackendRunStatus::Completed;
     out.masks = std::move(*masks);
     return out;

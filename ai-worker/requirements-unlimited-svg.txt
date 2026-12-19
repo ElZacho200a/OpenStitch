@@ -1,0 +1,16 @@
+# Backend `unlimited-svg` (baidu/Unlimited-SVG) -- environnement Python separe, jamais livre
+# avec OpenStitch. torch CUDA s'installe d'abord depuis l'index PyTorch adapte au GPU, par ex.
+# (RTX 50xx / Blackwell : CUDA 12.8 minimum) :
+#   uv pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
+# Versions de transformers/tokenizers imposees par le code distant du modele.
+transformers==4.46.3
+tokenizers==0.20.3
+safetensors
+pillow
+numpy
+einops==0.8.2
+addict==2.4.0
+easydict==1.14
+accelerate
+huggingface_hub<1
+resvg-py

@@ -167,6 +167,44 @@ TEST_CASE("a healthy backend yields masks with the model that answered") {
     CHECK_FALSE(out.masks.masks[1].stability_reported);
 }
 
+TEST_CASE("an svg artifact inside the job dir is handed back, never one outside") {
+    const JobDir job;
+    std::ofstream(job.path / "view.svg") << "<svg/>";
+    Behavior b;
+    b.masks = kTwoMasks;
+    b.extra = R"(,"artifacts":{"svg":"view.svg"})";
+    const auto out = run_backend_segmentation(request_in(job), factory_for(b));
+    REQUIRE(out.status == BackendRunStatus::Completed);
+    REQUIRE(out.svg_artifact.has_value());
+    CHECK(*out.svg_artifact == job.path / "view.svg");
+
+    for (const char* bad :
+         {R"(,"artifacts":{"svg":"../view.svg"})", R"(,"artifacts":{"svg":"absent.svg"})"}) {
+        Behavior escape;
+        escape.masks = kTwoMasks;
+        escape.extra = bad;
+        const auto rejected = run_backend_segmentation(request_in(job), factory_for(escape));
+        REQUIRE(rejected.status == BackendRunStatus::Completed); // les masques restent valables
+        CHECK_FALSE(rejected.svg_artifact.has_value());
+    }
+}
+
+TEST_CASE("the fidelity measured by the backend is handed back as is") {
+    const JobDir job;
+    Behavior b;
+    b.masks = kTwoMasks;
+    b.extra = R"(,"quality":{"mean_delta_e":15.8,"bad_fraction":0.25})";
+    const auto out = run_backend_segmentation(request_in(job), factory_for(b));
+    REQUIRE(out.status == BackendRunStatus::Completed);
+    CHECK(out.bad_fraction == std::optional<double>(0.25));
+    CHECK(out.mean_delta_e == std::optional<double>(15.8));
+
+    Behavior silent; // un backend qui ne mesure rien : aucune valeur inventée
+    silent.masks = kTwoMasks;
+    const auto none = run_backend_segmentation(request_in(job), factory_for(silent));
+    CHECK_FALSE(none.bad_fraction.has_value());
+}
+
 TEST_CASE("every failure becomes an explicit fallback to CIELAB, never silence") {
     const JobDir job;
     SECTION("backend cannot be launched") {

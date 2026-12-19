@@ -39,7 +39,7 @@ Controls.TextField {
         focused: control.activeFocus
         focusBorder: Theme.accent
         alert: control.invalid
-        radius: 5
+        radius: Theme.radius
         fill: control.enabled ? Theme.raised : Theme.surface
         borderWidth: Theme.borderWidth
         border: control.hovered && control.enabled ? Theme.muted : Theme.outline

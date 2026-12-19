@@ -1,0 +1,11 @@
+{
+  "schema": "openstitch.ai.backends/1",
+  "preferred": "unlimited-svg",
+  "backends": [
+    {"id": "unlimited-svg", "display_name": "Unlimited-SVG (image -> SVG en calques)",
+     "command": "C:/openstitch-ai/unlimited-svg/.venv/Scripts/python.exe",
+     "args": ["ai-worker/openstitch_ai_worker.py", "--backend", "unlimited-svg",
+              "--model-dir", "C:/openstitch-ai/unlimited-svg/model"],
+     "cwd": "C:/chemin/vers/OpenStitch", "task_timeout_s": 1800}
+  ]
+}

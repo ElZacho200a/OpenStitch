@@ -20,8 +20,8 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `hello` | `protocol`, `backend_id`, `pid` |
 | `capabilities` | `id`, `protocol`, `backend` = {`backend_id`, `backend_revision`, `display_name`, `model_id`, `model_hash` (SHA-256 ou `null`), `prompts` [`automatic`\|`box`\|`point`\|`text`\|`exemplar`], `devices`, `license_code`, `license_weights`, `experimental`} |
 | `health` | `id`, `state` (`ready`\|`loading`\|`unavailable`\|`error`), `detail` |
-| `progress` | `id`, `stage`, `fraction`? |
-| `result` | `id`, `image_sha256`, `transform`, `masks`, `elapsed_ms`, `warnings` |
+| `progress` | `id`, `stage`, `fraction`?, `preview`? (aperçu PNG du résultat en cours, relatif à `job_dir`) |
+| `result` | `id`, `image_sha256`, `transform`, `masks`, `elapsed_ms`, `warnings`, `artifacts`?, `quality`? |
 | `cancelled` | `id`, `target_id` |
 | `unloaded`, `bye` | `id` |
 | `error` | `id` (ou `null`), `code`, `message`, `details` |
@@ -30,6 +30,10 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 
 `detections[]` (optionnel, planners comme Florence-2 : étiquette + boîte, sans masque) = {`id`, `label`, `bbox_xywh`, `prompt_index`?}.
 
+`artifacts` (facultatif) = {`svg` : dessin vectoriel du backend, relatif à `job_dir`, dont la vue couvre exactement l'image source}. Le client ne le lit que sous le dossier de tâche ; un client qui l'ignore reste valide (version mineure).
+
+`quality` (facultatif) = {`mean_delta_e`, `bad_fraction`} : fidélité du dessin rendu à l'image source, mesurée par le backend (écart CIELAB moyen, part de l'image dont l'écart dépasse 25). Le Studio refuse un dessin dont `bad_fraction` dépasse 0,12 et retombe sur la segmentation couleur. Une valeur absente n'est jamais synthétisée.
+
 `masks[]` = {`id`, `file` (PNG 8 bits sous `job_dir/masks/`, 255 = dans le masque), `bbox_xywh`, `area_px`, `confidence`? (rapportée par le modèle, jamais synthétisée), `prompt_index`?}.
 
 ## Requêtes du client
@@ -37,11 +41,12 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `type` | champs |
 |---|---|
 | `capabilities`, `health`, `unload`, `shutdown` | — |
-| `predict` | `job_dir` (contient l'image), `image_file` (défaut `input.png`), `prompts` [{`kind`, `box_xywh`?, `text`?}], `options` (propres au backend : profil, `max_resolution`…) |
+| `predict` | `job_dir` (contient l'image), `image_file` (défaut `input.png`), `prompts` [{`kind`, `box_xywh`?, `text`?, `points`? [[x, y]…] et `labels`? [1\|0…] pour `point` : clics en pixels source, 1 = inclure, 0 = exclure, au moins un 1}], `options` (propres au backend : profil, `max_resolution`…) |
 | `refine` | réservé (PR-04) ; un backend qui ne sait pas répond `UNSUPPORTED_PROMPT` |
 | `cancel` | `target_id` |
 
 Une invite non listée dans `capabilities.prompts` est refusée en `UNSUPPORTED_PROMPT` avant tout calcul.
+Invite `point` (SEG-ENTITY-01 L7, additive) : le backend peut rendre PLUSIEURS masques candidats de même `prompt_index` (SAM 2 : trois, du plus fin au plus large, `confidence` = IoU prédite) ; l'interface les fait défiler, elle n'en choisit aucun en silence. Studio garde le worker ouvert entre deux clics (`ObjectPickSession`) : un même `predict` peut donc suivre plusieurs autres sur la même session.
 
 ## Codes d'erreur
 
@@ -52,9 +57,10 @@ Réutilisent `libs/ai_segmentation/src/error.cpp` : `PROTOCOL_MISMATCH`, `INVALI
 | `--backend` | invites | notes |
 |---|---|---|
 | `sam2` | `automatic` | adaptateur de `sam-worker/` (SAM 2.1) |
-| `sam2-box` / `hqsam2-box` | `box` | `SAM2ImagePredictor` ; `--checkpoint` + `--config` explicites ; HQ-SAM 2 demande son propre paquet `sam2` (autre environnement) |
+| `sam2-box` / `hqsam2-box` | `box`, `point` | `SAM2ImagePredictor` ; `--checkpoint` + `--config` explicites ; HQ-SAM 2 demande son propre paquet `sam2` (autre environnement) |
 | `mobilesam` | `box` | `vit_t` |
 | `florence2` | `automatic` (`<OD>`), `text` (ancrage de phrases) | classe native `transformers`, poids safetensors ; **aucun `trust_remote_code`** |
+| `unlimited-svg` | `automatic` | image → SVG en calques (baidu/Unlimited-SVG, MIT), puis **un masque par forme visible** (rendu d'étiquettes sans anticrénelage, ordre du peintre) ; `label` du masque = couleur de la forme ; SVG brut et aperçu laissés dans `job_dir` ; GPU CUDA BF16 seulement ; voir `unlimited-svg.md` |
 | `fake-grid`, `fake-flaky` | — | tests |
 
 Contraintes d'implémentation : le worker lit stdin par `os.read` et appelle `Backend.preload()` dans le thread principal avant la boucle de service — sous Windows, `import torch` lancé depuis le thread d'une tâche ne rend jamais la main tant que le thread principal attend sur stdin (constaté).
@@ -85,6 +91,8 @@ Fichier JSON désigné par `--config` ou la variable `OPENSTITCH_AI_BACKENDS` :
   ]
 }
 ```
+
+`task_timeout_s` (facultatif, entier > 0) remplace pour ce backend la durée maximale d'un `predict` (10 min par défaut) : un modèle génératif comme `unlimited-svg` peut la dépasser.
 
 OpenStitch ne télécharge ni n'installe rien. **Sécurité :** la commande lancée ne vient que de ce fichier, maîtrisé par l'utilisateur ; ni le CLI, ni le MCP, ni un agent ne peuvent en choisir une autre. Les arguments sont passés sans shell. Un `cwd` relatif est résolu depuis le dossier du fichier.
 

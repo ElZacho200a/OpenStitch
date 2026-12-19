@@ -226,21 +226,56 @@ class FamilyScore:
     best_single_iou: float | None
     best_region: str | None
     union_iou: float | None
+    pure_regions: int = 0  # sur-segmentation : regions majoritairement contenues dans l'entite
+    merged_with: list[str] = field(default_factory=list)  # sous-segmentation (voir family_merges)
+    entity_ok: bool = False  # une seule region couvre l'entite (IoU >= ENTITY_IOU) sans en avaler une autre
+
+
+MERGE_COVER = 0.5  # la meilleure region d'une entite "avale" une autre entite si elle en couvre >= 50 %
+# Seuil provisoire (2026-11-30) : a 0,5, la seule roche d'une montagne a trois couleurs passerait pour
+# la montagne (IoU 0,51 avec l'oracle de parties). A revoir sur corpus reel, pas de gagnant presume.
+ENTITY_IOU = 0.8
 
 
 def score_family(grid: Grid, family: dict, gold: int, regions: list[Region]) -> FamilyScore:
     """Une famille (voilier, phare...) est un sujet entier : « le voilier existe-t-il ? ». Presente si
     une region la recouvre a IoU >= 0,5 (instance) ou si l'union des regions majoritairement
     contenues dans la famille la recouvre a IoU >= 0,5 (composants a regrouper)."""
-    best, best_id, pure = 0.0, None, 0
+    best, best_id, pure, n_pure = 0.0, None, 0, 0
     for r in regions:
         j = iou(r.mask, gold)
         if j is not None and j > best:
             best, best_id = j, r.region_id
         if count(r.mask & gold) / max(1, count(r.mask)) >= PURITY:
             pure |= r.mask
+            n_pure += 1
     u = iou(pure, gold) if pure else 0.0
     # presente si une instance OU l'union des regions pures (composants a regrouper) couvre la famille
     present = best >= PRESENT_IOU or bool(u is not None and u >= PRESENT_IOU)
     return FamilyScore(family["family"], bool(family.get("main_subject")), present,
-                       round(best, 4), best_id, None if u is None else round(u, 4))
+                       round(best, 4), best_id, None if u is None else round(u, 4), pure_regions=n_pure)
+
+
+def spanning_regions(regions: list[Region], golds: dict[str, int]) -> list[str]:
+    """Regions qui couvrent >= 50 % d'au moins deux familles (sujets ou non) : regroupement abusif.
+    Sert au niveau entite d'une sortie hierarchique, ou un groupe peut avaler toute la scene sans
+    etre la meilleure region d'aucune entite (donc invisible pour `family_merges`)."""
+    return [r.region_id for r in regions
+            if sum(1 for g in golds.values() if g and count(r.mask & g) / count(g) >= MERGE_COVER) >= 2]
+
+
+def family_merges(scores: list[FamilyScore], golds: dict[str, int], regions: list[Region]) -> None:
+    """Sous-segmentation par entite (SEG-ENTITY-01) : la meilleure region d'une entite couvre-t-elle
+    aussi >= 50 % d'une autre entite ? Deux pommes de meme couleur rendues en une seule region ont
+    chacune un IoU proche de 0,5 : sans ce controle, chacune paraitrait « presente ». Complete
+    `merged_with` et `entity_ok` en place."""
+    by_id = {r.region_id: r for r in regions}
+    for s in scores:
+        r = by_id.get(s.best_region) if s.best_region is not None else None
+        if r is None:
+            s.merged_with, s.entity_ok = [], False
+            continue
+        s.merged_with = [o.family for o in scores if o.family != s.family and golds[o.family]
+                         and count(r.mask & golds[o.family]) / count(golds[o.family]) >= MERGE_COVER]
+        s.entity_ok = bool(s.best_single_iou is not None and s.best_single_iou >= ENTITY_IOU
+                           and not s.merged_with)
