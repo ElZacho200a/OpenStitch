@@ -1934,7 +1934,7 @@ private slots:
         open(rig);
         QVERIFY(!rig.detail.hasDetail());
         QVERIFY(rig.named("regionTool_detail") != nullptr);
-        QVERIFY(rig.named("regionTool_detailErase") != nullptr);
+        QVERIFY(rig.named("regionTool_detail.erase") != nullptr);
         // Un seul outil modal à la fois : le pinceau de détail éteint celui des régions.
         QVERIFY(rig.press("regionTool_brush"));
         QCOMPARE(rig.regions.tool(), QStringLiteral("brush"));
@@ -1979,7 +1979,7 @@ private slots:
         Rig rig;
         open(rig);
         QVERIFY(rig.named("regionTool_linework") != nullptr);
-        QVERIFY(rig.named("regionTool_lineworkErase") != nullptr);
+        QVERIFY(rig.named("regionTool_linework.erase") != nullptr);
         // Outil exclusif : le pinceau de traits fins éteint celui de détail, et inversement.
         QVERIFY(rig.press("regionTool_detail"));
         QVERIFY(rig.press("regionTool_linework"));
