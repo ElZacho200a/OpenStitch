@@ -12,13 +12,50 @@ Réduire l'image de travail en **régions de couleur connexes**, sélectionnable
 1. Les pixels d'alpha < 128 sont traités comme **fond**.
 2. Les pixels opaques sont convertis en **CIELAB** (espace perceptuel) ;
 3. un **k-means** déterministe (graine fixe) sur un échantillon de pixels calcule
-   jusqu'à *N* couleurs représentatives ;
+   jusqu'à *N* couleurs représentatives (un pixel par tranche, à une position tirée dans la
+   tranche : au plus 40 000 pixels) ;
 4. chaque pixel est affecté au centre Lab le plus proche ;
 5. par couleur, les **composantes connexes** (4-connexité, `cv::connectedComponents`)
    deviennent des **régions**. Deux régions de même couleur mais disjointes
    restent distinctes ;
 6. les régions plus petites que la taille minimale sont **absorbées** par leur
-   voisine majoritaire (nettoyage).
+   voisine majoritaire (nettoyage) ;
+7. les régions **voisines** de même couleur exacte sont réunies (le nettoyage peut en mettre deux
+   en contact).
+
+Chaque région porte la couleur de sa **classe**, et cette couleur est définitive : l'aperçu,
+« Appliquer », « Re-segmenter », l'opération `segment_image` et `project digitize` rendent la même
+carte, avec au plus *N* teintes (plus les couleurs rares de `fine_structures`).
+
+### Justesse des couleurs (SEG-COLOR-01)
+
+*État : présent, testé ; aucun essai brodé.* Quatre défauts corrigés le 2026-12-21 :
+
+| Défaut | Cause racine | Correctif |
+|---|---|---|
+| Teintes de même clarté confondues | Le Lab 8 bits d'OpenCV étire L\* de 255/100, pas a\* ni b\* : la clarté pesait 2,55 fois trop dans les distances | `lab_q8_of_pixel` ramène L à L\* ; une distance vaut 256 × ΔE76 |
+| Couleur entière absente de la palette | Le pas d'échantillonnage était régulier, donc aligné sur les colonnes quand il divise la largeur (1000 × 1000 : 20 colonnes lues) | Position tirée dans chaque tranche, graine fixe |
+| `segment_image` rendait une teinte par région (675 pour 8 demandées), et « Appliquer » d'autres couleurs que l'aperçu | Couleur moyenne par région après la segmentation, puis une seconde réduction dans Studio seulement | Couleur de classe partout ; `finalize_region_colors` supprimée |
+| Frontière invisible entre deux régions voisines de même couleur | L'absorption d'une petite région met ses voisines en contact sans les réunir | `merge_same_colour_neighbours` |
+
+Tests : `test_segmentation.cpp` (« deux teintes de meme clarte », « une bande verticale »,
+« aucune frontiere »), `test_step_ops.cpp` (« never returns more tints »),
+`test_segmentation_preview.cpp` (« applying gives exactly the map »).
+
+Mesures (CLI avant / après, 8 couleurs, 16 images réelles dont 12 scans de dessins) : l'écart moyen
+entre l'image et la carte (ΔE76) baisse sur 15 images et monte sur une (galion, 5,82 → 5,88) ; le
+nombre de régions baisse sur 12 et monte sur 4. Banc `autodigitize_bench.py`, 36 cas : 32 mesures
+améliorées, 2 régressions, toutes deux sur `tentabrode` en réglages par défaut (surépaisseur
+maximale 4,57 → 5,61 couches, points chauds 6 → 8 mm²), avec 7 coupes de moins.
+
+Limite : une teinte pâle et peu étendue peut encore se fondre dans une voisine quand les *N* places
+sont prises (le bleu clair de la lune de `05_Louisette_Saphic_moon_and_sun` reste gris à 8
+couleurs) ; l'épingler dans la palette la garantit.
+
+Compatibilité : les segmentations déjà enregistrées dans un `.osp` ne changent pas ; une nouvelle
+segmentation de la même image peut donner d'autres régions qu'avant. Essayé puis écarté : arrêter
+l'absorption d'une petite région devenue assez grande en cours de nettoyage (sans gain mesurable,
+et 148 régions de plus sur une texture) ; correction de l'éclairage des photos (résultat inégal).
 
 ## Palette épinglée (SEG-PALETTE-01)
 

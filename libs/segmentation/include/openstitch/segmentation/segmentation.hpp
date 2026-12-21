@@ -159,14 +159,13 @@ struct SegmentationOptions {
     std::vector<ColorReference> references{};
 };
 
-// Couleurs finales des régions d'une segmentation tout juste calculée : la couleur moyenne dans
-// l'image en mode automatique ; en mode guidé les couleurs de la palette restent telles quelles.
-void finalize_region_colors(Segmentation& seg, const image::Image& original,
-                            const SegmentationOptions& options);
-
 // Quantifie l'image en CIELAB (k-means déterministe) puis extrait les
 // composantes connexes (4-connexité). Les pixels d'alpha < `alpha_threshold` (128 par défaut)
 // forment le fond (voir aussi `alpha_fringe`).
+// Les couleurs rendues sont DÉFINITIVES : une région porte la couleur de sa classe, donc au plus
+// `max_colors` teintes exactes (plus `max_extra_colors` avec `fine_structures`). Ne pas les
+// remplacer par la moyenne de chaque région : une teinte par région romprait ce plafond et la
+// recherche du fond, qui compare des couleurs exactes.
 [[nodiscard]] Result<Segmentation> segment(const image::Image& img,
                                            const SegmentationOptions& options);
 

@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <utility>
@@ -47,6 +48,22 @@ RegionId id_of_slot(std::size_t slot) {
 // au plus, arrêt quand aucun centre ne bouge de plus d'une unité Lab.
 using LabQ8 = std::array<std::int64_t, 3>;
 constexpr std::int64_t kQ8 = 256;
+
+// Le Lab 8 bits d'OpenCV étire la clarté (L = L* x 255 / 100) mais pas a ni b : sans remise à
+// l'échelle, un écart de clarté pesait 2,55 fois plus (6,5 fois au carré) qu'un écart de teinte et
+// deux teintes de même clarté finissaient dans la même classe. Tout le classement se fait donc en
+// L*a*b* (Q8 entier, a et b décalés de 128) : une distance vaut 256 x ΔE76.
+LabQ8 lab_q8_of_pixel(const std::uint8_t* px) {
+    return {(px[0] * kQ8 * 100 + 127) / 255, px[1] * kQ8, px[2] * kQ8};
+}
+
+// Inverse de `lab_q8_of_pixel`, arrondi au plus proche.
+void write_lab8(const LabQ8& lab, std::uint8_t* px) {
+    const std::int64_t lightness = (lab[0] * 255 + 50 * kQ8) / (100 * kQ8);
+    px[0] = static_cast<std::uint8_t>(std::min<std::int64_t>(lightness, 255));
+    px[1] = static_cast<std::uint8_t>((lab[1] + kQ8 / 2) / kQ8);
+    px[2] = static_cast<std::uint8_t>((lab[2] + kQ8 / 2) / kQ8);
+}
 
 std::uint64_t splitmix64(std::uint64_t& state) {
     std::uint64_t z = (state += 0x9E3779B97F4A7C15ull);
@@ -190,16 +207,12 @@ LabQ8 lab_q8_of_rgb(PaletteRgb rgb) {
     const cv::Mat in(1, 1, CV_8UC3, cv::Scalar(rgb[0], rgb[1], rgb[2]));
     cv::Mat out;
     cv::cvtColor(in, out, cv::COLOR_RGB2Lab);
-    const auto* px = out.ptr<std::uint8_t>(0);
-    return {px[0] * kQ8, px[1] * kQ8, px[2] * kQ8};
+    return lab_q8_of_pixel(out.ptr<std::uint8_t>(0));
 }
 
 PaletteRgb rgb_of_lab_q8(const LabQ8& lab) {
     cv::Mat in(1, 1, CV_8UC3);
-    auto* src = in.ptr<std::uint8_t>(0);
-    for (std::size_t ch = 0; ch < 3; ++ch) {
-        src[ch] = static_cast<std::uint8_t>((lab[ch] + kQ8 / 2) / kQ8);
-    }
+    write_lab8(lab, in.ptr<std::uint8_t>(0));
     cv::Mat out;
     cv::cvtColor(in, out, cv::COLOR_Lab2RGB);
     const auto* px = out.ptr<std::uint8_t>(0);
@@ -472,9 +485,7 @@ void unify_fine_classes(cv::Mat& colorIdx, const cv::Mat& lab, const FineStructu
     }
 
     const auto toDouble = [](const LabQ8& v) {
-        // L 8 bits d'OpenCV = L* x 2,55 : ramené à L* pour que la distance soit en ΔE.
-        return std::array<double, 3>{static_cast<double>(v[0]) / static_cast<double>(kQ8) * 100.0 /
-                                         255.0,
+        return std::array<double, 3>{static_cast<double>(v[0]) / static_cast<double>(kQ8),
                                      static_cast<double>(v[1]) / static_cast<double>(kQ8),
                                      static_cast<double>(v[2]) / static_cast<double>(kQ8)};
     };
@@ -491,7 +502,7 @@ void unify_fine_classes(cv::Mat& colorIdx, const cv::Mat& lab, const FineStructu
                 continue;
             }
             const auto* px = lab.ptr<std::uint8_t>(y) + x * 3;
-            const auto p = toDouble(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8});
+            const auto p = toDouble(lab_q8_of_pixel(px));
             const auto c0 = toDouble(centers[static_cast<std::size_t>(bg)]);
             const auto c1 = toDouble(centers[static_cast<std::size_t>(dom)]);
             double vv = 0.0;
@@ -606,17 +617,16 @@ int label_region_components(const Segmentation& seg, RegionId id, cv::Mat& compo
     return cv::connectedComponents(mask, components, 4, CV_32S);
 }
 
-// Lab 8 bits d'OpenCV (Q8) ramené à L*a*b* : L* = L x 100 / 255 ; le décalage de 128 de a et b
-// s'annule dans les différences. Les distances qui en découlent sont des ΔE76.
+// Q8 -> L*a*b* en double ; le décalage de 128 de a et b s'annule dans les différences. Les
+// distances qui en découlent sont des ΔE76.
 std::array<double, 3> lab_star(const LabQ8& v) {
-    return {static_cast<double>(v[0]) / static_cast<double>(kQ8) * 100.0 / 255.0,
+    return {static_cast<double>(v[0]) / static_cast<double>(kQ8),
             static_cast<double>(v[1]) / static_cast<double>(kQ8),
             static_cast<double>(v[2]) / static_cast<double>(kQ8)};
 }
 
 std::array<double, 3> lab_star_of_pixel(const cv::Mat& lab, int x, int y) {
-    const auto* px = lab.ptr<std::uint8_t>(y) + x * 3;
-    return lab_star(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8});
+    return lab_star(lab_q8_of_pixel(lab.ptr<std::uint8_t>(y) + x * 3));
 }
 
 double dist2(const std::array<double, 3>& a, const std::array<double, 3>& b) {
@@ -625,6 +635,61 @@ double dist2(const std::array<double, 3>& a, const std::array<double, 3>& b) {
         d += (a[i] - b[i]) * (a[i] - b[i]);
     }
     return d;
+}
+
+// Réunit les régions VOISINES (4-connexité) de même couleur exacte. L'absorption d'une petite
+// région posée entre deux morceaux d'une même couleur les met en contact sans les fusionner : il
+// restait une frontière invisible, donc une couture et un objet de trop. La région réunie garde le
+// plus petit identifiant du groupe. Séquentiel, déterministe.
+void merge_same_colour_neighbours(Segmentation& seg) {
+    std::vector<std::uint32_t> parent(seg.region_slots.size() + 1);
+    std::iota(parent.begin(), parent.end(), 0U);
+    const auto root = [&](std::uint32_t l) {
+        while (parent[l] != l) {
+            parent[l] = parent[parent[l]];
+            l = parent[l];
+        }
+        return l;
+    };
+    bool merged = false;
+    const auto join = [&](std::uint32_t a, std::uint32_t b) {
+        if (a == b || a == 0 || b == 0 ||
+            seg.region_slots[a - 1]->rgb != seg.region_slots[b - 1]->rgb) {
+            return;
+        }
+        const std::uint32_t ra = root(a);
+        const std::uint32_t rb = root(b);
+        if (ra != rb) {
+            parent[std::max(ra, rb)] = std::min(ra, rb);
+            merged = true;
+        }
+    };
+    const auto w = static_cast<std::size_t>(seg.width);
+    const auto h = static_cast<std::size_t>(seg.height);
+    for (std::size_t y = 0; y < h; ++y) {
+        for (std::size_t x = 0; x < w; ++x) {
+            const std::size_t i = y * w + x;
+            if (x + 1 < w) {
+                join(seg.labels[i], seg.labels[i + 1]);
+            }
+            if (y + 1 < h) {
+                join(seg.labels[i], seg.labels[i + w]);
+            }
+        }
+    }
+    if (!merged) {
+        return;
+    }
+    for (std::uint32_t l = 1; l < parent.size(); ++l) {
+        const std::uint32_t r = root(l);
+        if (r != l && seg.region_slots[l - 1]) {
+            seg.region_slots[r - 1]->pixel_count += seg.region_slots[l - 1]->pixel_count;
+            seg.region_slots[l - 1].reset();
+        }
+    }
+    for (auto& l : seg.labels) {
+        l = root(l);
+    }
 }
 
 // Côté impair du carré structurant dont l'ouverture (ou la fermeture) supprime (ou comble) les
@@ -974,11 +1039,15 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
     // k-means déterministe sur un échantillon de pixels opaques (pleins, si frange alpha).
     constexpr std::size_t kMaxSamples = 20'000;
     const std::size_t stride = std::max<std::size_t>(1, solidCount / kMaxSamples);
-    // Un pixel retenu sur `stride` (le 1er, le (stride+1)e...) dans l'ordre de balayage : compte à
-    // rebours plutôt qu'un modulo et une division par pixel.
+    // Un pixel retenu par tranche de `stride` dans l'ordre de balayage, à une position tirée
+    // (graine fixe) dans chaque tranche. Un pas régulier s'alignait sur les colonnes dès que la
+    // largeur en était un multiple : en 1000 x 1000 (pas de 50), seules 20 colonnes étaient lues et
+    // une bande verticale de 30 px pouvait manquer à la palette.
     std::vector<LabQ8> samplesVec;
-    samplesVec.reserve(std::min(solidCount, kMaxSamples + 1));
-    std::size_t untilNext = 0;
+    samplesVec.reserve(solidCount / stride + 1);
+    std::uint64_t sampleRng = 12345;
+    std::size_t inBlock = 0;
+    std::size_t pick = 0;
     for (int y = 0; y < img.height; ++y) {
         const std::size_t rowStart =
             static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width);
@@ -988,12 +1057,15 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
             if (!opaque[i] || isFringe(i)) {
                 continue;
             }
-            if (untilNext == 0) {
-                const auto* px = labRow + x * 3;
-                samplesVec.push_back(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8});
-                untilNext = stride;
+            if (inBlock == 0 && stride > 1) {
+                pick = static_cast<std::size_t>(splitmix64(sampleRng) % stride);
             }
-            --untilNext;
+            if (inBlock == pick) {
+                samplesVec.push_back(lab_q8_of_pixel(labRow + x * 3));
+            }
+            if (++inBlock == stride) {
+                inBlock = 0;
+            }
         }
     }
     const bool guided = !options.references.empty();
@@ -1051,7 +1123,7 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
             const auto* px =
                 lab.ptr<std::uint8_t>(static_cast<int>(i / static_cast<std::size_t>(img.width)),
                                       static_cast<int>(i % static_cast<std::size_t>(img.width)));
-            const LabQ8 sample{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8};
+            const LabQ8 sample = lab_q8_of_pixel(px);
             std::int64_t d = 0;
             nearest_center(sample, mainCenters, &d);
             if (d >= rareSq && rareSeen++ % rareStride == 0) {
@@ -1091,11 +1163,7 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
     // Couleur RGB représentative de chaque centre Lab (arrondi entier au plus proche).
     cv::Mat centersLab8(1, k, CV_8UC3);
     for (int c = 0; c < k; ++c) {
-        auto* px = centersLab8.ptr<std::uint8_t>(0, c);
-        for (std::size_t ch = 0; ch < 3; ++ch) {
-            px[ch] = static_cast<std::uint8_t>(
-                (centers[static_cast<std::size_t>(c)][ch] + kQ8 / 2) / kQ8);
-        }
+        write_lab8(centers[static_cast<std::size_t>(c)], centersLab8.ptr<std::uint8_t>(0, c));
     }
     cv::Mat centersRgb;
     cv::cvtColor(centersLab8, centersRgb, cv::COLOR_Lab2RGB);
@@ -1120,7 +1188,7 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                 continue;
             }
             const std::uint8_t* px = labRow + col * 3;
-            out[col] = classOf(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8},
+            out[col] = classOf(lab_q8_of_pixel(px),
                                isProtected(rowIndex * static_cast<std::size_t>(img.width) +
                                            static_cast<std::size_t>(col)));
         }
@@ -1210,7 +1278,7 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
                     continue;
                 }
                 const std::uint8_t* px = labRow + x * 3;
-                row[x] = classOf(LabQ8{px[0] * kQ8, px[1] * kQ8, px[2] * kQ8},
+                row[x] = classOf(lab_q8_of_pixel(px),
                                  isProtected(rowIndex * static_cast<std::size_t>(img.width) +
                                              static_cast<std::size_t>(x)));
             }
@@ -1578,18 +1646,12 @@ Result<Segmentation> segment(const image::Image& img, const SegmentationOptions&
             seg.region_slots[s].reset();
         }
     }
+    merge_same_colour_neighbours(seg);
 
     if (fine_out != nullptr) {
         *fine_out = std::move(fine);
     }
     return seg;
-}
-
-void finalize_region_colors(Segmentation& seg, const image::Image& original,
-                            const SegmentationOptions& options) {
-    if (options.references.empty()) {
-        assign_region_mean_colors(seg, original);
-    }
 }
 
 std::optional<RegionId> region_at(const Segmentation& seg, int x, int y) {
