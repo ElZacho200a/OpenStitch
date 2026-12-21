@@ -89,7 +89,8 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                SectionLabel { text: qsTr("RÉGLAGES DE POINTS") }
+                // Titre sur une ligne : c'est le compteur à droite qui s'abrège.
+                SectionLabel { text: qsTr("RÉGLAGES DE POINTS"); wrapLabel: false }
                 // Elide au lieu d'élargir la colonne : un sous-titre long ne doit pas pousser
                 // les champs sous la barre de défilement.
                 Text {
@@ -98,7 +99,8 @@ Item {
                     Layout.minimumWidth: 0
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideRight
-                    text: root.ctl ? qsTr("%1 objet(s) · %2").arg(root.ctl.count).arg(root.ctl.typeLabel) : ""
+                    text: root.ctl ? (root.ctl.count <= 1 ? qsTr("%1 objet · %2") : qsTr("%1 objets · %2"))
+                                     .arg(root.ctl.count).arg(root.ctl.typeLabel) : ""
                     color: Theme.faint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.captionSize

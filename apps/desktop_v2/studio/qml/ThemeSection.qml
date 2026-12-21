@@ -90,7 +90,9 @@ ColumnLayout {
                 readonly property bool current: modelData.id === section.activeId
                 readonly property var sw: modelData.swatches || ({})
                 width: 150
-                height: 132
+                height: 140
+                // Marge intérieure : sans elle, la bordure du thème actif mordait sur les textes.
+                padding: 8
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 enabled: modelData.loadable
@@ -196,7 +198,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: card.modelData.errorCount > 0 ? qsTr("Erreur : non activable")
-                              : card.modelData.warningCount > 0 ? qsTr("%1 avertissement(s)").arg(card.modelData.warningCount)
+                              : card.modelData.warningCount === 1 ? qsTr("1 avertissement")
+                              : card.modelData.warningCount > 1 ? qsTr("%1 avertissements").arg(card.modelData.warningCount)
                               : card.modelData.builtin ? qsTr("Livré avec le Studio")
                               : qsTr("Importé")
                         color: card.modelData.errorCount > 0 ? Theme.error

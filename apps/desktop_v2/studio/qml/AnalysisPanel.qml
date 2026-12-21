@@ -143,9 +143,12 @@ Rectangle {
 
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.divider }
             SectionLabel { text: qsTr("OPTIMISER L'ORDRE") }
+            // Stratégie sur sa propre ligne : à côté d'« Affiner » et « Calculer », elle était
+            // tronquée (« Regrouper les coule… ») dans le panneau de 340 px.
+            StudioComboBox { id: strategyBox; objectName: "strategyBox"; Layout.fillWidth: true; model: panel.controller.strategies }
             RowLayout {
                 Layout.fillWidth: true
-                StudioComboBox { id: strategyBox; objectName: "strategyBox"; Layout.fillWidth: true; model: panel.controller.strategies }
+                Item { Layout.fillWidth: true }
                 StudioCheckBox { id: improveBox; text: qsTr("Affiner"); wrapLabel: false; palette.windowText: Theme.muted }
                 StudioButton { objectName: "proposeButton"; text: qsTr("Calculer"); onClicked: panel.controller.proposeOrder(strategyBox.currentIndex, improveBox.checked) }
             }

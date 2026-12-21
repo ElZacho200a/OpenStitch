@@ -9,6 +9,9 @@ import "."
 // modifié depuis le calcul) est signalée et refusée à l'application.
 Rectangle {
     id: panel
+    // Hauteur souhaitée par le tiroir de DigitizeHub : le contenu et ses marges (le tiroir
+    // se plafonne à l'espace disponible ; au-delà, le contenu défile).
+    readonly property real preferredHeight: content.implicitHeight + 20
     objectName: "fixPanel"
     property var controller
     readonly property bool ready: controller !== undefined && controller !== null
@@ -93,7 +96,9 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: panel.ready && panel.controller.reductionReady
                 wrapMode: Text.WordWrap
-                text: panel.ready ? qsTr("%1 fil(s) → %2 ; %3 objet(s) recolorié(s)").arg(panel.controller.threadsBefore).arg(panel.controller.threadsAfter).arg(panel.controller.objectsRecoloured)
+                text: panel.ready ? (panel.controller.objectsRecoloured <= 1 ? qsTr("Fils : %1 → %2 ; %3 objet recolorié")
+                                                                          : qsTr("Fils : %1 → %2 ; %3 objets recoloriés"))
+                                        .arg(panel.controller.threadsBefore).arg(panel.controller.threadsAfter).arg(panel.controller.objectsRecoloured)
                                     + (panel.controller.reductionStale ? qsTr(" — périmé, recalculez") : "") : ""
                 color: panel.ready && panel.controller.reductionStale ? Theme.warning : Theme.foreground
                 font.family: Theme.fontFamily

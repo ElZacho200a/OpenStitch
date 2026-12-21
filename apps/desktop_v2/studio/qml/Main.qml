@@ -1253,7 +1253,9 @@ Window {
                                     StudioLabel {
                                         Layout.fillWidth: true
                                         text: simpleRoot.canEdit
-                                              ? qsTr("%1 objet(s) sélectionné(s)").arg(editor.selectedEmbroideryCount)
+                                              ? (editor.selectedEmbroideryCount <= 1 ? qsTr("%1 objet sélectionné")
+                                                                                     : qsTr("%1 objets sélectionnés"))
+                                                .arg(editor.selectedEmbroideryCount)
                                               : qsTr("Cliquez sur une zone de la broderie pour la modifier.")
                                     }
                                     RowLayout {
@@ -1482,8 +1484,10 @@ Window {
                 // qa/tool-usage-inventory.csv, docs/desktop-v2/40-check-up-v1.md).
                 StudioButton {
                     objectName: "exportStepButton"
+                    // Rien à exporter sans objet brodé (écran vide, projet sans points).
                     visible: !window.simpleMode && workspaceCtl.spaces.length > 0
                              && workspaceCtl.currentIndex === workspaceCtl.spaces.length - 1
+                             && studio.objects.length > 0
                     quiet: true
                     implicitHeight: 22
                     text: qsTr("Exporter pour la machine…  ›")

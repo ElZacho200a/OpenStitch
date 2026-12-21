@@ -275,7 +275,18 @@ int main(int argc, char** argv) {
     if (parser.isSet(QStringLiteral("open-panels"))) {
         const auto names =
             parser.value(QStringLiteral("open-panels")).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        auto* viewHub = window->findChild<QObject*>(QStringLiteral("viewHub"));
+        // Chaque espace a son propre « viewHub » : prendre celui de l'espace actif, sinon la
+        // capture dépend de l'espace chargé par la séance précédente.
+        const auto activeHub = [window](const QString& name) -> QObject* {
+            const auto hubs = window->findChildren<QObject*>(name);
+            for (auto* hub : hubs) {
+                if (hub->property("active").toBool()) {
+                    return hub;
+                }
+            }
+            return hubs.isEmpty() ? nullptr : hubs.first();
+        };
+        auto* viewHub = activeHub(QStringLiteral("viewHub"));
         auto* digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
         for (const auto& raw : names) {
             const auto name = raw.trimmed().toLower();
@@ -283,7 +294,7 @@ int main(int argc, char** argv) {
             if (name.startsWith(QStringLiteral("espace-"))) {
                 if (auto* workspace = window->findChild<WorkspaceController*>()) {
                     workspace->setCurrent(name.mid(7));
-                    viewHub = window->findChild<QObject*>(QStringLiteral("viewHub"));
+                    viewHub = activeHub(QStringLiteral("viewHub"));
                     digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
                 }
             } else if (name == QStringLiteral("vue") && viewHub) {

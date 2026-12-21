@@ -382,7 +382,9 @@ QString StudioController::selectionInfo() const {
                               "Molette : zoom au curseur\nClic milieu / Espace : déplacer\nF : "
                               "ajuster le motif\nCtrl+clic : sélection multiple");
     }
-    QString result = QStringLiteral("%1 objet(s) sélectionné(s)\n").arg(state.count);
+    QString result = (state.count == 1 ? QStringLiteral("%1 objet sélectionné\n")
+                                       : QStringLiteral("%1 objets sélectionnés\n"))
+                         .arg(state.count);
     result += state.name.mixed ? QStringLiteral("Noms multiples")
                                : QString::fromStdString(state.name.value);
     if (!state.typeId.mixed) {

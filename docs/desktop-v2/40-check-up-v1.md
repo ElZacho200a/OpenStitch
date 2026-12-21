@@ -18,10 +18,18 @@ Les captures utilisent le mode intégré de Studio
 --window-size LxH`) sur le projet `phare.osp` : 1 563 objets, 256 673 points, 16 fils, motif plus
 grand que son cadre. Le journal d'usage est coupé pendant les captures (`OPENSTITCH_USAGE_LOG=0`).
 
-Matrice : les quatre espaces et les panneaux Vue, Fils, Analyse, Satin et Sélection, ainsi que la
-sélection vectorielle, le compagnon IA, les préférences et l'écran vide. Tailles de fenêtre :
-1000 × 640, 1366 × 768, 1440 × 900, 1560 × 900 et 1920 × 1080. Aucune capture n'a émis
-d'avertissement QML (TypeError, ReferenceError, boucle de liaison).
+Matrice finale : 19 vues, l'écran vide, les quatre espaces, les panneaux Vue, Fils, Analyse,
+Satin guidé, Retouche, Tirage, Corriger, Appliqué et Script, la sélection d'un objet (Points) et
+d'une forme (Vecteurs), l'onglet IA, les Préférences et la galerie des composants. Chacune est
+capturée à 1000 × 640, 1366 × 768, 1440 × 900 et 1920 × 1080, soit 76 captures, plus 5 vues dans
+le thème `abysse` (`build/v1/final`, `build/v1/final-abysse`). L'en-tête a été vérifié en plus à
+1560 × 900. Les 81 captures finales n'émettent aucun avertissement QML.
+
+Attention : Studio est une application fenêtrée. Sans `QT_FORCE_STDERR_LOGGING=1`, ses
+avertissements QML partent au débogueur et non sur la sortie d'erreur. Les premières passes de ce
+check-up comptaient donc zéro avertissement sans pouvoir en voir aucun. Le compteur a été validé
+sur une vraie erreur (`ReferenceError` introduite puis corrigée pendant le lot : quatre
+avertissements détectés), et c'est la suite de tests Studio qui l'avait d'abord signalée.
 
 ### Défauts trouvés et corrigés
 
@@ -38,14 +46,25 @@ d'avertissement QML (TypeError, ReferenceError, boucle de liaison).
 | Barre d'état : « 256673 segments de fil · coordonnées en mm » et « RHI · Direct3D 11 / Qt RHI » | Jargon de rendu affiché à la brodeuse | « 256 673 points · 421,4 × 263,9 mm », au format local. Le moteur de rendu ne s'affiche plus qu'en infobulle |
 | Panneau Analyse : « Fil cousu estimé : 0,53 m » pour 256 673 points | Division par 1e9 au lieu de 1e6 (µm → m) | Corrigé : 531,7 m. Le test compare désormais la valeur exacte à `compute_stats` (l'ancien ne vérifiait que `> 0`) |
 | Panneau Analyse : « Points : 256673 », « 421.4 × 263.9 mm », alors que la barre d'état affiche « 256 673 » et « 421,4 » | Statistiques non formatées selon la langue | Format local (`QLocale`) pour tous les nombres des statistiques |
-| À 1000 × 640, l'affichage des régions couvre la moitié de l'image en Segmentation | Carte toujours dépliée | Carte repliable (chevron), repliée d'office quand l'espace mesure moins de 600 px de haut |
+| L'affichage des régions couvre la moitié de l'image à 1000 × 640, et un bon quart en 1366 × 768 et 1440 × 900 (Segmentation, onglet IA) | Carte toujours dépliée, pour un usage seulement régulier (`seg.affichage`, note 3) | Carte repliable (chevron), repliée d'office sous 900 px de hauteur utile : dépliée seulement en 1920 × 1080 |
+| Tiroirs Corriger, Retouche, Satin guidé, Tirage et Appliqué : carte pleine hauteur, moitié vide, posée sur l'image | `DigitizeHub` ancrait le tiroir en haut et en bas | Le tiroir prend la hauteur de son contenu (`preferredHeight` de chaque panneau), plafonnée à l'espace libre. Le Script garde toute la hauteur |
+| Retouche : champs « 0.5 » et « 0 » sans étiquette, point décimal anglais | Exemple en `placeholderText`, masqué dès qu'une valeur est saisie | Étiquettes X et Y visibles, valeur par défaut « 0,5 » (la virgule était déjà acceptée) |
+| Tirage : tissu affiché « default » ; « 0 mesure(s), erreur quadratique 0.000 mm » | Identifiants moteur montrés tels quels | « Tissu standard », « Lin », « Tissu stable (toile, jean) » (l'identifiant envoyé au moteur ne change pas) ; « Aucune mesure saisie… », puis « n mesures, écart quadratique moyen x,xxx mm » |
+| Barre rapide de sélection (Points) : « ✕ » entre le type et « 0.4 », valeurs sans étiquette | Bouton de fermeture placé dans la première ligne | Fermeture au bord droit ; étiquettes « Écart » et « Angle » |
+| Barre rapide Vecteurs : recouvre la barre Réaliste/Vue/Fils (masquée entièrement à 1000 × 640) — VEC-031 | Centrée en haut du canevas, comme la barre de vue ancrée à droite | Se décale à gauche de la barre de vue ; sans place, elle passe dessous. `ViewPanel` publie la taille de sa barre (`toolbarWidth`, `toolbarHeight`) |
+| Bande des bobines à 1000 × 640 : barre de défilement horizontale en travers des pastilles | Barre attachée au bas de la liste | Placée sous la liste, dans la marge |
+| Analyse : stratégie tronquée « Regrouper les coule… » | Liste déroulante partagée avec « Affiner » et « Calculer » | Liste sur sa propre ligne |
+| Préférences : texte des cartes de thème collé au bord ; la bordure du thème actif mord sur « Livré avec le Studio » | Aucune marge intérieure | Marge de 8 px |
+| Inspecteur : « RÉGLAGES DE / POINTS » sur deux lignes, « 1 objet(s) » | Titre et compteur se partageaient la largeur | Titre sur une ligne, le compteur s'abrège ; « 1 objet », « n objets » |
 | Palette de Segmentation : la couleur n'est qu'un trait de 5 px sous le code hexadécimal | — | Pastille ronde de la couleur avant le code |
 | « Cliquez une forme pour voir son origi… » tronqué ; bouton « Origine » sans objet | Phrase trop longue pour la ligne compacte | « Aucune forme sélectionnée ». Le bouton n'apparaît qu'avec une forme sélectionnée |
-| Pluriels « (s) » visibles : « 1563 forme(s) vectorielle(s) », « 0 sélectionnée(s) », « 1563 objet(s), 1563 relié(s) », « nœud(s) · morceau(x) », palette, régions masquées | — | Vrais accords singulier et pluriel. Il reste 135 « (s) » ou « (x) » dans des messages moins visibles, hors du périmètre de ce lot |
+| Pluriels « (s) » visibles : « 1563 forme(s) vectorielle(s) », « 0 sélectionnée(s) », « 1563 objet(s), 1563 relié(s) », « nœud(s) · morceau(x) », palette, régions masquées ; puis barre d'édition, menu Supprimer, arbre des calques, Corriger, Vue, bobines, barre rapide Vecteurs, thèmes, et messages de Tout sélectionner, Copier, Coller, Dupliquer, Supprimer, Lasso, sélection par fil | — | Vrais accords (0 et 1 au singulier). « Supprimer 0 objet(s) », grisé, devient « Supprimer ». Il reste 103 occurrences de « (s) » ou « (x) » dans `apps/desktop_v2` (dont 14 dans `inspector_controller.cpp` et 7 dans `region_controller.cpp`), dans des messages plus rares |
+| Une capture « analyse » prise juste après une capture de Segmentation n'ouvrait pas le panneau | La recette `--open-panels` prenait le premier `viewHub` trouvé ; chaque espace a le sien | Elle prend celui de l'espace actif (`main.cpp`) |
+| Écran vide : « Exporter pour la machine… » proposé sans aucun projet | Le bouton ne dépendait que de l'étape | Masqué tant que le document n'a aucun objet brodé ; `lastStepOffersTheMachineExport` le vérifie (le test échoue si l'on retire la condition) |
 
-Les mêmes vues ont été recapturées après correction (1000 × 640, 1366 × 768, 1440 × 900,
-1560 × 900 avec l'avertissement de cadre, 1920 × 1080). Résultat : en-tête complet, Enregistrer
-visible, barres d'outils accessibles, aucun avertissement QML.
+Chaque défaut a été recapturé après correction. Résultat : en-tête complet, Enregistrer visible,
+barres d'outils accessibles, tiroirs à la hauteur de leur contenu, plus aucune barre flottante qui
+en recouvre une autre.
 
 ### Tests (Release, MSVC, 21 décembre 2026)
 

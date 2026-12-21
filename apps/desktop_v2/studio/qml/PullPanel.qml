@@ -8,6 +8,9 @@ import "."
 // étalonnage sur pièce-test. Adaptateur sur PullController.
 Rectangle {
     id: panel
+    // Hauteur souhaitée par le tiroir de DigitizeHub : le contenu et ses marges (le tiroir
+    // se plafonne à l'espace disponible ; au-delà, le contenu défile).
+    readonly property real preferredHeight: column.implicitHeight + 20
     objectName: "pullPanel"
     property var controller
     readonly property bool ready: controller !== undefined && controller !== null
@@ -44,8 +47,12 @@ Rectangle {
             StudioComboBox {
                 objectName: "pullFabric"
                 Layout.fillWidth: true
-                model: panel.ready ? panel.controller.fabrics : []
-                onActivated: function(i) { panel.controller.setFabric(model[i]) }
+                // Libellés lisibles ; l'identifiant (« default », « linen »…) reste celui du moteur.
+                readonly property var ids: panel.ready ? panel.controller.fabrics : []
+                readonly property var labels: ({ "default": qsTr("Tissu standard"), "linen": qsTr("Lin"),
+                                                 "stable": qsTr("Tissu stable (toile, jean)") })
+                model: ids.map(function(id) { return labels[id] || id })
+                onActivated: function(i) { panel.controller.setFabric(ids[i]) }
             }
             StudioButton { objectName: "pullCompare"; text: qsTr("Comparer nominal et prédit"); onClicked: panel.controller.compare() }
             Text {
@@ -106,7 +113,11 @@ Rectangle {
                 wrapMode: Text.Wrap
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                text: panel.ready ? qsTr("%1 mesure(s), erreur quadratique %2 mm").arg(panel.controller.measuredCount).arg(panel.controller.rmsMm.toFixed(3)) : ""
+                text: !panel.ready ? ""
+                      : panel.controller.measuredCount === 0 ? qsTr("Aucune mesure saisie : brodez la pièce-test, puis notez les cotes relevées.")
+                      : (panel.controller.measuredCount === 1 ? qsTr("%1 mesure, écart quadratique moyen %2 mm")
+                                                              : qsTr("%1 mesures, écart quadratique moyen %2 mm"))
+                            .arg(panel.controller.measuredCount).arg(Number(panel.controller.rmsMm).toLocaleString(Qt.locale(), "f", 3))
             }
             Text {
                 objectName: "pullMessage"

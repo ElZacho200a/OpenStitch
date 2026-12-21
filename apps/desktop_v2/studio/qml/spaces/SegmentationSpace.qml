@@ -923,7 +923,10 @@ Item {
             active: root.seg !== null
             sourceComponent: RegionLayerControls {
                 seg: root.seg
-                lowSpace: root.height < 600
+                // Repliée d'office sous 900 px de haut : dépliée, elle couvrait un bon quart de
+                // l'image en 1366x768 et 1440x900, pour un usage régulier sans plus (note 3 du
+                // check-up V1, seg.affichage). Le chevron la déplie.
+                lowSpace: root.height < 900
                 showSource: root.showSource
                 onShowSourceChanged: root.showSource = showSource
                 showRegions: root.showRegions

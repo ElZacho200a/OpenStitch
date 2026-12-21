@@ -65,6 +65,13 @@ Rectangle {
         onAccepted: if (targetId === bar.selectionId) bar.report(bar.controller.setColour(selectedColor.toString()))
     }
 
+    component QuickLabel: Text {
+        color: Theme.muted
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.captionSize
+        Layout.alignment: Qt.AlignVCenter
+    }
+
     component QuickNumber: StudioTextField {
         id: input
         required property var spec
@@ -102,70 +109,79 @@ Rectangle {
         }
     }
 
-    GridLayout {
+    // Champs à gauche, fermeture toujours au bord droit (et non entre le type et les valeurs).
+    RowLayout {
         id: layout
         anchors.fill: parent
         anchors.margins: 6
-        columns: bar.narrow ? 1 : 2
-        columnSpacing: 6
-        rowSpacing: 4
-        RowLayout {
+        spacing: 4
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 4
-            StudioButton {
-                objectName: "selectionColour"
-                quiet: true
-                tooltip: qsTr("Changer la couleur de l’objet")
-                implicitWidth: 30
-                implicitHeight: 30
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 21; height: 21; radius: 11
-                    color: bar.controller.colour || Theme.raised
-                    border.color: Theme.outline
-                }
-                onClicked: {
-                    picker.targetId = bar.selectionId
-                    if (bar.controller.colour) picker.selectedColor = bar.controller.colour
-                    picker.open()
-                }
-            }
-            StudioComboBox {
-                id: typeBox
-                objectName: "selectionType"
+            columns: bar.narrow ? 1 : 2
+            columnSpacing: 6
+            rowSpacing: 4
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 98
-                implicitWidth: 150
-                Accessible.name: qsTr("Type de points de l’objet")
-                textRole: "label"
-                model: bar.controller.types
-                currentIndex: model.findIndex(t => t.current)
-                displayText: currentIndex >= 0 ? currentText : bar.controller.typeLabel
-                onActivated: index => bar.report(bar.controller.setStitchType(model[index].id))
+                spacing: 4
+                StudioButton {
+                    objectName: "selectionColour"
+                    quiet: true
+                    tooltip: qsTr("Changer la couleur de l’objet")
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 21; height: 21; radius: 11
+                        color: bar.controller.colour || Theme.raised
+                        border.color: Theme.outline
+                    }
+                    onClicked: {
+                        picker.targetId = bar.selectionId
+                        if (bar.controller.colour) picker.selectedColor = bar.controller.colour
+                        picker.open()
+                    }
+                }
+                StudioComboBox {
+                    id: typeBox
+                    objectName: "selectionType"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 98
+                    implicitWidth: 150
+                    Accessible.name: qsTr("Type de points de l’objet")
+                    textRole: "label"
+                    model: bar.controller.types
+                    currentIndex: model.findIndex(t => t.current)
+                    displayText: currentIndex >= 0 ? currentText : bar.controller.typeLabel
+                    onActivated: index => bar.report(bar.controller.setStitchType(model[index].id))
+                }
             }
-            StudioButton {
-                objectName: "selectionDismiss"
-                quiet: true
-                iconName: "close"
-                implicitWidth: 28
-                implicitHeight: 28
-                tooltip: qsTr("Masquer jusqu’à la prochaine sélection")
-                onClicked: bar.dismiss()
+            RowLayout {
+                visible: bar.spacing !== null || bar.angle !== null
+                spacing: 5
+                // Étiquettes visibles : seules, « 0.4 » ou « Automatique » ne disaient pas ce qu'elles règlent.
+                QuickLabel { text: qsTr("Écart"); visible: bar.spacing !== null }
+                QuickNumber {
+                    objectName: "selectionSpacing"
+                    caption: qsTr("Écart")
+                    spec: bar.spacing
+                }
+                QuickLabel { text: qsTr("Angle"); visible: bar.angle !== null; leftPadding: 4 }
+                QuickNumber {
+                    objectName: "selectionAngle"
+                    caption: qsTr("Angle")
+                    spec: bar.angle
+                }
             }
         }
-        RowLayout {
-            visible: bar.spacing !== null || bar.angle !== null
-            spacing: 5
-            QuickNumber {
-                objectName: "selectionSpacing"
-                caption: qsTr("Écart")
-                spec: bar.spacing
-            }
-            QuickNumber {
-                objectName: "selectionAngle"
-                caption: qsTr("Angle")
-                spec: bar.angle
-            }
+        StudioButton {
+            objectName: "selectionDismiss"
+            quiet: true
+            iconName: "close"
+            implicitWidth: 28
+            implicitHeight: 28
+            tooltip: qsTr("Masquer jusqu’à la prochaine sélection")
+            Layout.alignment: Qt.AlignTop
+            onClicked: bar.dismiss()
         }
     }
 }

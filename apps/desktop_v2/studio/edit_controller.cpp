@@ -35,6 +35,11 @@ namespace {
 
 using stitch_render::RectMm;
 
+// Accord en nombre d'un message (« 1 objet », « 3 objets ») ; 0 et 1 au singulier.
+QString agree(std::size_t n, const QString& one, const QString& many) {
+    return (n <= 1 ? one : many).arg(n);
+}
+
 std::optional<std::uint64_t> parseId(const QString& text) {
     bool ok = false;
     const auto value = text.toULongLong(&ok);
@@ -340,7 +345,8 @@ int EditController::selectAll() {
         return refuse(QStringLiteral("Aucun objet à sélectionner")), 0;
     }
     (void)selectIds(ids);
-    say(QStringLiteral("%1 objet(s) sélectionné(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet sélectionné"),
+              QStringLiteral("%1 objets sélectionnés")));
     return static_cast<int>(ids.size());
 }
 
@@ -360,7 +366,8 @@ int EditController::invertSelection() {
         }
     }
     (void)selectIds(ids);
-    say(QStringLiteral("Sélection inversée : %1 objet(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("Sélection inversée : %1 objet"),
+              QStringLiteral("Sélection inversée : %1 objets")));
     return static_cast<int>(ids.size());
 }
 
@@ -382,7 +389,8 @@ int EditController::selectSameColor() {
         }
     }
     (void)selectIds(ids);
-    say(QStringLiteral("%1 objet(s) de même couleur").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet de même couleur"),
+              QStringLiteral("%1 objets de même couleur")));
     return static_cast<int>(ids.size());
 }
 
@@ -409,7 +417,8 @@ int EditController::selectNeighbors() {
         }
     }
     (void)selectIds(ids);
-    say(QStringLiteral("%1 objet(s) avec les voisines").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet avec les voisines"),
+              QStringLiteral("%1 objets avec les voisines")));
     return static_cast<int>(ids.size());
 }
 
@@ -426,7 +435,9 @@ int EditController::selectByType(const QString& typeId) {
         return refuse(QStringLiteral("Aucun objet de ce type")), 0;
     }
     (void)selectIds(ids);
-    say(QStringLiteral("%1 objet(s) de type %2").arg(ids.size()).arg(typeId));
+    say(agree(ids.size(), QStringLiteral("%1 objet de type %2"),
+              QStringLiteral("%1 objets de type %2"))
+            .arg(typeId));
     return static_cast<int>(ids.size());
 }
 
@@ -503,7 +514,8 @@ int EditController::selectByLayer(const QString& calqueId) {
         }
     }
     (void)selectIds(ids);
-    say(QStringLiteral("%1 objet(s) dans le calque").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet dans le calque"),
+              QStringLiteral("%1 objets dans le calque")));
     return static_cast<int>(ids.size());
 }
 
@@ -881,7 +893,8 @@ bool EditController::duplicate(double offsetMm) {
     }
     // Les copies deviennent la sélection (broderies, ou formes si l'original n'était pas brodé).
     selectMixedIds(createdObjectIds(result.report));
-    say(QStringLiteral("%1 objet(s) dupliqué(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet dupliqué"),
+              QStringLiteral("%1 objets dupliqués")));
     return true;
 }
 
@@ -901,7 +914,7 @@ bool EditController::copySelection() {
     clipboardData["ids"] = idsArray;
     QJsonDocument doc(clipboardData);
     QApplication::clipboard()->setText(doc.toJson(QJsonDocument::Compact));
-    say(QStringLiteral("Copié : %1 objet(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("Copié : %1 objet"), QStringLiteral("Copié : %1 objets")));
     return true;
 }
 
@@ -953,7 +966,7 @@ bool EditController::pasteSelection() {
     }
     // Select the newly created objects
     selectMixedIds(createdObjectIds(result.report));
-    say(QStringLiteral("Collé : %1 objet(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("Collé : %1 objet"), QStringLiteral("Collé : %1 objets")));
     return true;
 }
 
@@ -984,19 +997,24 @@ bool EditController::deleteSelection() {
     const auto kept = std::ranges::count_if(shapes, [this](ObjectId shape) {
         return studio_.session().project().findObject(shape) != nullptr;
     });
-    say(kept == 0 ? QStringLiteral("%1 objet(s) supprimé(s) avec leur forme").arg(ids.size())
-                  : QStringLiteral("%1 objet(s) supprimé(s) ; %2 forme(s) gardée(s) pour une "
-                                   "autre couche de points")
-                        .arg(ids.size())
-                        .arg(kept));
+    const QString removed = agree(ids.size(), QStringLiteral("%1 objet supprimé"),
+                                  QStringLiteral("%1 objets supprimés"));
+    say(kept == 0
+            ? removed + (ids.size() <= 1 ? QStringLiteral(" avec sa forme")
+                                         : QStringLiteral(" avec leur forme"))
+            : removed +
+                  agree(static_cast<std::size_t>(kept),
+                        QStringLiteral(" ; %1 forme gardée pour une autre couche de points"),
+                        QStringLiteral(" ; %1 formes gardées pour une autre couche de points")));
     return true;
 }
 
 bool EditController::removeStitchesOnly() {
     const auto ids = selectedIds();
-    return applyBatch(
-        batchRemove(ids, false), QStringLiteral("Retirer les points"),
-        QStringLiteral("Points retirés de %1 objet(s) : forme(s) conservée(s)").arg(ids.size()));
+    return applyBatch(batchRemove(ids, false), QStringLiteral("Retirer les points"),
+                      agree(ids.size(),
+                            QStringLiteral("Points retirés de %1 objet : forme conservée"),
+                            QStringLiteral("Points retirés de %1 objets : formes conservées")));
 }
 
 bool EditController::removeTextBlock(ObjectId owner) {
@@ -1276,7 +1294,8 @@ bool EditController::moveSelectionToLayer(const QString& id) {
     const auto r = value
                        ? openstitch::desktop_v2::moveObjectsToCalque(studio_.session(), ids, *value)
                        : ServiceResult{false, "Calque inconnu"};
-    say(r.ok ? QStringLiteral("%1 objet(s) déplacé(s) vers le calque").arg(ids.size())
+    say(r.ok ? agree(ids.size(), QStringLiteral("%1 objet déplacé vers le calque"),
+                     QStringLiteral("%1 objets déplacés vers le calque"))
              : QString::fromStdString(r.message));
     return r.ok;
 }
@@ -1358,7 +1377,8 @@ int EditController::selectTreeRange(const QString& anchorId, const QString& id, 
         }
     }
     (void)selectIds(ids, additive);
-    say(QStringLiteral("%1 objet(s) sélectionné(s)").arg(ids.size()));
+    say(agree(ids.size(), QStringLiteral("%1 objet sélectionné"),
+              QStringLiteral("%1 objets sélectionnés")));
     return static_cast<int>(ids.size());
 }
 

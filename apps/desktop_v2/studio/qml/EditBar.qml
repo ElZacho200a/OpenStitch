@@ -71,7 +71,8 @@ ColumnLayout {
         objectName: "editSelectionSummary"
         Layout.fillWidth: true
         text: editor.selectedCount === 0 ? qsTr("Aucun objet sélectionné")
-                                         : qsTr("%1 objet(s) sélectionné(s)").arg(editor.selectedCount)
+                                         : (editor.selectedCount === 1 ? qsTr("1 objet sélectionné")
+                                                                     : qsTr("%1 objets sélectionnés").arg(editor.selectedCount))
         color: bar.some ? Theme.foreground : Theme.faint
         font.family: Theme.fontFamily
         font.pixelSize: Theme.bodySize

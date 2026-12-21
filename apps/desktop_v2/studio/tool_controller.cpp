@@ -574,7 +574,9 @@ void ToolController::commitLasso(Qt::KeyboardModifiers mods) {
     selection.replace(std::move(targets));
     inform(ids.empty() ? QStringLiteral("Lasso : aucun objet entièrement dedans (Alt : aussi les "
                                         "objets touchés)")
-                       : QStringLiteral("Lasso : %1 objet(s) sélectionné(s)").arg(ids.size()));
+                       : (ids.size() == 1 ? QStringLiteral("Lasso : %1 objet sélectionné")
+                                          : QStringLiteral("Lasso : %1 objets sélectionnés"))
+                             .arg(ids.size()));
 }
 
 std::vector<std::uint64_t> ToolController::splittableIds(

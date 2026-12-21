@@ -346,8 +346,10 @@ bool ThreadController::selectThreadObjects(int entry) {
         targets.push_back({TargetKind::EmbroideryObject, id});
     }
     studio_.session().selection().replace(std::move(targets));
-    return report({true, {}}, QStringLiteral("%1 objet(s) de ce fil sélectionné(s)")
-                                  .arg(all[static_cast<std::size_t>(entry)].objects.size()));
+    const auto count = all[static_cast<std::size_t>(entry)].objects.size();
+    return report({true, {}}, (count <= 1 ? QStringLiteral("%1 objet de ce fil sélectionné")
+                                          : QStringLiteral("%1 objets de ce fil sélectionnés"))
+                                  .arg(count));
 }
 
 bool ThreadController::moveInOrder(const QString& objectId, int toPosition) {

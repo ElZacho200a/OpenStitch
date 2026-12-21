@@ -73,10 +73,18 @@ Item {
                 transformOrigin: Item.Right
                 Behavior on opacity { NumberAnimation { duration: Theme.feedbackSlowMs; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: Theme.feedbackSlowMs; easing.type: Easing.OutCubic } }
-                anchors.top: parent.top
-                anchors.topMargin: hub.toolbarVisible ? 54 : 12
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: hub.toolbarVisible ? 70 : 12
+                // Hauteur du contenu du panneau ouvert, plafonnée à l'espace libre : un tiroir
+                // pleine hauteur pour trois boutons laissait un grand pavé vide sur le canevas.
+                // Le Script garde toute la hauteur (éditeur et aperçu défilants).
+                readonly property real availableHeight: parent.height - y - (hub.toolbarVisible ? 70 : 12)
+                readonly property var activePanel: hub.openPanel === "satin" ? satinPanel
+                                                 : hub.openPanel === "points" ? pointEditPanel
+                                                 : hub.openPanel === "pull" ? pullPanel
+                                                 : hub.openPanel === "applique" ? appliquePanel
+                                                 : hub.openPanel === "fix" ? fixPanel : null
+                y: hub.toolbarVisible ? 54 : 12
+                height: activePanel ? Math.min(availableHeight, Math.max(120, activePanel.preferredHeight))
+                                    : availableHeight
                 // Barre d'outils historique : à gauche. Espace « Points » : bord droit, comme
                 // le tiroir de la Vue (jamais deux tiroirs ouverts : le hub frère se ferme).
                 x: hub.toolbarVisible ? 44 : parent.width - width - 12
@@ -90,10 +98,10 @@ Item {
                     onGuidedTraceRequested: hub.guidedTraceRequested()
                     onFillGuideTraceRequested: hub.fillGuideTraceRequested()
                 }
-                PointEditPanel { anchors.fill: parent; visible: hub.openPanel === "points"; controller: pointEdit }
-                PullPanel { anchors.fill: parent; visible: hub.openPanel === "pull"; controller: typeof pull !== "undefined" ? pull : null }
-                AppliquePanel { anchors.fill: parent; visible: hub.openPanel === "applique"; controller: typeof applique !== "undefined" ? applique : null }
-                FixPanel { anchors.fill: parent; visible: hub.openPanel === "fix"; controller: typeof fix !== "undefined" ? fix : null }
+                PointEditPanel { id: pointEditPanel; anchors.fill: parent; visible: hub.openPanel === "points"; controller: pointEdit }
+                PullPanel { id: pullPanel; anchors.fill: parent; visible: hub.openPanel === "pull"; controller: typeof pull !== "undefined" ? pull : null }
+                AppliquePanel { id: appliquePanel; anchors.fill: parent; visible: hub.openPanel === "applique"; controller: typeof applique !== "undefined" ? applique : null }
+                FixPanel { id: fixPanel; anchors.fill: parent; visible: hub.openPanel === "fix"; controller: typeof fix !== "undefined" ? fix : null }
                 ScriptPanel { anchors.fill: parent; visible: hub.openPanel === "script"; controller: typeof selectionScript !== "undefined" ? selectionScript : null }
             }
         }

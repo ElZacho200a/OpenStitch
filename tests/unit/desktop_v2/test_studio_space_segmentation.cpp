@@ -477,6 +477,9 @@ private slots:
         };
         const QString first = QStringLiteral("regionColor") +
                               rig.space.colors().front().toMap().value("color").toString();
+        // La carte est repliée d'office sur un écran bas : on la déplie comme l'utilisateur.
+        QVERIFY(rig.named("regionLayerControls"));
+        rig.named("regionLayerControls")->setProperty("expanded", true);
         QTRY_VERIFY(rig.named(first.toUtf8().constData()) != nullptr);
         // L'aperçu en direct (actif par défaut) recouvre les régions : filtrer doit le fermer.
         QTRY_VERIFY_WITH_TIMEOUT(rig.images.segPreviewActive(), 10'000);

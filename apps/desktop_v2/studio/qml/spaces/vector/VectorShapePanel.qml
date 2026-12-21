@@ -204,7 +204,10 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 text: panel.pendingPlan
-                      ? qsTr("%1 forme(s) vont être remplacées : les retouches de ces formes seront écrasées.").arg(panel.pendingPlan.replace)
+                      ? (panel.pendingPlan.replace <= 1
+                         ? qsTr("%1 forme va être remplacée : ses retouches seront écrasées.")
+                         : qsTr("%1 formes vont être remplacées : les retouches de ces formes seront écrasées."))
+                            .arg(panel.pendingPlan.replace)
                       : ""
                 color: Theme.foreground
                 font.family: Theme.fontFamily

@@ -19,6 +19,11 @@ Item {
                                                    && canvasItem !== null && canvasItem.activeFocus
     // "", "view", "threads", "analysis", "score"
     property string openPanel: ""
+    // Encombrement de la barre Réaliste/Vue/Fils (coin haut droit) : les barres flottantes
+    // de l'espace s'en écartent au lieu de la recouvrir.
+    // (Renseignées depuis le composant chargé, où vit la barre.)
+    property real toolbarWidth: 0
+    property real toolbarHeight: 0
     readonly property bool scoreOpen: active && openPanel === "score"
     readonly property bool scoreAvailable: scoreOpen || (ready && view.scoreTracks.length > 0)
     onScoreOpenChanged: {
@@ -99,8 +104,12 @@ Item {
                 border.color: Theme.accent
             }
 
+            Binding { target: hub; property: "toolbarWidth"; value: viewToolbarLoader.item ? viewToolbarLoader.item.width : 0 }
+            Binding { target: hub; property: "toolbarHeight"; value: viewToolbarLoader.item ? viewToolbarLoader.item.height : 0 }
+
             // Compact toolbar: the canvas keeps the space, panels open on demand.
             Loader {
+              id: viewToolbarLoader
               active: hub.toolbarVisible
               anchors.top: parent.top
               anchors.right: parent.right
@@ -201,7 +210,8 @@ Item {
                             objectName: "filterIndicator"
                             Layout.fillWidth: true
                             visible: view.hiddenCount > 0
-                            text: qsTr("%1 objet(s) masqué(s) par un filtre").arg(view.hiddenCount)
+                            text: (view.hiddenCount === 1 ? qsTr("%1 objet masqué par un filtre")
+                                                          : qsTr("%1 objets masqués par un filtre")).arg(view.hiddenCount)
                             color: Theme.warning
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.smallSize

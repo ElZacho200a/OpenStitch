@@ -8,6 +8,9 @@ import "."
 // rupture du remplissage sélectionné. Adaptateur sur SatinController ; mm modèle.
 Rectangle {
     id: panel
+    // Hauteur souhaitée par le tiroir de DigitizeHub : le contenu et ses marges (le tiroir
+    // se plafonne à l'espace disponible ; au-delà, le contenu défile).
+    readonly property real preferredHeight: column.implicitHeight + 20
     objectName: "satinPanel"
     property var controller
     signal guidedTraceRequested()

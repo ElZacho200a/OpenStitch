@@ -1161,7 +1161,7 @@ void StudioEditTest::layerPanelRemoveButtonSharesTheConfirmation() {
     for (auto* child : banner->findChildren<QObject*>()) {
         const auto text = child->property("text").toString();
         namesTheLayer = namesTheLayer || (text.contains(QStringLiteral("« Second »")) &&
-                                          text.contains(QStringLiteral("1 objet(s)")));
+                                          text.contains(QStringLiteral("son objet rejoindra")));
     }
     QVERIFY(namesTheLayer);
 
@@ -1281,12 +1281,12 @@ void StudioEditTest::contextMenuAndEyedropper() {
     QTRY_VERIFY(!menu->property("visible").toBool());
 
     // QA-STUDIO-001 POP-004 : clic droit sur le vide désélectionne ; le menu grise
-    // Dupliquer/Supprimer au lieu de proposer « Supprimer 0 objet(s) » activable.
+    // Dupliquer/Supprimer au lieu de proposer « Supprimer 0 objet » activable.
     settle(rig);
     QTest::mouseClick(rig.window, Qt::RightButton, Qt::NoModifier, at(rig, 0, 5));
     QTRY_COMPARE(selected(rig), (std::vector<std::uint64_t>{}));
     QTRY_VERIFY(menu->property("visible").toBool());
-    QCOMPARE(remove->property("text").toString(), QStringLiteral("Supprimer 0 objet(s)"));
+    QCOMPARE(remove->property("text").toString(), QStringLiteral("Supprimer"));
     QVERIFY(!remove->property("enabled").toBool());
     auto* duplicate = rig.window->findChild<QObject*>(QStringLiteral("contextDuplicate"));
     QVERIFY(duplicate);

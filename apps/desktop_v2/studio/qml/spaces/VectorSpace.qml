@@ -158,9 +158,13 @@ Item {
                 }
 
                 VectorQuickBar {
-                    anchors.top: parent.top
-                    anchors.topMargin: 8
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    // Centrée si possible, sinon décalée à gauche de la barre Réaliste/Vue/Fils ;
+                    // faute de place, elle passe dessous (VEC-031 : elle la recouvrait).
+                    readonly property real freeRight: parent.width - vectorViewHub.toolbarWidth - 16
+                    readonly property bool besideView: width + 8 <= freeRight
+                    x: besideView ? Math.max(8, Math.min((parent.width - width) / 2, freeRight - width))
+                                  : Math.max(8, (parent.width - width) / 2)
+                    y: besideView ? 8 : vectorViewHub.toolbarHeight + 16
                     spaceActive: root.active
                     z: 5
                 }
@@ -192,8 +196,7 @@ Item {
                 }
 
                 ViewPanel {
-
-
+                    id: vectorViewHub
                     active: root.active
                     objectName: "viewHub"
                     anchors.fill: parent

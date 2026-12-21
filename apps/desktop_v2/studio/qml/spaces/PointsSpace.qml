@@ -534,7 +534,14 @@ Item {
                         }
                     }
 
-                    Controls.ScrollBar.horizontal: StudioScrollBar { thickness: 4 }
+                    // Sous les bobines, dans la marge basse : attachée à la liste, elle les barrait.
+                    Controls.ScrollBar.horizontal: StudioScrollBar {
+                        thickness: 4
+                        parent: swatches.parent
+                        x: swatches.x
+                        y: swatches.y + swatches.height + 3
+                        width: swatches.width
+                    }
                     delegate: Rectangle {
                         id: swatch
                         required property var modelData
@@ -551,7 +558,8 @@ Item {
                                     : swatch.selected || activeFocus ? Theme.foreground : Theme.border
                         activeFocusOnTab: true
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Fil %1 · %2 objet(s)").arg(modelData.label).arg(modelData.objectCount)
+                        Accessible.name: (modelData.objectCount <= 1 ? qsTr("Fil %1 · %2 objet") : qsTr("Fil %1 · %2 objets"))
+                                             .arg(modelData.label).arg(modelData.objectCount)
                         Accessible.onPressAction: root.threadController.selectThreadObjects(modelData.index)
                         Keys.onSpacePressed: root.threadController.selectThreadObjects(modelData.index)
 
@@ -617,7 +625,8 @@ Item {
                         text: {
                             const entry = stripMouse.hoveredIndex >= 0
                                         ? swatches.model[stripMouse.hoveredIndex] : null
-                            return entry ? qsTr("%1 · %2 objet(s)\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer")
+                            return entry ? (entry && entry.objectCount <= 1 ? qsTr("%1 · %2 objet\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer")
+                                                                           : qsTr("%1 · %2 objets\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer"))
                                            .arg(entry.label).arg(entry.objectCount) : ""
                         }
                     }

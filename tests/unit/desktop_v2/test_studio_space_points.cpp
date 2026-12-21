@@ -169,6 +169,17 @@ private slots:
     // l'export machine au lieu d'une « étape suivante » qui n'existe pas ; le bouton ouvre la
     // fenêtre d'export.
     void lastStepOffersTheMachineExport() {
+        {
+            // Projet sans objet brodé : rien à exporter, le bouton ne doit pas s'afficher.
+            Rig empty;
+            auto blank = project_ops::create_empty_project({});
+            QVERIFY(blank.has_value());
+            empty.session.replaceProject(std::move(*blank), true);
+            open(empty, false);
+            auto* emptyExport = named(empty.window, "exportStepButton");
+            QVERIFY(emptyExport);
+            QVERIFY(!emptyExport->isVisible());
+        }
         Rig rig;
         open(rig);
         auto* next = named(rig.window, "nextStepButton");

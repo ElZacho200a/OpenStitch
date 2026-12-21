@@ -61,8 +61,14 @@ StudioMenu {
     }
     StudioMenuItem {
         objectName: "contextDelete"
-        text: menu.shapeScope ? qsTr("Supprimer %1 forme(s)").arg(editor.selectedShapeCount)
-                              : qsTr("Supprimer %1 objet(s)").arg(editor.selectedCount)
+        // 0 : libellé neutre (l'entrée est grisée) ; sinon accord du nombre.
+        text: menu.shapeScope
+              ? (editor.selectedShapeCount === 0 ? qsTr("Supprimer")
+                 : editor.selectedShapeCount === 1 ? qsTr("Supprimer 1 forme")
+                 : qsTr("Supprimer %1 formes").arg(editor.selectedShapeCount))
+              : (editor.selectedCount === 0 ? qsTr("Supprimer")
+                 : editor.selectedCount === 1 ? qsTr("Supprimer 1 objet")
+                 : qsTr("Supprimer %1 objets").arg(editor.selectedCount))
         enabled: menu.shapeScope ? editor.selectedShapeCount > 0 : menu.hasSelection
         onTriggered: menu.shapeScope ? editor.deleteShapes() : editor.deleteSelection()
     }
