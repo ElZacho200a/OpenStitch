@@ -33,7 +33,7 @@ carte, avec au plus *N* teintes (plus les couleurs rares de `fine_structures`).
 
 | Défaut | Cause racine | Correctif |
 |---|---|---|
-| Teintes de même clarté confondues (lune bleue rendue grise) | Le Lab 8 bits d'OpenCV étire L\* de 255/100, pas a\* ni b\* : la clarté pesait 2,55 fois trop dans les distances | `lab_q8_of_pixel` ramène L à L\* ; une distance vaut 256 × ΔE76 |
+| Teintes de même clarté confondues | Le Lab 8 bits d'OpenCV étire L\* de 255/100, pas a\* ni b\* : la clarté pesait 2,55 fois trop dans les distances | `lab_q8_of_pixel` ramène L à L\* ; une distance vaut 256 × ΔE76 |
 | Couleur entière absente de la palette | Le pas d'échantillonnage était régulier, donc aligné sur les colonnes quand il divise la largeur (1000 × 1000 : 20 colonnes lues) | Position tirée dans chaque tranche, graine fixe |
 | `segment_image` rendait une teinte par région (675 pour 8 demandées), et « Appliquer » d'autres couleurs que l'aperçu | Couleur moyenne par région après la segmentation, puis une seconde réduction dans Studio seulement | Couleur de classe partout ; `finalize_region_colors` supprimée |
 | Frontière invisible entre deux régions voisines de même couleur | L'absorption d'une petite région met ses voisines en contact sans les réunir | `merge_same_colour_neighbours` |
@@ -47,6 +47,10 @@ entre l'image et la carte (ΔE76) baisse sur 15 images et monte sur une (galion,
 nombre de régions baisse sur 12 et monte sur 4. Banc `autodigitize_bench.py`, 36 cas : 32 mesures
 améliorées, 2 régressions, toutes deux sur `tentabrode` en réglages par défaut (surépaisseur
 maximale 4,57 → 5,61 couches, points chauds 6 → 8 mm²), avec 7 coupes de moins.
+
+Limite : une teinte pâle et peu étendue peut encore se fondre dans une voisine quand les *N* places
+sont prises (le bleu clair de la lune de `05_Louisette_Saphic_moon_and_sun` reste gris à 8
+couleurs) ; l'épingler dans la palette la garantit.
 
 Compatibilité : les segmentations déjà enregistrées dans un `.osp` ne changent pas ; une nouvelle
 segmentation de la même image peut donner d'autres régions qu'avant. Essayé puis écarté : arrêter
