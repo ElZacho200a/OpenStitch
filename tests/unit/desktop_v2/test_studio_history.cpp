@@ -10,7 +10,10 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <filesystem>
+#include <utility>
+#include <vector>
 
 #include "action_controller.hpp"
 #include "analysis_controller.hpp"
@@ -187,6 +190,90 @@ private slots:
     // PERF-005 / PERF-021 : une édition de broderie lance UNE reconstruction de scène ;
     // l'annulation, le rétablissement et le saut dans l'historique aussi ; une sélection ou un
     // simple enregistrement (même révision) n'en lancent aucune.
+    // Check-up V1 : « Enregistrer » sortait de l'en-tête (coupé au bord droit) dès que le
+    // document était modifié et la fenêtre plus étroite que 1440 px. À chaque largeur, chaque
+    // bouton visible de l'en-tête doit tenir dedans, sans chevaucher ses voisins.
+    void headerButtonsStayInsideTheHeaderAtEveryWidth() {
+        Rig rig;
+        rig.fixture();
+        QVERIFY(rig.studio.moveSelection(2, 0)); // document modifié : pastille « non enregistré »
+        QVERIFY(rig.history.dirty());
+
+        QStringList warnings;
+        QQmlApplicationEngine engine;
+        connect(&engine, &QQmlApplicationEngine::warnings, this,
+                [&warnings](const QList<QQmlError>& errors) {
+                    for (const auto& error : errors) {
+                        warnings.push_back(error.toString());
+                    }
+                });
+        engine.rootContext()->setContextProperty(QStringLiteral("studio"), &rig.studio);
+        engine.rootContext()->setContextProperty(QStringLiteral("history"), &rig.history);
+        engine.rootContext()->setContextProperty(QStringLiteral("actions"), &rig.actions);
+        engine.rootContext()->setContextProperty(QStringLiteral("editor"), &rig.editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("files"), &rig.files);
+        engine.rootContext()->setContextProperty(QStringLiteral("view"), &rig.view);
+        engine.rootContext()->setContextProperty(QStringLiteral("threads"), &rig.threads);
+        engine.rootContext()->setContextProperty(QStringLiteral("analysis"), &rig.analysis);
+        engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
+        QVERIFY2(!engine.rootObjects().isEmpty(), qPrintable(warnings.join('\n')));
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().front());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        const QStringList names{
+            QStringLiteral("hoopButton"),        QStringLiteral("undoButton"),
+            QStringLiteral("redoButton"),        QStringLiteral("historyToggle"),
+            QStringLiteral("fileMenuButton"),    QStringLiteral("panelsMenuButton"),
+            QStringLiteral("openProjectButton"), QStringLiteral("paletteButton"),
+            QStringLiteral("companionButton"),   QStringLiteral("prefsButton"),
+            QStringLiteral("helpButton"),        QStringLiteral("saveProjectButton")};
+        for (const int width :
+             {1000, 1100, 1180, 1280, 1366, 1399, 1400, 1440, 1559, 1560, 1600, 1920}) {
+            window->resize(width, 820);
+            QTRY_COMPARE(window->width(), width);
+            // Dispositions recalculées (les paliers compact/large changent les libellés au vol).
+            QTest::qWait(100);
+            QCoreApplication::processEvents();
+            auto* header = visual(window->contentItem(), QStringLiteral("studioHeader"));
+            QVERIFY(header);
+            const auto headerRect =
+                header->mapRectToScene(header->boundingRect()).adjusted(-0.5, -0.5, 0.5, 0.5);
+            QVERIFY2(headerRect.right() <= width + 0.5,
+                     qPrintable(QStringLiteral("largeur %1").arg(width)));
+            std::vector<std::pair<QString, QRectF>> shown;
+            for (const auto& name : names) {
+                auto* item = visual(window->contentItem(), name);
+                if (!item || !item->isVisible() || item->width() <= 0) {
+                    continue;
+                }
+                const auto rect = item->mapRectToScene(item->boundingRect());
+                QVERIFY2(headerRect.contains(rect),
+                         qPrintable(QStringLiteral(
+                                        "%1 hors de l'en-tête à %2 px : [%3, %4] hors de [%5, %6]")
+                                        .arg(name)
+                                        .arg(width)
+                                        .arg(rect.left())
+                                        .arg(rect.right())
+                                        .arg(headerRect.left())
+                                        .arg(headerRect.right())));
+                for (const auto& [other, otherRect] : shown) {
+                    QVERIFY2(
+                        !rect.adjusted(0.5, 0.5, -0.5, -0.5).intersects(otherRect),
+                        qPrintable(
+                            QStringLiteral("%1 chevauche %2 à %3 px").arg(name, other).arg(width)));
+                }
+                shown.emplace_back(name, rect);
+            }
+            const auto save = std::find_if(shown.begin(), shown.end(), [](const auto& entry) {
+                return entry.first == QStringLiteral("saveProjectButton");
+            });
+            QVERIFY2(save != shown.end(),
+                     qPrintable(QStringLiteral("Enregistrer absent à %1 px").arg(width)));
+        }
+    }
+
     void sceneRebuildsExactlyOncePerGeometryChange() {
         Rig rig;
         rig.fixture();

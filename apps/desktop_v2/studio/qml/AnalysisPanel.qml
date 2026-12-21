@@ -146,7 +146,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 StudioComboBox { id: strategyBox; objectName: "strategyBox"; Layout.fillWidth: true; model: panel.controller.strategies }
-                StudioCheckBox { id: improveBox; text: qsTr("Affiner"); palette.windowText: Theme.muted }
+                StudioCheckBox { id: improveBox; text: qsTr("Affiner"); wrapLabel: false; palette.windowText: Theme.muted }
                 StudioButton { objectName: "proposeButton"; text: qsTr("Calculer"); onClicked: panel.controller.proposeOrder(strategyBox.currentIndex, improveBox.checked) }
             }
             Repeater {

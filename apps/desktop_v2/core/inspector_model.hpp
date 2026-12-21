@@ -46,6 +46,9 @@ struct SettableType {
 [[nodiscard]] bool settableTypeFollowsPath(std::string_view id);
 // Identifiant de la liste déroulante pour le type courant d'un objet (`stitchTypeId`).
 [[nodiscard]] std::string settableIdOf(std::string_view objectTypeId);
+// Nom français affiché d'un type de points d'objet (`stitchTypeId`) : « Contour », « Tatami »,
+// « Satin (colonnes) »… ; l'identifiant brut si le type est inconnu.
+[[nodiscard]] std::string_view stitchTypeLabel(std::string_view objectTypeId);
 
 // Lots JSON (`openstitch.batch/1`) ; chaîne vide si l'entrée est invalide (aucun objet, type
 // inconnu).

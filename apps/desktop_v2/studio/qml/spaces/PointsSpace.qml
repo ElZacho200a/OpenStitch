@@ -150,17 +150,18 @@ Item {
         anchors.margins: Theme.gap
         spacing: Theme.gap
 
-        StudioCard {
+        ToolRailCard {
             objectName: "pointsRailCard"
+            scrollObjectName: "pointsRailScroll"
             Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: Theme.controlHeight + 16
-            Layout.preferredHeight: Math.min(pointsRail.implicitHeight + 16, root.height - 2 * Theme.gap)
+            Layout.preferredWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
+            availableHeight: root.height - 2 * Theme.gap
             PointsToolRail {
                 id: pointsRail
                 workspaceActive: root.active
-                anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.topMargin: 8
+                spacing: root.height < 620 ? 2 : 6
                 canvas: spaceCanvas
             }
         }
@@ -533,7 +534,7 @@ Item {
                         }
                     }
 
-                    Controls.ScrollBar.horizontal: StudioScrollBar {}
+                    Controls.ScrollBar.horizontal: StudioScrollBar { thickness: 4 }
                     delegate: Rectangle {
                         id: swatch
                         required property var modelData

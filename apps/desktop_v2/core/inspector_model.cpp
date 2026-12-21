@@ -90,6 +90,19 @@ std::string settableIdOf(std::string_view objectTypeId) {
     return std::string(objectTypeId);
 }
 
+std::string_view stitchTypeLabel(std::string_view objectTypeId) {
+    const std::string settable = settableIdOf(objectTypeId);
+    for (const auto& t : settableStitchTypes()) {
+        if (t.id == settable) {
+            return t.label;
+        }
+    }
+    if (objectTypeId == "satin") {
+        return "Satin (colonnes)";
+    }
+    return objectTypeId;
+}
+
 // `batchOf` remplace le marqueur « # » de `opTail` par l'identifiant : le marqueur n'apparaît dans
 // aucune valeur (couleurs, types et booléens sont construits ici, jamais saisis).
 std::string batchSetColor(const std::vector<std::uint64_t>& ids,

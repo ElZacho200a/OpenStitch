@@ -38,16 +38,7 @@ QString u8(std::string_view text) {
 }
 
 QString typeLabelOf(std::string_view typeId) {
-    const std::string settable = settableIdOf(typeId);
-    for (const auto& t : settableStitchTypes()) {
-        if (t.id == settable) {
-            return u8(t.label);
-        }
-    }
-    if (typeId == "satin") {
-        return QStringLiteral("Satin (colonnes)");
-    }
-    return u8(typeId);
+    return u8(stitchTypeLabel(typeId));
 }
 
 std::vector<std::uint64_t>

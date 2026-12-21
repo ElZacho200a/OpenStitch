@@ -750,7 +750,10 @@ Window {
 
             // Paliers de largeur : les libellés secondaires cèdent la place avant le parcours.
             readonly property bool wide: window.width >= 1560
-            readonly property bool compact: window.width < 1280
+            // 1400 : en dessous, marque, libellé du cadre et Panneaux ne tiennent plus à côté des
+            // quatre étapes, et « Enregistrer » sortait de l'en-tête (vérifié par
+            // test_studio_history::headerButtonsStayInsideTheHeaderAtEveryWidth).
+            readonly property bool compact: window.width < 1400
 
             RowLayout {
                 id: headerRow
@@ -765,6 +768,9 @@ Window {
                     Layout.preferredHeight: 22
                 }
                 Text {
+                    // Hors grand écran : la marque (déjà dans le titre de la fenêtre et le logo) cède sa
+                    // place au nom du projet et à « Enregistrer ».
+                    visible: headerCard.wide
                     text: "OpenStitch"
                     color: Theme.foreground
                     font.family: Theme.fontFamily
@@ -786,13 +792,21 @@ Window {
                 Text {
                     objectName: "dirtyIndicator"
                     visible: studio.dirty
-                    text: headerCard.wide ? qsTr("● Modifications non enregistrées") : qsTr("● Modifié")
+                    // La pastille seule, à toutes les largeurs : Enregistrer passe déjà en bouton plein
+                    // quand il y a des modifications ; la phrase entière (≈ 200 px) poussait les
+                    // boutons hors de l'en-tête. Elle reste dans l'infobulle et pour les lecteurs d'écran.
+                    text: qsTr("●")
                     color: Theme.warning
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.smallSize
                     Layout.rightMargin: 8
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("Modifications non enregistrées")
+                    HoverHandler { id: dirtyHover }
+                    StudioToolTip {
+                        text: qsTr("Modifications non enregistrées")
+                        visible: dirtyHover.hovered
+                    }
                 }
 
                 // Emplacement du parcours : SpaceHost y installe ses quatre étapes.
@@ -852,13 +866,13 @@ Window {
 
                 StudioButton {
                     objectName: "historyToggle"
-                    text: headerCard.wide ? qsTr("Historique") : ""
+                    text: ""
                     iconName: "chevron"
                     iconRotation: window.historyHub && window.historyHub.opened ? 90 : 0
                     quiet: true
                     visible: window.historyHub !== null && window.historyHub.available
                     active: window.historyHub !== null && window.historyHub.opened
-                    tooltip: qsTr("Afficher les étapes du document")
+                    tooltip: qsTr("Historique : afficher les étapes du document")
                     onClicked: if (window.historyHub) window.historyHub.opened = !window.historyHub.opened
                 }
 
@@ -880,7 +894,7 @@ Window {
                     // En-tête compact : la place manque (Enregistrer serait coupé) ; le menu reste
                     // ouvert à la palette (Ctrl+K ▸ « Panneaux de l'espace… »).
                     visible: !window.simpleMode && !headerCard.compact
-                    text: headerCard.wide ? qsTr("Panneaux") : ""
+                    text: ""
                     iconName: "panels"
                     quiet: true
                     tooltip: qsTr("Afficher, replacer ou détacher les panneaux de cet espace")
@@ -889,8 +903,10 @@ Window {
 
                 StudioButton {
                     objectName: "openProjectButton"
-                    visible: window.simpleMode || headerCard.wide
-                    text: qsTr("Ouvrir")
+                    // Ouvrir est l'action la plus fréquente du journal d'usage (Fichier ▸ Ouvrir,
+                    // docs/desktop-v2/40-check-up-v1.md) : toujours visible, en icône hors grand écran.
+                    text: window.simpleMode || headerCard.wide ? qsTr("Ouvrir") : ""
+                    iconName: window.simpleMode || headerCard.wide ? "" : "open"
                     quiet: true
                     tooltip: qsTr("Ouvrir un projet, une broderie machine ou une image")
                     shortcutLabel: "Ctrl+O"
@@ -902,12 +918,15 @@ Window {
                 StudioButton {
                     objectName: "paletteButton"
                     visible: !window.simpleMode
-                    text: headerCard.compact ? "" : qsTr("Commandes")
-                    iconName: headerCard.compact ? "list" : ""
+                    // Commandes, Préférences et Aide : quelques clics par mois dans le journal d'usage
+                    // (docs/desktop-v2/40-check-up-v1.md) ; icônes à toutes les largeurs, libellé en
+                    // infobulle. La place va au nom du projet, à Ouvrir et à Enregistrer.
+                    text: ""
+                    iconName: "command"
                     quiet: true
-                    tooltip: qsTr("Palette de commandes")
+                    tooltip: qsTr("Palette de commandes (Ctrl+K)")
                     shortcutLabel: "Ctrl+K"
-                    showShortcutLabel: headerCard.wide
+                    showShortcutLabel: false
                     onClicked: palette.openList()
                 }
                 StudioButton {
@@ -923,7 +942,8 @@ Window {
                 StudioButton {
                     objectName: "prefsButton"
                     visible: window.simpleMode || !headerCard.compact
-                    text: qsTr("Préférences")
+                    text: window.simpleMode ? qsTr("Préférences") : ""
+                    iconName: window.simpleMode ? "" : "settings"
                     quiet: true
                     tooltip: qsTr("Préférences : thème, densité, animations, compagnon IA")
                     shortcutLabel: "Ctrl+,"
@@ -933,7 +953,8 @@ Window {
                 StudioButton {
                     objectName: "helpButton"
                     visible: !window.simpleMode
-                    text: qsTr("Aide")
+                    text: ""
+                    iconName: "help"
                     quiet: true
                     tooltip: qsTr("Raccourcis, guide de prise en main, À propos")
                     shortcutLabel: "F1"
@@ -1456,13 +1477,19 @@ Window {
                     tooltip: qsTr("Passer à l'espace suivant du parcours (Ctrl+1 à Ctrl+4 pour choisir)")
                     onClicked: workspaceCtl.setCurrent(workspaceCtl.spaces[nextIndex].id)
                 }
-                Text {
-                    objectName: "renderBackendLabel"
-                    visible: !window.simpleMode && window.width >= 1180
-                    text: canvas ? canvas.backendName : ""
-                    color: Theme.faint
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.smallSize
+                // Dernière étape : la suite du parcours, c'est l'export. « Exporter pour la machine »
+                // aboutit chaque broderie mais n'était qu'au fond du menu Fichier (note d'usage 4/5,
+                // qa/tool-usage-inventory.csv, docs/desktop-v2/40-check-up-v1.md).
+                StudioButton {
+                    objectName: "exportStepButton"
+                    visible: !window.simpleMode && workspaceCtl.spaces.length > 0
+                             && workspaceCtl.currentIndex === workspaceCtl.spaces.length - 1
+                    quiet: true
+                    implicitHeight: 22
+                    text: qsTr("Exporter pour la machine…  ›")
+                    tooltip: qsTr("Choisir le format de la brodeuse et enregistrer le fichier de points (Ctrl+E)")
+                    enabled: !studio.busy && typeof files !== "undefined" && files !== null
+                    onClicked: filePanel.openExportDialog()
                 }
                 Text {
                     objectName: "realisticModeStatus"
@@ -1471,6 +1498,13 @@ Window {
                     color: Theme.accent
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.smallSize
+                    // Le moteur de rendu (diagnostic) reste lisible au survol, hors de la barre.
+                    HoverHandler { id: renderModeHover }
+                    StudioToolTip {
+                        objectName: "renderBackendLabel"
+                        text: canvas ? qsTr("Moteur de rendu : %1").arg(canvas.backendName) : ""
+                        visible: renderModeHover.hovered && text.length > 0
+                    }
                 }
             }
         }

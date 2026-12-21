@@ -54,6 +54,13 @@ case "plus": return "M4 10 L16 10 M10 4 L10 16";
         case "edit": return "M3 17 L3 13 L13 3 L17 7 L7 17 Z M11 5 L15 9";
         case "tree": return "M4 3 L4 17 M4 6 L10 6 M4 11 L10 11 M4 16 L10 16 M10 4 L17 4 L17 8 L10 8 Z";
         case "list": return "M4 5 L17 5 M4 10 L17 10 M4 15 L17 15";
+        // En-tête : palette de commandes (invite « >_ » : une loupe se confondait avec le zoom),
+        // préférences (curseurs), aide (bulle « ? »).
+        case "command": return "M3 4.5 L17 4.5 L17 15.5 L3 15.5 Z M6 8 L8.5 10 L6 12 M10 12.5 L14 12.5";
+        case "settings": return "M3 5 L17 5 M3 10 L17 10 M3 15 L17 15 M7 3 L7 7 M13 8 L13 12 M9 13 L9 17";
+        case "help": return "M10 2.5 A7.5 7.5 0 1 1 9.99 2.5 M7.5 8 C7.5 5.5 12.5 5.5 12.5 8 C12.5 10 10 10 10 12 M10 14.5 L10 15";
+        // Corriger (espace Points) : clé plate, distincte du graphique de l'Analyse.
+        case "fix": return "M12.5 3 C10 3 8.5 5 9 7.5 L3 13.5 C2 14.5 3.5 17 5 16 L11 10 C13.5 10.5 16 9 16.5 6.5 L14 7.5 L12.5 6 L13.5 3.5 Z";
         // Outils de la barre latérale des espaces (CanvasToolRail).
         case "crop": return "M5 2 L5 15 L18 15 M2 5 L15 5 L15 18";
         case "transparent": return "M3 3 L17 3 L17 17 L3 17 Z M3 10 L10 10 L10 17 M10 3 L10 10 L17 10";

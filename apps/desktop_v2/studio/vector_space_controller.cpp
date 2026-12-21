@@ -292,7 +292,8 @@ void VectorSpaceController::refresh() {
         const QString state = QString::fromUtf8(stageStateName(vec.state));
         QString detail = QString::fromStdString(vec.detail);
         if (vec.state == StageState::UpToDate) {
-            detail = tr("%1 forme(s) vectorielle(s)").arg(shapeCount());
+            detail = shapeCount() > 1 ? tr("%1 formes vectorielles").arg(shapeCount())
+                                      : tr("%1 forme vectorielle").arg(shapeCount());
         }
         if (state != stageState_ || detail != stageDetail_) {
             stageState_ = state;

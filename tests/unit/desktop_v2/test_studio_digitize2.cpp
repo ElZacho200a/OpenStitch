@@ -602,7 +602,13 @@ void StudioDigitize2Test::guidedSatinStartsFromPanelAndTracesOnCanvas() {
     };
     auto* satinPanel = button("satinPanelButton");
     QVERIFY(satinPanel && satinPanel->isVisible());
-    QCOMPARE(satinPanel->property("text").toString(), QStringLiteral("Satin"));
+    // Libellé seulement quand la barre est large (les réglages par type de point, moins utilisés
+    // que Vue, Fils et Analyse, passent en icônes les premiers) ; l'infobulle nomme toujours le
+    // bouton, pour la souris comme pour les lecteurs d'écran.
+    const auto satinText = satinPanel->property("text").toString();
+    QVERIFY2(satinText.isEmpty() || satinText == QStringLiteral("Satin"), qPrintable(satinText));
+    QCOMPARE(satinPanel->property("iconName").toString(), QStringLiteral("satin"));
+    QCOMPARE(satinPanel->property("tooltip").toString(), QStringLiteral("Réglages du satin"));
     rig.canvas->setPanMode(true);
     click(satinPanel);
     auto* startGuide = button("guidedSatinTraceButton");

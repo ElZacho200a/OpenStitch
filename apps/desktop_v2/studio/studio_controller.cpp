@@ -10,6 +10,7 @@
 
 #include <QColor>
 #include <QFileInfo>
+#include <QLocale>
 #include <algorithm>
 #include <filesystem>
 #include <limits>
@@ -18,9 +19,27 @@
 #include "inspector_model.hpp"
 #include "object_labels.hpp"
 #include "openstitch/project_io/project_io.hpp"
+#include "openstitch/stitch/sequence.hpp"
 #include "transform_batch.hpp"
 
 namespace openstitch::desktop_v2::studio {
+
+namespace {
+QString statusSummary(const stitch::StitchSequence& sequence) {
+    const auto stats = stitch::compute_stats(sequence);
+    if (stats.stitches == 0) {
+        return QStringLiteral("Aucun point");
+    }
+    const QLocale locale;
+    const double widthMm = to_millimeters(stats.bounds.max.x - stats.bounds.min.x).value;
+    const double heightMm = to_millimeters(stats.bounds.max.y - stats.bounds.min.y).value;
+    return QStringLiteral("%1 point%2 · %3 × %4 mm")
+        .arg(locale.toString(static_cast<qulonglong>(stats.stitches)))
+        .arg(stats.stitches > 1 ? QStringLiteral("s") : QString())
+        .arg(locale.toString(widthMm, 'f', 1))
+        .arg(locale.toString(heightMm, 'f', 1));
+}
+} // namespace
 
 StudioController::StudioController(DocumentSession& session, QObject* parent)
     : QObject(parent), session_(session) {
@@ -282,8 +301,10 @@ void StudioController::rebuildScene() {
                      {QStringLiteral("pickGridMs"), t.pickGridMs},
                      {QStringLiteral("builds"), sceneBuilds_}});
             }
-            status_ = QStringLiteral("%1 segments de fil · coordonnées en mm")
-                          .arg(scene_->segments.size());
+            // Barre d'état : les chiffres que la brodeuse lit (points, emprise), au format local,
+            // comme le panneau Analyse ; plus de jargon de rendu (« segments de fil »).
+            status_ =
+                scene_->effectiveSequence ? statusSummary(*scene_->effectiveSequence) : QString();
             const PerfScope applyPerf("scene.apply(UI)");
             {
                 const PerfScope p1("apply.sceneChanged");
@@ -327,7 +348,12 @@ QVariantList StudioController::buildObjects() const {
             {QStringLiteral("visible"), object.visible && session_.project().calqueVisible(object)},
             {QStringLiteral("type"),
              QString::fromUtf8(stitchTypeId(object).data(),
-                               static_cast<qsizetype>(stitchTypeId(object).size()))}});
+                               static_cast<qsizetype>(stitchTypeId(object).size()))},
+            // Nom affiché (« Contour » et non « running ») : `type` reste l'identifiant.
+            {QStringLiteral("typeLabel"), [&] {
+                 const auto label = stitchTypeLabel(stitchTypeId(object));
+                 return QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size()));
+             }()}});
     }
     return list;
 }

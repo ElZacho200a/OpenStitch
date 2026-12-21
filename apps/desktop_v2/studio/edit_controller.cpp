@@ -607,7 +607,8 @@ int EditController::selectAllShapes() {
         return refuse(QStringLiteral("Aucune forme à sélectionner")), 0;
     }
     selectMixedIds(ids);
-    say(QStringLiteral("%1 forme(s) sélectionnée(s)").arg(ids.size()));
+    say(ids.size() > 1 ? QStringLiteral("%1 formes sélectionnées").arg(ids.size())
+                       : QStringLiteral("%1 forme sélectionnée").arg(ids.size()));
     return static_cast<int>(ids.size());
 }
 

@@ -60,20 +60,20 @@ Item {
     // Barre latérale commune : recadrer, fond transparent (pipette), règle d'échelle. Dans un
     // document multi-calques (`.ora`), recadrage et échelle gardent les calques alignés ; la
     // pipette agit sur le calque actif.
-    StudioCard {
+    ToolRailCard {
         id: imageRailCard
         objectName: "imageRailCard"
+        scrollObjectName: "imageRailScroll"
         visible: root.hasImage && root.space !== null
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.margins: Theme.gap
-        width: Theme.controlHeight + 16
-        height: Math.min(imageRail.implicitHeight + 16, root.height - 2 * Theme.gap)
+        width: implicitWidth
+        height: implicitHeight
+        availableHeight: root.height - 2 * Theme.gap
         CanvasToolRail {
             id: imageRail
-            anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.topMargin: 8
             canvas: spaceCanvas
             workspaceActive: root.active
             toolPrefix: "imageTool_"

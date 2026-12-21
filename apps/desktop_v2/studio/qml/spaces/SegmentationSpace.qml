@@ -194,20 +194,21 @@ Item {
 
     // Barre latérale commune : outils modaux du canevas (pinceau et gomme de frontière). Les actions
     // ponctuelles (fusionner, nettoyer, recolorer…) restent dans le panneau.
-    StudioCard {
+    ToolRailCard {
         id: segRailCard
         objectName: "segmentationRailCard"
+        scrollObjectName: "segmentationRailScroll"
         visible: root.hasTools
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.margins: Theme.gap
-        width: Theme.controlHeight + 16
-        height: Math.min(segRail.implicitHeight + 16, root.height - 2 * Theme.gap)
+        width: implicitWidth
+        height: implicitHeight
+        availableHeight: root.height - 2 * Theme.gap
         CanvasToolRail {
             id: segRail
-            anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.topMargin: 8
+            spacing: root.height < 620 ? 2 : 6
             canvas: spaceCanvas
             workspaceActive: root.active
             toolPrefix: "regionTool_"
@@ -922,6 +923,7 @@ Item {
             active: root.seg !== null
             sourceComponent: RegionLayerControls {
                 seg: root.seg
+                lowSpace: root.height < 600
                 showSource: root.showSource
                 onShowSourceChanged: root.showSource = showSource
                 showRegions: root.showRegions

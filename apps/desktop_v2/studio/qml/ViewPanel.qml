@@ -117,11 +117,11 @@ Item {
                 x: 6
                 y: 6
                 spacing: 4
-                StudioButton { objectName: "realisticButton2"; text: qsTr("Réaliste"); shortcutLabel: "Ctrl+Shift+T"; tooltip: qsTr("Rendu réaliste (fils en relief, ombre, tissu)"); checkable: true; checked: view.realistic; onClicked: view.toggleRealistic() }
-                StudioButton { objectName: "viewPanelButton"; text: qsTr("Vue"); checkable: true; checked: hub.openPanel === "view"; onClicked: hub.toggle("view") }
-                StudioButton { objectName: "threadsPanelButton"; text: qsTr("Fils"); checkable: true; checked: hub.openPanel === "threads"; onClicked: hub.toggle("threads") }
-                StudioButton { objectName: "analysisPanelButton"; text: qsTr("Analyse"); checkable: true; checked: hub.openPanel === "analysis"; onClicked: hub.toggle("analysis") }
-                StudioButton { objectName: "scoreButton"; text: qsTr("Partition"); shortcutLabel: "Ctrl+L"; checkable: true; checked: hub.scoreOpen; enabled: hub.scoreAvailable; onClicked: hub.toggle("score") }
+                StudioButton { objectName: "realisticButton2"; text: qsTr("Réaliste"); shortcutLabel: "Ctrl+Shift+T"; showShortcutLabel: false; tooltip: qsTr("Rendu réaliste (fils en relief, ombre, tissu)"); checkable: true; checked: view.realistic; onClicked: view.toggleRealistic() }
+                StudioButton { objectName: "viewPanelButton"; text: qsTr("Vue"); tooltip: qsTr("Vue : filtres, calques, grille, zoom"); checkable: true; checked: hub.openPanel === "view"; onClicked: hub.toggle("view") }
+                StudioButton { objectName: "threadsPanelButton"; text: qsTr("Fils"); tooltip: qsTr("Fils et ordre des couleurs"); checkable: true; checked: hub.openPanel === "threads"; onClicked: hub.toggle("threads") }
+                StudioButton { objectName: "analysisPanelButton"; text: qsTr("Analyse"); tooltip: qsTr("Analyse de la broderie"); checkable: true; checked: hub.openPanel === "analysis"; onClicked: hub.toggle("analysis") }
+                StudioButton { objectName: "scoreButton"; text: qsTr("Partition"); shortcutLabel: "Ctrl+L"; showShortcutLabel: false; tooltip: qsTr("Partition de couture : isoler un passage ou lire le motif"); checkable: true; checked: hub.scoreOpen; enabled: hub.scoreAvailable; onClicked: hub.toggle("score") }
                }
               }
             }
