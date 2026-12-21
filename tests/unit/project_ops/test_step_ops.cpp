@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -97,6 +98,43 @@ TEST_CASE("step ops: segment_image fine_structures keeps a one pixel line",
     auto wrong = project;
     CHECK_FALSE(run(wrong, R"({"op":"segment_image","fine_structures":"oui"})").ok);
     CHECK_FALSE(wrong.imageSource().segmentation.has_value());
+}
+
+TEST_CASE("step ops: segment_image never returns more tints than max_colors",
+          "[project_ops][steps]") {
+    // Seize pastilles d'un même rouge plus ou moins sombre : une moyenne par région donnait autant
+    // de teintes que de pastilles, quel que soit max_colors.
+    document::Project project;
+    image::Image img;
+    img.width = 160;
+    img.height = 160;
+    img.rgba.assign(static_cast<std::size_t>(img.width * img.height * 4), 255);
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            if (x % 40 >= 8 && x % 40 < 32 && y % 40 >= 8 && y % 40 < 32) {
+                const auto i = static_cast<std::size_t>((y * img.width + x) * 4);
+                const int patch = (y / 40) * 4 + x / 40;
+                img.rgba[i] = static_cast<std::uint8_t>(180 + patch * 3);
+                img.rgba[i + 1] = 30;
+                img.rgba[i + 2] = 40;
+            }
+        }
+    }
+    project.imageSource().original = std::move(img);
+    project.imageSource().mm_per_px = Millimeters{0.25};
+    REQUIRE(run(project, R"({"op":"segment_image","max_colors":3,"min_region_px":16})").ok);
+    std::vector<std::array<std::uint8_t, 3>> tints;
+    std::size_t regions = 0;
+    for (const auto& slot : project.imageSource().segmentation->region_slots) {
+        if (slot) {
+            ++regions;
+            tints.push_back(slot->rgb);
+        }
+    }
+    std::sort(tints.begin(), tints.end());
+    tints.erase(std::unique(tints.begin(), tints.end()), tints.end());
+    CHECK(regions == 17);
+    CHECK(tints.size() <= 3);
 }
 
 TEST_CASE("step ops: image to stitches through every Studio step", "[project_ops][steps]") {

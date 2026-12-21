@@ -83,10 +83,9 @@ ColumnLayout {
     property int paletteDistance: 60
     property bool paletteMergeAdjacent: true
 
-    // Palette du projet : regroupe les régions par couleur EXACTE réellement stockée. Depuis que
-    // segmentImageSource() (apps/desktop_v2/core/segmentation_preview.cpp) recolore automatiquement
-    // au plus « Couleurs maximum » teintes après application (plan_reduce_colors +
-    // apply_color_merge, le même mécanisme que « Réduire » ci-dessous), ce nombre de lignes est
+    // Palette du projet : regroupe les régions par couleur EXACTE réellement stockée. Comme
+    // segmentation::segment() donne à chaque région la couleur de sa classe (au plus « Couleurs
+    // maximum » teintes, les mêmes que dans l'aperçu), ce nombre de lignes est
     // censé correspondre au réglage de segmentation — s'il grimpe bien au-delà, c'est un vrai
     // bruit de retouches manuelles (pinceau, îlots…), pas un artefact d'affichage : inutile de le
     // masquer par un regroupement perceptuel cosmétique, « Réduire » plus bas le corrige pour de

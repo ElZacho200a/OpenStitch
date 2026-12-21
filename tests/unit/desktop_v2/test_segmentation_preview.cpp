@@ -97,6 +97,29 @@ TEST_CASE("the preview is deterministic and read-only", "[desktop_v2][segment]")
     CHECK(a->palette == b->palette);
 }
 
+TEST_CASE("applying gives exactly the map the preview showed", "[desktop_v2][segment]") {
+    TaskContext task;
+    document::ImageSource source;
+    source.original = bands();
+    // Dégradé vertical dans chaque bande : la moyenne d'une région n'est plus la couleur de sa
+    // classe, seule façon de voir une recoloration après l'aperçu.
+    for (int y = 0; y < source.original.height; ++y) {
+        for (int x = 0; x < source.original.width; ++x) {
+            auto* p = &source.original
+                           .rgba[(static_cast<std::size_t>(y) * source.original.width + x) * 4];
+            p[1] = static_cast<std::uint8_t>(p[1] / 2 + y * 3);
+        }
+    }
+    segmentation::SegmentationOptions options;
+    options.max_colors = 5;
+    const auto preview = previewSegmentation(source.original, options, task);
+    const auto applied = segmentImageSource(source, options, task);
+    REQUIRE(preview.has_value());
+    REQUIRE(applied.has_value());
+    CHECK(preview->regions == applied->region_count());
+    CHECK(preview->rgba == segmentation::render_map(*applied).rgba);
+}
+
 TEST_CASE("an unreadable file is reported, not silently ignored", "[desktop_v2][segment]") {
     TaskContext task;
     const auto preview = previewSegmentation(std::filesystem::path("n'existe/pas.png"),

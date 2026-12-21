@@ -35,20 +35,14 @@ segmentImageSource(const document::ImageSource& source,
     if (task.cancelled()) {
         return cancelled_error();
     }
-    // Palette épinglée (SEG-PALETTE-01) : les couleurs du moteur sont définitives, comme dans
-    // l'aperçu. Les zones de fondu ont leurs propres couleurs : jamais guidées.
-    if (!blendZones && !options.references.empty()) {
+    // Les couleurs du moteur sont définitives : l'aperçu, « Appliquer », « Re-segmenter »,
+    // `segment_image` et la numérisation automatique rendent ainsi la même carte.
+    if (!blendZones) {
         return segmented;
     }
-    // Même couleur moyenne que l'opération `segment_image` (une seule passe sur l'image).
+    // Zones de fondu : couleur moyenne de chaque zone, ramenée à `max_colors` teintes exactes, sans
+    // fusionner géométriquement les zones.
     segmentation::assign_region_mean_colors(*segmented, *working);
-    // La couleur moyenne par région (bruit, anti-aliasing) peut faire exploser le nombre de
-    // teintes EXACTES bien au-delà de `max_colors`, même si l'aperçu — qui garde les centres de
-    // cluster, pas la moyenne — en montre correctement `max_colors`. On recolore donc
-    // immédiatement au plus `max_colors` teintes réelles (même mécanisme que
-    // RegionController::reducePalette, 0 = pas de seuil de distance : seul le nombre compte ici),
-    // sans fusionner géométriquement les régions : `options.max_colors` reste une promesse tenue
-    // après application, pas seulement sur l'aperçu.
     const auto plan = segmentation::plan_reduce_colors(
         *segmented, static_cast<std::size_t>(options.max_colors), 0.0, false);
     if (auto applied = segmentation::apply_color_merge(*segmented, plan); !applied) {

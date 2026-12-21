@@ -415,7 +415,6 @@ OpStatus op_segment_image(OpContext& ctx) {
     if (!seg) {
         return refused("segmentation impossible : " + seg.error().message);
     }
-    segmentation::finalize_region_colors(*seg, working, options);
     const std::size_t regions = seg->region_count();
     std::optional<segmentation::SegmentationPalette> palette;
     if (!options.references.empty()) {

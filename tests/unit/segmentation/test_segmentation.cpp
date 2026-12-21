@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -739,6 +739,23 @@ void reference_small_region_cleanup(Segmentation& seg, int min_region_px) {
         }
         seg.region_slots[s].reset();
     }
+    // Puis réunion naïve des voisines de même couleur, jusqu'à stabilité (le plus petit
+    // identifiant l'emporte).
+    for (bool again = true; again;) {
+        again = false;
+        for (const auto& border : region_adjacency(seg)) {
+            const auto keep = static_cast<std::uint32_t>(border.a.value);
+            const auto gone = static_cast<std::uint32_t>(border.b.value);
+            if (seg.region_slots[keep - 1]->rgb != seg.region_slots[gone - 1]->rgb) {
+                continue;
+            }
+            std::replace(seg.labels.begin(), seg.labels.end(), gone, keep);
+            seg.region_slots[keep - 1]->pixel_count += seg.region_slots[gone - 1]->pixel_count;
+            seg.region_slots[gone - 1].reset();
+            again = true;
+            break; // les frontières ont changé
+        }
+    }
 }
 
 // Image bruitée déterministe : blocs de couleur + bruit pixel (beaucoup de
@@ -834,6 +851,78 @@ TEST_CASE("nettoyage des petites regions : identique a l'implementation de refer
             }
         }
     }
+}
+
+// La clarté ne doit pas peser plus que la teinte : deux aplats de même L* et de teintes nettement
+// différentes ne partagent pas une classe pendant que le dégradé de gris en occupe trois.
+TEST_CASE("couleurs : deux teintes de meme clarte ne sont pas confondues") {
+    image::Image img = blank(300, 300);
+    for (int y = 0; y < 300; ++y) {
+        for (int x = 0; x < 300; ++x) {
+            if (y < 150) {
+                const auto grey = static_cast<std::uint8_t>(10 + x * 235 / 299);
+                set_px(img, x, y, grey, grey, grey);
+            } else if (x < 150) {
+                set_px(img, x, y, 150, 120, 118);
+            } else {
+                set_px(img, x, y, 112, 130, 142);
+            }
+        }
+    }
+    CHECK(std::abs(cielab_lightness({150, 120, 118}) - cielab_lightness({112, 130, 142})) < 1.5);
+    const auto seg = segment(img, {.max_colors = 4, .min_region_px = 16});
+    REQUIRE(seg.has_value());
+    const auto warm = region_at(*seg, 75, 225);
+    const auto cold = region_at(*seg, 225, 225);
+    REQUIRE(warm.has_value());
+    REQUIRE(cold.has_value());
+    CHECK(seg->find(*warm)->rgb != seg->find(*cold)->rgb);
+}
+
+// 1000 x 1000 donne un pas de 50, diviseur de la largeur : un pas régulier ne lisait que les
+// colonnes 0, 50, 100... et la bande rouge (colonnes 10 à 39) manquait à la palette.
+TEST_CASE("palette : une bande verticale n'echappe pas a l'echantillonnage") {
+    image::Image img = blank(1000, 1000);
+    std::uint32_t state = 5;
+    for (int y = 0; y < 1000; ++y) {
+        for (int x = 0; x < 1000; ++x) {
+            state = state * 1664525u + 1013904223u;
+            const int n = static_cast<int>((state >> 16) % 25) - 12;
+            const bool red = x >= 10 && x < 40;
+            set_px(img, x, y, static_cast<std::uint8_t>(red ? 200 : 235 + n),
+                   static_cast<std::uint8_t>(red ? 30 : 230 + n),
+                   static_cast<std::uint8_t>(red ? 40 : 215 + n));
+        }
+    }
+    const auto seg = segment(img, {.max_colors = 8, .min_region_px = 16, .smoothing_radius_px = 3});
+    REQUIRE(seg.has_value());
+    const auto band = region_at(*seg, 25, 500);
+    REQUIRE(band.has_value());
+    CHECK(cielab_delta_e(seg->find(*band)->rgb, {200, 30, 40}) < 5.0);
+}
+
+TEST_CASE("nettoyage : aucune frontiere entre deux regions voisines de meme couleur") {
+    // Un trait bleu de 1 px coupe un aplat rouge en deux ; absorbé, il ne doit plus rien séparer.
+    image::Image img = blank(41, 12);
+    for (int y = 0; y < 12; ++y) {
+        for (int x = 0; x < 41; ++x) {
+            const bool line = x == 20;
+            set_px(img, x, y, line ? 20 : 210, 30, line ? 210 : 30);
+        }
+    }
+    const auto seg = segment(img, {.max_colors = 2, .min_region_px = 16});
+    REQUIRE(seg.has_value());
+    CHECK(seg->region_count() == 1);
+    REQUIRE(region_at(*seg, 0, 0).has_value());
+    CHECK(seg->find(*region_at(*seg, 0, 0))->pixel_count == 41u * 12u);
+
+    const auto noisy = segment(noisy_image(200, 160, 42u), {.max_colors = 6, .min_region_px = 16});
+    REQUIRE(noisy.has_value());
+    std::size_t useless = 0;
+    for (const auto& border : region_adjacency(*noisy)) {
+        useless += noisy->find(border.a)->rgb == noisy->find(border.b)->rgb ? 1 : 0;
+    }
+    CHECK(useless == 0);
 }
 
 TEST_CASE("merge_small_regions : taille effective = pixels - poids x frontiere") {
@@ -1085,7 +1174,9 @@ TEST_CASE("ilot : resultat deterministe") {
 // ---------------------------------------------------------------------------------------------
 // HP-PERF-015 : le lissage ne doit plus allouer une carte de densite par classe ; les etiquettes
 // doivent rester identiques octet pour octet. Les empreintes ci-dessous ont ete figees AVANT la
-// refonte (algorithme a k cartes).
+// refonte (algorithme a k cartes), puis regenerees avec SEG-COLOR-01 (2026-12-21) : le lissage n'a
+// pas change, mais les classes qu'il recoit (clarte a l'echelle, echantillonnage) et la reunion des
+// voisines de meme couleur, si.
 namespace {
 
 image::Image perf015_image(int w, int h, std::uint32_t seed) {
@@ -1127,10 +1218,10 @@ TEST_CASE("lissage : etiquettes figees pour plusieurs tailles, classes et rayons
         std::uint64_t expected;
     };
     const Case cases[] = {
-        {37, 29, 2, 1, 336150776388476608ull},    {64, 64, 4, 2, 9661757063606485860ull},
-        {130, 97, 8, 3, 6313982951411960975ull},  {200, 150, 16, 2, 10026549507422417291ull},
-        {90, 300, 32, 5, 8609751813040286023ull}, {150, 150, 64, 4, 5196777942793537293ull},
-        {20, 20, 5, 30, 11363166327020647530ull},
+        {37, 29, 2, 1, 10830033193112100740ull},   {64, 64, 4, 2, 9186087699569188511ull},
+        {130, 97, 8, 3, 15971626049897821524ull},  {200, 150, 16, 2, 17780903014395853975ull},
+        {90, 300, 32, 5, 15026001178749602845ull}, {150, 150, 64, 4, 9339690886663535487ull},
+        {20, 20, 5, 30, 11442600856838109306ull},
     };
     for (const auto& c : cases) {
         const auto seg =
@@ -1148,10 +1239,10 @@ TEST_CASE("lissage avec masque de detail : etiquettes figees") {
         std::uint64_t expected;
     };
     const Case cases[] = {
-        {64, 64, 4, 3, 0, 8706625994645500669ull},
-        {130, 97, 8, 4, 1, 13870857222222995130ull},
-        {150, 120, 24, 5, 2, 11309285867951999097ull},
-        {40, 33, 6, 40, 3, 15224886991072862152ull},
+        {64, 64, 4, 3, 0, 1486903182624322780ull},
+        {130, 97, 8, 4, 1, 15101202672321412996ull},
+        {150, 120, 24, 5, 2, 11540444575950327152ull},
+        {40, 33, 6, 40, 3, 15478927366354645472ull},
     };
     for (const auto& c : cases) {
         DetailMask mask;

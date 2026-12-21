@@ -155,14 +155,13 @@ TEST_CASE("palette: no reference keeps the automatic path") {
     CHECK(a->labels == b->labels);
 }
 
-TEST_CASE("palette: finalize keeps pinned colours and averages otherwise") {
+TEST_CASE("palette: a pinned colour is returned exactly, not averaged") {
     auto img = canvas(20, 10, {200, 0, 0});
     fill(img, 0, 0, 20, 5, {210, 0, 0});
     SegmentationOptions options{.max_colors = 2, .min_region_px = 1};
     options.references = {ref(1, {205, 0, 0}), ref(2, kBlue)};
-    auto seg = segment(img, options);
+    const auto seg = segment(img, options);
     REQUIRE(seg);
-    finalize_region_colors(*seg, img, options);
     CHECK(colours(*seg) == std::set<PaletteRgb>{{205, 0, 0}});
 }
 
