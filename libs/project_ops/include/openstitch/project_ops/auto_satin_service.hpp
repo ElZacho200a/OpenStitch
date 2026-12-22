@@ -39,6 +39,8 @@ struct AutoSatinPlan {
     bool coverage_measured{false};
     double max_crossing_mm{0.0};       // plus longue traversée de fil
     std::size_t crossing_pairs{0};     // paires de traversées qui se croisent
+    double pinched_ratio{0.0};         // part du fil en éventail (`auto_satin::SatinMetrics`)
+    double slant_ratio{0.0};           // inclinaison moyenne des fils sur la ligne médiane
     std::vector<std::string> messages; // refus et avertissements nommés du moteur
     std::string refusal;               // phrase de refus (vide si accepté)
 
@@ -65,10 +67,11 @@ struct AutoSatinPlan {
                                                     const AutoSatinPlanRequest& request = {});
 
 // Essaie toutes les méthodes (et l'axe compact) sur la forme et rend la mieux notée : couverture
-// d'abord, puis pénalité par colonne en plus, par millimètre de traversée au-delà de 7 mm et par
-// croisement. `strategy` et `compact_axis` de la demande sont ignorés. Aucune méthode ne
-// construit de colonne : le refus de la première (squelette). Déterministe : à moins d'un point
-// d'écart, la première méthode essayée est gardée.
+// d'abord, puis pénalité par colonne en plus, par millimètre de traversée au-delà de 7 mm, par
+// croisement, pour les fils en éventail et pour les fils couchés le long de la forme. Une méthode
+// qui couvre 10 points de moins que la plus couvrante est écartée. `strategy` et `compact_axis` de
+// la demande sont ignorés. Aucune méthode ne construit de colonne : le refus de la première
+// (squelette). Déterministe : à moins d'un point d'écart, la première méthode essayée est gardée.
 [[nodiscard]] Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project,
                                                          ObjectId vector_object,
                                                          const AutoSatinPlanRequest& request = {});

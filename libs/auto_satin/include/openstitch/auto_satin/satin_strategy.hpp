@@ -42,9 +42,16 @@ struct SatinMetrics {
     double mean_crossing_mm{0.0};
     double max_crossing_mm{0.0}; // plus longue traversée (borne du point sans fractionnement)
     double max_return_mm{0.0};   // plus long retour B_i -> A_{i+1} du zigzag
-    double coverage_ratio{0.0};  // 0 à 1
-    double overlap_ratio{0.0};   // 1 = aucun fil en double
-    int overlap_peak{0};         // pic de densité (triangles de fil sur un pixel de 100 µm)
+    // Allure des fils, pondérée par leur longueur (0 = parfait, 1 = partout) :
+    // - pincement : part du fil dont un bout avance bien moins vite que son milieu (éventail, fils
+    //   entassés d'un côté et écartés de l'autre) ;
+    // - inclinaison : |cos| moyen entre le fil et la ligne médiane (0 = en travers de la forme,
+    //   1 = couché le long).
+    double pinched_ratio{0.0};
+    double slant_ratio{0.0};
+    double coverage_ratio{0.0}; // 0 à 1
+    double overlap_ratio{0.0};  // 1 = aucun fil en double
+    int overlap_peak{0};        // pic de densité (triangles de fil sur un pixel de 100 µm)
     double uncovered_area_mm2{0.0};
     Vec2um uncovered_min{}; // boîte des manques, valide si `uncovered_area_mm2 > 0`
     Vec2um uncovered_max{};

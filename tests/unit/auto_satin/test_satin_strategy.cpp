@@ -164,3 +164,39 @@ TEST_CASE("strategy: sweep angle changes the cache key", "[satin_strategy]") {
     REQUIRE(b.has_value());
     CHECK_FALSE(same_crossings(*a, *b));
 }
+
+namespace {
+
+as::SkeletonSatinCrossing thread_um(int ax, int ay, int bx, int by) {
+    using namespace openstitch;
+    return {Vec2um{Micrometers{ax}, Micrometers{ay}}, Vec2um{Micrometers{bx}, Micrometers{by}}};
+}
+
+} // namespace
+
+TEST_CASE("strategy: l'allure distingue fils droits, eventail et fils couches",
+          "[satin_strategy]") {
+    using as::measure_result;
+    using as::SkeletonSatinResult;
+    SkeletonSatinResult straight;
+    SkeletonSatinResult fan;
+    SkeletonSatinResult lying;
+    straight.columns.emplace_back();
+    fan.columns.emplace_back();
+    lying.columns.emplace_back();
+    for (int i = 0; i < 10; ++i) {
+        // Fils de 3 mm, 0,4 mm d'avance : paralleles, puis pivotant autour d'un bout commun, puis
+        // inclines a 45 degres.
+        straight.columns[0].crossings.push_back(thread_um(i * 400, 0, i * 400, 3000));
+        fan.columns[0].crossings.push_back(thread_um(i * 20, 0, i * 780, 3000));
+        lying.columns[0].crossings.push_back(thread_um(i * 400, 0, i * 400 + 3000, 3000));
+    }
+    const auto s = measure_result(straight);
+    CHECK(s.pinched_ratio == 0.0);
+    CHECK(s.slant_ratio < 0.01);
+    CHECK(measure_result(fan).pinched_ratio > 0.99);
+    const auto l = measure_result(lying);
+    CHECK(l.pinched_ratio == 0.0);
+    CHECK(l.slant_ratio > 0.70);
+    CHECK(l.slant_ratio < 0.71);
+}

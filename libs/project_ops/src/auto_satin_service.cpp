@@ -173,6 +173,7 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     double covered_sum = 0.0;
     double uncovered_mm2 = 0.0;
     int orphan_guides = 0;
+    double thread_sum = 0.0;
     double largest_area = -1.0;
     std::string status = "Indéterminé";
     std::optional<auto_satin::SatinabilityReport> largest_report;
@@ -192,6 +193,10 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
         plan.max_crossing_mm = std::max(plan.max_crossing_mm, metrics.max_crossing_mm);
         plan.crossing_pairs += static_cast<std::size_t>(metrics.crossing_pairs);
         orphan_guides += res->diagnostics.orphan_guides;
+        const double thread_mm = metrics.mean_crossing_mm * metrics.crossings;
+        thread_sum += thread_mm;
+        plan.pinched_ratio += metrics.pinched_ratio * thread_mm;
+        plan.slant_ratio += metrics.slant_ratio * thread_mm;
         for (const auto& m : res->diagnostics.messages) {
             add_message(plan.messages, m);
         }
@@ -219,6 +224,10 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
         }
     }
     plan.satinability_status = status;
+    if (thread_sum > 0.0) {
+        plan.pinched_ratio /= thread_sum;
+        plan.slant_ratio /= thread_sum;
+    }
 
     if (area_sum > 0.0) {
         plan.coverage_measured = true;
@@ -259,6 +268,11 @@ double auto_satin_score(const AutoSatinPlan& plan) {
     score -= 4.0 * static_cast<double>(plan.columns > 0 ? plan.columns - 1 : 0);
     score -= 5.0 * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
     score -= 2.0 * static_cast<double>(plan.crossing_pairs);
+    // Allure : à couverture voisine, un éventail ou des fils couchés le long de la forme se voient
+    // plus qu'un point de couverture. L'inclinaison normale d'une forme en coin reste gratuite.
+    constexpr double kFreeSlant = 0.25;
+    score -= 10.0 * plan.pinched_ratio;
+    score -= 10.0 * std::max(0.0, plan.slant_ratio - kFreeSlant);
     return score;
 }
 
@@ -278,10 +292,19 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
         attempt.compact_axis = kCandidates[i].second;
         trials[i] = plan_auto_satin(project, vector_object, attempt);
     });
+    // Une méthode qui laisse à nu ce qu'une autre couvre n'est jamais « la meilleure », même en
+    // une seule colonne (sinon la pénalité par colonne fait gagner un satin à trous).
+    constexpr double kCoverageMargin = 0.10;
+    double best_coverage = 0.0;
+    for (const auto& trial : trials) {
+        if (*trial && (*trial)->accepted) {
+            best_coverage = std::max(best_coverage, (*trial)->coverage_ratio);
+        }
+    }
     const AutoSatinPlan* best = nullptr;
     for (const auto& trial : trials) {
         const auto& plan = *trial;
-        if (plan && plan->accepted &&
+        if (plan && plan->accepted && plan->coverage_ratio >= best_coverage - kCoverageMargin &&
             (best == nullptr || auto_satin_score(*plan) >= auto_satin_score(*best) + 1.0)) {
             best = &*plan;
         }

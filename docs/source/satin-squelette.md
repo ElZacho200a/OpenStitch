@@ -865,3 +865,37 @@ Limites connues :
 - un saut de cible d'exactement ±90° dépend du sens de parcours ;
 - le plancher `min_sin` s'applique après le solveur.
 
+## « Satin peu convaincant » : écart perdu, méthode mal choisie, teinte fausse (2026-12-22)
+
+Signalé sur un motif réel (60 formes converties de tatami en satin). Trois causes distinctes :
+
+1. **Réglages perdus à la conversion.** Un tatami réglé à 0,25 mm avec compensation automatique
+   devenait un satin à 0,40 mm sans compensation, sur 60 formes sur 60. L'écart et la compensation
+   suivent maintenant l'objet quand le type change, s'ils diffèrent du défaut de leur type
+   (`carry_settings.hpp`, opérations `auto_satin` et `set_stitch_type`). Un `spacing_mm` explicite
+   l'emporte ; le croisé est exclu (son écart est celui d'une couche volontairement aérée).
+2. **Note de « Meilleur satin » aveugle à l'allure.** Elle comptait la couverture et les colonnes,
+   pas les éventails ni les fils couchés le long de la forme. `SatinMetrics` mesure maintenant
+   `pinched_ratio` (part du fil dont un bout avance de moins de 40 % de l'avance du milieu) et
+   `slant_ratio` (|cos| moyen entre le fil et la ligne médiane). La note retire 10 x pincement et
+   10 x (inclinaison - 0,25). Une méthode qui couvre 10 points de moins que la plus couvrante est
+   écartée. Sur le motif, l'effet est limité à quelques formes : le nombre de paires au-delà de
+   15°/mm passe de 481 à 465.
+3. **Teinte dépendante du sens de couture** : défaut d'AFFICHAGE, voir
+   `docs/desktop-v2/19-rendu-realiste-gpu.md`.
+
+Studio prévient aussi quand une forme est découpée en 6 morceaux ou plus : un tatami y serait plus
+régulier. Le satin n'est pas refusé.
+
+**Piste rejetée : lisser le contour rétabli.** La conversion rétablit le contour exact de la région
+(marches de pixels) alors que Studio numérise en courbes. Le remplacer par un contour lissé
+(`fit_pixel_curves`, 1,5 px) n'améliore pas les fils : hors une forme très découpée, 384 paires au
+lieu de 352 au-delà de 15°/mm, et des éventails nouveaux sur des formes courtes. Ne pas retenter
+sans une autre mesure.
+
+Limites :
+- le satin pose deux fils par écart : 0,25 mm fait environ 3,2 couches de fil. Non essayé sur
+  machine, peut être trop dense ;
+- la couverture affichée suppose l'espace entre deux fils consécutifs rempli : elle ne descend pas
+  quand l'écart augmente ;
+- l'ancien bureau (`MainWindow::stitchParamsForType`) repart toujours des réglages par défaut.

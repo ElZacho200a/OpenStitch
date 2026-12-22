@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "carry_settings.hpp"
 #include "op_registry.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/autodigitize/fill_angle.hpp"
@@ -1272,6 +1273,19 @@ OpStatus op_auto_satin(OpContext& ctx) {
         }
     }
 
+    // Conversion depuis un autre type : l'écart et la compensation réglés suivent l'objet.
+    detail::CarriedSettings carried;
+    if (!current) {
+        if (const auto* emb = ctx.project.findEmbroidery(target.embroidery)) {
+            carried = detail::carried_settings(emb->params);
+        }
+        if (request.spacing) {
+            carried.spacing.reset(); // demandé explicitement : l'emporte
+        } else {
+            request.spacing = carried.spacing;
+        }
+    }
+
     const auto plan = best ? plan_best_auto_satin(ctx.project, target.vector, request)
                            : plan_auto_satin(ctx.project, target.vector, request);
     if (!plan) {
@@ -1292,6 +1306,10 @@ OpStatus op_auto_satin(OpContext& ctx) {
         chosen = *current;
         chosen.strategy = plan->params.strategy;
         chosen.compact_axis = plan->params.compact_axis;
+    } else {
+        document::StitchParams params = chosen;
+        detail::apply_carried(carried, params);
+        chosen = std::get<document::AutoSatinParams>(params);
     }
     auto convert = std::make_unique<commands::ConvertFillGroupCommand>(target.embroidery, chosen,
                                                                        "Type : satin");
@@ -1315,6 +1333,9 @@ OpStatus op_auto_satin(OpContext& ctx) {
                 {"strategy", std::string(document::auto_satin_strategy_id(chosen.strategy))},
                 {"compact_axis", chosen.compact_axis},
                 {"max_crossing_mm", plan->max_crossing_mm},
+                {"pinched_ratio", plan->pinched_ratio},
+                {"slant_ratio", plan->slant_ratio},
+                {"spacing_mm", static_cast<double>(chosen.spacing.value) / 1000.0},
                 {"messages", plan->messages}};
     if (std::find(plan->messages.begin(), plan->messages.end(), auto_satin::kMicroSatinMessage) !=
         plan->messages.end()) {

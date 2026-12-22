@@ -83,6 +83,7 @@ QString satinSummary(const project_ops::BatchReport& report) {
     double coverage = 1.0;
     bool measured = false;
     double longest = 0.0;
+    int pieces = 0; // morceaux de la forme la plus découpée
     QString strategy;
     for (const auto& outcome : report.outcomes) {
         const auto result =
@@ -98,6 +99,7 @@ QString satinSummary(const project_ops::BatchReport& report) {
                 std::min(coverage, result.value(QStringLiteral("coverage_ratio")).toDouble());
         }
         longest = std::max(longest, result.value(QStringLiteral("max_crossing_mm")).toDouble());
+        pieces = std::max(pieces, result.value(QStringLiteral("columns")).toInt());
     }
     if (count == 0) {
         return {};
@@ -109,8 +111,17 @@ QString satinSummary(const project_ops::BatchReport& report) {
                             : QStringLiteral(" · couverture au moins %1 %"))
                     .arg(static_cast<int>(std::floor(coverage * 100.0)));
     }
-    return text + QStringLiteral(" · point le plus long %1 mm")
-                      .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
+    text += QStringLiteral(" · point le plus long %1 mm")
+                .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
+    // Au-delà, les changements de direction se voient plus que le brillant du satin.
+    constexpr int kManyPieces = 6;
+    if (pieces >= kManyPieces) {
+        text += (count == 1 ? QStringLiteral(" — forme découpée en %1 morceaux")
+                            : QStringLiteral(" — une forme est découpée en %1 morceaux"))
+                    .arg(pieces) +
+                QStringLiteral(" : un tatami y serait plus régulier");
+    }
+    return text;
 }
 
 // Parameters of a freshly created object of this type: the "default" of the reset button.
