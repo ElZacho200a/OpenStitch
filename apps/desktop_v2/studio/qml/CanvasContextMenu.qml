@@ -23,9 +23,6 @@ StudioMenu {
     property bool scriptAvailable: false
     signal scriptRequested()
     function openAt(x, y) { atX = x; atY = y; popup(x, y) }
-    // Largeur = entrée la plus large : sans cela le style Basic tronque les libellés longs
-    // (« Séparer en formes indépendantes », raccourcis) au lieu d'élargir le menu.
-    width: { var w = 0; for (var i = 0; i < count; ++i) w = Math.max(w, itemAt(i).implicitWidth); return Math.max(w, implicitWidth) }
 
     StudioMenu {
         title: qsTr("Sélection")
