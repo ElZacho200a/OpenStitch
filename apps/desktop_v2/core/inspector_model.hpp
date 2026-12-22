@@ -44,6 +44,9 @@ struct SettableType {
 // Vrai si ce type de la liste suit un chemin et convient donc à une ligne ouverte
 // (`document::is_open_line`) : contour, motif le long du contour, boutonnière.
 [[nodiscard]] bool settableTypeFollowsPath(std::string_view id);
+// Les trois points qui suffisent à presque toute broderie : contour, tatami, satin. Les autres
+// sont des effets, présentés à part.
+[[nodiscard]] bool settableTypeIsCommon(std::string_view id);
 // Identifiant de la liste déroulante pour le type courant d'un objet (`stitchTypeId`).
 [[nodiscard]] std::string settableIdOf(std::string_view objectTypeId);
 // Nom français affiché d'un type de points d'objet (`stitchTypeId`) : « Contour », « Tatami »,

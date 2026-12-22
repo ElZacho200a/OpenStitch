@@ -400,7 +400,9 @@ ParamLevel paramLevel(const ParamSpec& spec) {
         "smooth_field",      "edge_weight",         "sector_overlap_mm", "max_stitch_length_mm",
         "max_width_hard_mm", "underlay_mode"};
     // Expert : graines, seuils, collections et points d'entrée / sortie.
+    // « strategy » : « Meilleur satin » la choisit ; l'exposer d'emblée fait croire à un choix.
     static constexpr std::string_view kExpert[] = {"seed",
+                                                   "strategy",
                                                    "jagged_seed",
                                                    "handmade_intensity",
                                                    "corner_threshold_deg",

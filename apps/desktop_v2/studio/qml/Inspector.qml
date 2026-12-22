@@ -128,6 +128,10 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.bodySize
                 Accessible.name: qsTr("Type de points")
+                // Trois points courants d'abord, les effets à part.
+                sectionIndex: root.ctl ? root.ctl.types.findIndex(t => !t.common) : -1
+                sectionText: qsTr("Effets et points spéciaux")
+                maxPopupHeight: 480
                 onActivated: index => {
                     const type = root.ctl.types[index].id
                     root.ctl.setStitchType(type)
@@ -151,8 +155,8 @@ Item {
                 objectName: "bestSatin"
                 Layout.fillWidth: true
                 visible: root.ctl !== null && root.ctl.canBestSatin
-                text: qsTr("Meilleure méthode de satin")
-                tooltip: qsTr("Essaie toutes les méthodes et garde la mieux couverte ; les autres réglages ne changent pas")
+                text: qsTr("Optimiser ce satin")
+                tooltip: qsTr("Recalcule les fils au mieux pour cette forme ; les autres réglages ne changent pas")
                 onClicked: root.ctl.bestSatin()
             }
 

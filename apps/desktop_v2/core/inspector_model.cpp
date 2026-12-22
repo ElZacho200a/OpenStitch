@@ -75,6 +75,10 @@ bool settableTypeFollowsPath(std::string_view id) {
     return id == "running" || id == "motif_run" || id == "blanket";
 }
 
+bool settableTypeIsCommon(std::string_view id) {
+    return id == "running" || id == "tatami" || id == "auto_satin";
+}
+
 std::string settableIdOf(std::string_view objectTypeId) {
     // `stitchTypeId` (étiquettes de l'objet) et les identifiants de `set_stitch_type` diffèrent
     // pour trois remplissages : la liste déroulante doit retrouver le bon type courant.

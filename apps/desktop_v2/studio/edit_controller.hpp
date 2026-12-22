@@ -57,6 +57,8 @@ public:
     [[nodiscard]] QString activeLayer() const;
     [[nodiscard]] QStringList savedSelections() const;
     [[nodiscard]] QStringList stitchTypes() const;
+    // Nom affiché d'un type rendu par `stitchTypes` (« auto_satin » → « Satin »).
+    Q_INVOKABLE [[nodiscard]] QString stitchTypeName(const QString& type) const;
     [[nodiscard]] QString message() const { return message_; }
     [[nodiscard]] bool snapEnabled() const { return snap_; }
     void setSnapEnabled(bool value);

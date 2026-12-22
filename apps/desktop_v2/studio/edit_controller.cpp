@@ -701,6 +701,12 @@ QStringList EditController::savedSelections() const {
     return names;
 }
 
+QString EditController::stitchTypeName(const QString& type) const {
+    const std::string id = type.toStdString();
+    const auto label = stitchTypeLabel(id);
+    return QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size()));
+}
+
 QStringList EditController::stitchTypes() const {
     std::set<std::string> types;
     for (const auto& object : studio_.session().project().embroidery_objects) {

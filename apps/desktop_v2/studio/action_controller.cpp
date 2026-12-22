@@ -299,6 +299,9 @@ QVariantList ActionController::fields(const QString& id) const {
         }
     }
     for (const auto& field : def->fields) {
+        if (field.internal) {
+            continue;
+        }
         QVariantList choices;
         for (const auto& choice : field.choices) {
             choices.push_back(QVariantMap{{QStringLiteral("value"), qs(choice.value)},

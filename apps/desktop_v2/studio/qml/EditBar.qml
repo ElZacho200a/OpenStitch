@@ -251,7 +251,7 @@ ColumnLayout {
             model: editor.stitchTypes
             Controls.MenuItem {
                 required property string modelData
-                text: modelData
+                text: editor.stitchTypeName(modelData)
                 onTriggered: editor.selectByType(modelData)
             }
             onObjectAdded: function(index, object) { typeMenu.insertItem(index, object) }

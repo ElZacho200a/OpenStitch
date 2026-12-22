@@ -150,6 +150,9 @@ Rectangle {
                     Accessible.name: qsTr("Type de points de l’objet")
                     textRole: "label"
                     model: bar.controller.types
+                    sectionIndex: bar.controller.types.findIndex(t => !t.common)
+                    sectionText: qsTr("Effets et points spéciaux")
+                    maxPopupHeight: 480
                     currentIndex: model.findIndex(t => t.current)
                     displayText: currentIndex >= 0 ? currentText : bar.controller.typeLabel
                     onActivated: index => bar.report(bar.controller.setStitchType(model[index].id))
