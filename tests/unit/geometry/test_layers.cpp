@@ -69,6 +69,28 @@ TEST_CASE("flatten_layers overlap keeps fabric under the upper edge") {
     CHECK(std::abs(area((*out)[0]) - (100.0 - 11.56) * 1e6) < 2e4);
 }
 
+TEST_CASE("flatten_layers overlap leaves no rim of a hidden layer with the same outline") {
+    // Cas VectorCraft « overlapping » : le brun est empilé sous le vert, avec le même bord et le
+    // même trou à 20 µm près. Il est invisible, sauf à droite où il dépasse de 5 mm.
+    const auto ring = [](std::int32_t grow, std::int32_t width) {
+        PathSet s = rect(0, 0, width, 10000);
+        s.holes.push_back(rect(4000 - grow, 4000 - grow, 2000 + 2 * grow, 2000 + 2 * grow).outer);
+        return s;
+    };
+    LayerFlattenOptions options;
+    options.overlap = Micrometers{300};
+    const auto hidden = flatten_layers({ring(-20, 10000), ring(0, 10000)}, options);
+    REQUIRE(hidden.has_value());
+    CHECK((*hidden)[0].empty());
+
+    const auto partly = flatten_layers({ring(-20, 15000), ring(0, 10000)}, options);
+    REQUIRE(partly.has_value());
+    REQUIRE((*partly)[0].size() == 1);
+    CHECK((*partly)[0][0].holes.empty());
+    // 5 x 10 mm visibles et 0,3 mm glissés sous le vert.
+    CHECK(std::abs(area((*partly)[0]) - 53.0 * 1e6) < 0.2e6);
+}
+
 TEST_CASE("flatten_layers drops crumbs below the minimum area") {
     LayerFlattenOptions options;
     options.min_area_um2 = 0.5e6;
