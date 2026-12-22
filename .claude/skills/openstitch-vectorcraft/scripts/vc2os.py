@@ -162,13 +162,12 @@ def grow(m, n):
     return m
 
 
-def fill(f, empty, barrier=None):
-    """Chaque pixel vide prend la couleur d'un voisin déjà rempli (jamais celle de `barrier`)."""
+def fill(f, empty):
+    """Chaque pixel vide prend la couleur d'un voisin déjà rempli."""
     while empty.any():
         left = empty.copy()
-        shut = empty if barrier is None else empty | barrier
         for ax, d in ((0, 1), (0, -1), (1, 1), (1, -1)):
-            take = left & ~np.roll(shut, d, ax)
+            take = left & ~np.roll(empty, d, ax)
             f[take] = np.roll(f, d, ax)[take]
             left &= ~take
         if left.sum() == empty.sum():
@@ -187,9 +186,6 @@ def drop_background(o, a):
         m = spread(m, edge)
     a = a.copy()
     m = grow(m, 2)  # 2 px : emporte le bord anticrénelé
-    if o.edge_mm > 0:
-        n = max(1, round(o.edge_mm * a.shape[1] / o.width_mm))
-        fill(a, grow(m, n) & ~m, m)
     a[m] = rgb(HOLE)
     return a
 
@@ -552,7 +548,6 @@ def main():
     b.add_argument("--palette", help="fils, séparés par des virgules")
     b.add_argument("--background", help="couleur du fond à ne pas broder")
     b.add_argument("--background-tol", type=float, default=10, help="écart CIELAB au fond")
-    b.add_argument("--edge-mm", type=float, default=0, help="photo : frange floue du fond recolorée comme sa voisine (.4)")
     b.add_argument("--background-everywhere", action="store_true", help="aussi à l'intérieur du motif (tissu visible)")
     b.add_argument("--lines", action="store_true", help="dessin au trait : traits tracés à part, cousus par-dessus")
     b.add_argument("--line-color", default="#1c1b19")

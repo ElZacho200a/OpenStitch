@@ -6,7 +6,7 @@ description: Broder une image en passant par un tracé vectoriel VectorCraft ava
 # Image → VectorCraft → OpenStitch
 
 VectorCraft trace et dessine ; OpenStitch coud. Le script `scripts/vc2os.py` enchaîne les deux et produit une
-planche source / rendu. Mise au point sur 10 images (chat minimaliste → *Téméraire* de Turner) le 2026-12-22.
+planche source / rendu. Mise au point sur 12 images (chat minimaliste → *Téméraire* de Turner) le 2026-12-22.
 Rien n'a été cousu en machine : les épaisseurs et le rendu sont simulés.
 
 Il faut `vectorcraft-cli` et `openstitch-cli` (sinon variables `VECTORCRAFT_CLI`, `OPENSTITCH_CLI`), numpy et Pillow.
@@ -36,7 +36,7 @@ Il faut `vectorcraft-cli` et `openstitch-cli` (sinon variables `VECTORCRAFT_CLI`
 - `--background` n'enlève que le fond relié au bord : un blanc intérieur reste brodé. `--background-everywhere` laisse le
   tissu visible partout où cette couleur apparaît.
 - Photo d'un dessin sur papier : prendre pour `--background` la teinte moyenne du papier, `--background-tol` 20 à 25 pour
-  absorber l'éclairage inégal, `--edge-mm .4` contre les liserés autour des formes, `--line-tol` 20.
+  absorber l'éclairage inégal, `--line-tol` 20 pour des contours réguliers.
 - `--line-tol` (30) : écart au trait. Le baisser (10 à 18) quand une couleur du motif en est proche, comme un bleu
   nuit à côté d'un contour noir.
 - `--noise-mm2` (4) : 1,5 pour un dessin net, 0,4 à 1 pour des yeux ou un gréement. `--smooth-mm` (0,75) : 0,4 pour
@@ -98,6 +98,8 @@ Regrouper les formes par fil tant que cela ne change pas ce qui recouvre quoi : 
   remet les traits au premier plan ; faire de même après tout réordonnancement manuel.
 - Petites formes pleines : importées en contour creux. Le script les passe en satin.
 - Gros contour satin sur aplat : 4 à 8 épaisseurs. Le script évide l'aplat dessous et garde 0,5 mm de recouvrement.
+- Anneaux d'une mauvaise couleur autour des trous : `openstitch-cli` antérieur au 2026-12-22, qui cousait le bord des
+  formes cachées. Le recompiler ou le mettre à jour.
 - SVG réécrit par un outil XML : OpenStitch refuse les balises préfixées `ns0:svg`.
 - `tissu-visible` est normal quand le fond n'est pas brodé.
 
