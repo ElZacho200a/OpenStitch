@@ -336,6 +336,30 @@ class SvgLayersTest(unittest.TestCase):
 
 
 
+class ModelQuirksTest(unittest.TestCase):
+    """Defauts reels d'Unlimited-SVG releves le 2026-12-22."""
+
+    def test_a_gradient_named_like_its_group_still_paints(self):
+        raw = ('<svg xmlns="http://www.w3.org/2000/svg"><defs>'
+               '<linearGradient id="sky"><stop stop-color="#e8c58b"/></linearGradient>'
+               '<linearGradient id="dusk" href="#sky"/><linearGradient id="sea"><stop stop-color="#112233"/>'
+               '</linearGradient></defs><g id="sky"><path fill="url(#sky)" d="M0 0H9V9z"/>'
+               '<path fill="url(#dusk)" d="M0 0H9V9z"/><path fill="url(#sea)" d="M0 0H9V9z"/></g></svg>')
+        svg = svg_layers.extract_svg(raw)
+        self.assertEqual([x["fill"] for x in svg_layers.label_svg(svg)[1]], ["#e8c58b", "#e8c58b", "#112233"])
+        self.assertIn('<g id="sky">', svg)      # le groupe nomme les objets importes
+        self.assertIn("url(#sea)", svg)         # rien d'autre n'est renomme
+        cut = svg_layers.repair_truncated_svg(raw[:raw.index("</g>")])
+        self.assertEqual(svg_layers.label_svg(cut)[1][0]["fill"], "#e8c58b")
+
+    def test_an_endless_repetition_is_recognised(self):
+        self.assertTrue(svg_layers.is_looping('<path d="M0 192' + " 1024" * 900))
+        self.assertTrue(svg_layers.is_looping('<path d="M0 0H9V9z" fill="#f4d69b"/>\n' * 60))
+        drawing = "\n".join(f'<path d="M{i} {i * 7 % 93}L{i * 3 % 77} 5"/>' for i in range(400))
+        self.assertFalse(svg_layers.is_looping(drawing))
+        self.assertFalse(svg_layers.is_looping(" 1024" * 20))
+
+
 try:
     import numpy  # noqa: F401
     from PIL import Image
@@ -356,6 +380,21 @@ class FidelityTest(unittest.TestCase):
         result = fidelity.fidelity(source, wrong)
         self.assertGreater(result["bad_fraction"], 0.3)
         self.assertGreater(result["mean_delta_e"], 10)
+
+    def test_an_undrawn_background_is_fabric_not_black(self):
+        # Le modele laisse souvent le fond transparent : le motif est juste, seul le fond manque.
+        import fidelity
+        for paper in ((255, 255, 255), (250, 235, 200)):
+            source = Image.new("RGB", (64, 64), paper)
+            source.paste((200, 30, 30), (16, 16, 48, 48))
+            drawing = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            drawing.paste((200, 30, 30, 255), (16, 16, 48, 48))
+            self.assertEqual(fidelity.border_color(source), paper)
+            flat = fidelity.on_background(drawing, fidelity.border_color(source))
+            self.assertLess(fidelity.fidelity(source, flat)["bad_fraction"], 0.01)
+            # Un motif oublie reste un dessin rate.
+            empty = fidelity.on_background(Image.new("RGBA", (64, 64), (0, 0, 0, 0)), paper)
+            self.assertGreater(fidelity.fidelity(source, empty)["bad_fraction"], 0.2)
 
 
 if __name__ == "__main__":

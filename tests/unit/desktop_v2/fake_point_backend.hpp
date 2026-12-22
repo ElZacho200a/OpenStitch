@@ -27,8 +27,10 @@ namespace openstitch::test_support {
 class FakePointTransport final : public ai_segmentation::ITransport {
 public:
     // `crashes` : nombre de `predict` à faire échouer par un arrêt brutal du worker (partagé).
-    explicit FakePointTransport(std::shared_ptr<int> crashes = std::make_shared<int>(0))
-        : crashes_(std::move(crashes)) {
+    // `drawing` : JSON ajouté au résultat (dessin SVG, fidélité) ; il répond alors aussi sans clic.
+    explicit FakePointTransport(std::shared_ptr<int> crashes = std::make_shared<int>(0),
+                                std::string drawing = {})
+        : crashes_(std::move(crashes)), drawing_(std::move(drawing)) {
         push(
             R"({"type":"hello","protocol":"openstitch.ai.backend/1","backend_id":"fake","pid":1})");
     }
@@ -81,7 +83,7 @@ private:
         if (req.find("\"type\":\"capabilities\"") != std::string::npos) {
             push(
                 R"({"id":")" + id +
-                R"(","type":"capabilities","backend":{"backend_id":"fake","backend_revision":"1","display_name":"Faux SAM","model_id":"fake","model_hash":null,"prompts":["point"],"devices":["cpu"],"license_code":"Apache-2.0","license_weights":"Apache-2.0","experimental":true}})");
+                R"(","type":"capabilities","backend":{"backend_id":"fake","backend_revision":"1","display_name":"Faux SAM","model_id":"fake","model_hash":null,"prompts":["point","automatic"],"devices":["cpu"],"license_code":"Apache-2.0","license_weights":"Apache-2.0","experimental":true}})");
         } else if (req.find("\"type\":\"health\"") != std::string::npos) {
             push(R"({"id":")" + id + R"(","type":"health","state":"ready","detail":""})");
         } else if (req.find("\"type\":\"predict\"") != std::string::npos) {
@@ -100,16 +102,23 @@ private:
         const std::filesystem::path job = field(req, "job_dir");
         auto input = image::load_image(job / "input.png");
         const auto p = req.find("\"points\":[[");
-        if (!input || p == std::string::npos) {
+        if (!input || (p == std::string::npos && drawing_.empty())) {
             push(
                 R"({"id":")" + id +
                 R"(","type":"error","code":"INVALID_REQUEST","message":"invite invalide","details":""})");
             return;
         }
-        const int cx = std::stoi(req.substr(p + 11));
-        const int cy = std::stoi(req.substr(req.find(',', p + 11) + 1));
         const int w = input->width;
         const int h = input->height;
+        int cx = w / 2;
+        int cy = h / 2;
+        if (p != std::string::npos) {
+            cx = std::stoi(req.substr(p + 11));
+            cy = std::stoi(req.substr(req.find(',', p + 11) + 1));
+        }
+        if (!drawing_.empty()) {
+            std::ofstream(job / "view.svg") << "<svg/>";
+        }
         std::filesystem::create_directories(job / "masks");
         std::string masks;
         const int radii[3] = {3, 8, 20};
@@ -150,10 +159,11 @@ private:
              std::to_string(w) + R"(,"source_height":)" + std::to_string(h) + R"(,"width":)" +
              std::to_string(w) + R"(,"height":)" + std::to_string(h) +
              R"(,"scale":1.0,"crop":null},"masks":[)" + masks +
-             R"(],"elapsed_ms":1,"warnings":[]})");
+             R"(],"elapsed_ms":1,"warnings":[])" + drawing_ + "}");
     }
 
     std::shared_ptr<int> crashes_;
+    std::string drawing_;
     std::mutex mutex_;
     std::deque<std::string> out_;
     bool closed_{false};
@@ -166,6 +176,17 @@ inline ai_segmentation::TransportFactory fakePointBackend(std::shared_ptr<int> c
     return [crashes](const ai_segmentation::BackendConfig&)
                -> ai_segmentation::AiResult<std::unique_ptr<ai_segmentation::ITransport>> {
         return std::make_unique<FakePointTransport>(crashes);
+    };
+}
+
+// Moteur qui redessine l'image en SVG et mesure `bad_fraction` (part mal redessinée).
+inline ai_segmentation::TransportFactory fakeDrawingBackend(const std::string& bad_fraction) {
+    return [bad_fraction](const ai_segmentation::BackendConfig&)
+               -> ai_segmentation::AiResult<std::unique_ptr<ai_segmentation::ITransport>> {
+        return std::make_unique<FakePointTransport>(
+            std::make_shared<int>(0),
+            R"(,"artifacts":{"svg":"view.svg"},"quality":{"mean_delta_e":9.0,"bad_fraction":)" +
+                bad_fraction + "}");
     };
 }
 

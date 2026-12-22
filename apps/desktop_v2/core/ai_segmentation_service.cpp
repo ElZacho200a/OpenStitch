@@ -193,9 +193,10 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
                          "Backend IA « " + name +
                              " » : aucun masque proposé — segmentation couleur (CIELAB).");
     }
-    // Un dessin qui ne ressemble pas à l'image (le modèle a mal compris) n'entre jamais dans le
-    // document : repli explicite sur la segmentation couleur, avec la mesure du backend.
-    if (outcome.bad_fraction && *outcome.bad_fraction > kPoorFidelity) {
+    // Un dessin qui ne ressemble pas à l'image ne devient jamais des régions : repli explicite sur
+    // la segmentation couleur, avec la mesure du backend. Demandé comme dessin, il est montré.
+    const bool poor = outcome.bad_fraction && *outcome.bad_fraction > kPoorFidelity;
+    if (poor && !(request.keep_poor_drawing && outcome.svg_artifact)) {
         return classical(
             source, request, task,
             "Backend IA « " + name + " » : dessin peu fidèle (" +
@@ -259,6 +260,13 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     if (outcome.svg_artifact) {
         std::ifstream svg(*outcome.svg_artifact, std::ios::binary);
         result.svg_layers.assign(std::istreambuf_iterator<char>(svg), {});
+    }
+    if (poor) {
+        result.approximate = true;
+        result.notice +=
+            " Dessin approximatif : " +
+            std::to_string(static_cast<int>(std::lround(*outcome.bad_fraction * 100.0))) +
+            " % de l'image diffère. Corrigez les formes, ou annulez.";
     }
     result.working_width = working->width;
     result.working_height = working->height;

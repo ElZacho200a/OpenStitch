@@ -922,6 +922,7 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     // autres, et tout échec de l'import, retombent sur les régions.
     const bool toVectors =
         options.value(QStringLiteral("destination")).toString() == QLatin1String("vectors");
+    request.keep_poor_drawing = toVectors;
     const double mmPerPx = snapshot->imageSource().mm_per_px.value;
     const int maxThreads =
         std::clamp(static_cast<int>(numberOr(options, "max_threads", 12)), 0, 256);
@@ -990,6 +991,12 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
             if (toVectors && !outcome.svg_layers.empty()) {
                 vectorRefusal = importAiDrawing(outcome, mmPerPx, maxThreads);
                 if (vectorRefusal.isEmpty()) {
+                    return;
+                }
+                if (outcome.approximate) { // un dessin raté ne devient jamais des régions
+                    setMessage(tr("Dessin IA impossible à importer (%1) : le document est intact.")
+                                   .arg(vectorRefusal),
+                               true);
                     return;
                 }
             }

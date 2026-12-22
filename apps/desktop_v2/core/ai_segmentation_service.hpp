@@ -40,6 +40,9 @@ struct AiSegmentationRequest {
     bool refine_by_color{true};
     int max_colors{8};
     int min_region_px{16};
+    // Dessin demandé pour lui-même (« Vecteurs ») : peu fidèle, il est rendu avec un avertissement
+    // au lieu d'être jeté. La mesure ne sépare pas un raté d'un bon dessin aux teintes simplifiées.
+    bool keep_poor_drawing{false};
     // Nettoyage topologique (aires physiques en mm²).
     double min_island_mm2{0.3};
     double min_hole_mm2{0.3};
@@ -52,8 +55,8 @@ struct AiSegmentationRequest {
 };
 
 // Part de l'image mal redessinée (mesure `quality.bad_fraction` du backend) au-delà de laquelle
-// le résultat est refusé au profit de la segmentation couleur. Mesure du 2026-12-15
-// (unlimited-svg) : dessin réussi 0,6-2,5 %, dessin raté 22-25 %.
+// des RÉGIONS sont refusées au profit de la segmentation couleur (cf. `keep_poor_drawing`). Mesure
+// du 2026-12-15 (unlimited-svg) : dessin réussi 0,6-2,5 %, dessin raté 22-25 %.
 inline constexpr double kPoorFidelity = 0.12;
 
 struct AiSegmentationOutcome {
@@ -65,7 +68,8 @@ struct AiSegmentationOutcome {
     // Dessin vectoriel du backend (SVG dont la vue couvre l'image de travail), vide s'il n'en
     // fournit pas : le Studio peut l'importer directement en objets plutôt qu'en régions.
     std::string svg_layers;
-    int working_width{0}; // taille de l'image de travail envoyée au backend (pixels)
+    bool approximate{false}; // dessin au-delà de `kPoorFidelity`, rendu parce que demandé
+    int working_width{0};    // taille de l'image de travail envoyée au backend (pixels)
     int working_height{0};
 };
 
