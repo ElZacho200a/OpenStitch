@@ -39,6 +39,7 @@ struct AutoSatinPlan {
     bool coverage_measured{false};
     double max_crossing_mm{0.0};       // plus longue traversée de fil
     std::size_t crossing_pairs{0};     // paires de traversées qui se croisent
+    std::size_t outside_threads{0};    // traversées qui sortent de la forme
     double pinched_ratio{0.0};         // part du fil en éventail (`auto_satin::SatinMetrics`)
     double slant_ratio{0.0};           // inclinaison moyenne des fils sur la ligne médiane
     std::vector<std::string> messages; // refus et avertissements nommés du moteur
@@ -70,11 +71,18 @@ struct AutoSatinPlan {
 // d'abord, puis pénalité par colonne en plus, par millimètre de traversée au-delà de 7 mm, par
 // croisement, pour les fils en éventail et pour les fils couchés le long de la forme. Une méthode
 // qui couvre 10 points de moins que la plus couvrante est écartée. `strategy` et `compact_axis` de
-// la demande sont ignorés. Aucune méthode ne construit de colonne : le refus de la première
-// (squelette). Déterministe : à moins d'un point d'écart, la première méthode essayée est gardée.
+// la demande sont ignorés. Une forme d'un seul morceau que toutes découpent en `kChoppedColumns`
+// colonnes ou plus est aussi essayée d'un seul tenant, bords appariés (`auto_satin::pair_edges`) :
+// le plan est alors un satin directionnel à barreaux AUTOMATIQUES. Jamais essayé si la demande
+// porte des guides posés à la main. Aucune méthode ne construit de colonne : le refus de la
+// première (squelette). Déterministe : à moins d'un point d'écart, la première méthode essayée est
+// gardée.
 [[nodiscard]] Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project,
                                                          ObjectId vector_object,
                                                          const AutoSatinPlanRequest& request = {});
+
+// À partir de ce nombre de colonnes, une forme se lit comme hachée (sauts, changements de sens).
+inline constexpr std::size_t kChoppedColumns = 4;
 
 // Note d'un plan accepté (plus haut = mieux).
 [[nodiscard]] double auto_satin_score(const AutoSatinPlan& plan);

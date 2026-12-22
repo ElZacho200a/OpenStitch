@@ -19,7 +19,10 @@ namespace openstitch::auto_satin {
 //    les DEUX rails (correspondance monotone par construction) ; le pas suit `spacing` sur le
 //    bord le plus long de l'intervalle. Aucune interpolation d'angle indépendante de la
 //    géométrie, aucun lissage propre : la régularisation commune relève de SATIN-ORIENT-01.
-// 4. Contrôle : traversées consécutives qui se croisent ou milieu hors de la forme sont comptés
+// 4. Creux du contour : un fil interpolé qui le survole est arrêté à son bord ; un
+//    fil qui en croise un autre en se confondant avec lui est écarté. Les deux sont dits. Un
+//    barreau n'est jamais raccourci ni écarté.
+// 5. Contrôle : traversées consécutives qui se croisent ou milieu hors de la forme sont comptés
 //    et nommés dans `diagnostics.messages`, jamais corrigés en silence.
 //
 // Refus (aucune colonne, message nommé) : aucun barreau, trou ou plusieurs pièces, extrémité

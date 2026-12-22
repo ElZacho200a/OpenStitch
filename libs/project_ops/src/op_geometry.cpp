@@ -1306,6 +1306,7 @@ OpStatus op_auto_satin(OpContext& ctx) {
         chosen = *current;
         chosen.strategy = plan->params.strategy;
         chosen.compact_axis = plan->params.compact_axis;
+        chosen.guides = plan->params.guides; // manuels gardés, automatiques recalculés
     } else {
         document::StitchParams params = chosen;
         detail::apply_carried(carried, params);
