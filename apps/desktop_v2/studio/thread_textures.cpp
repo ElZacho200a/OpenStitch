@@ -13,6 +13,8 @@ constexpr float kLightY = -0.77F;
 constexpr float kLightPlanar = 0.72F;
 constexpr float kLightZ = 0.70F;
 
+constexpr float kSoftEdge = 0.18F; // bord adouci en travers (demi-largeurs)
+
 std::uint32_t colorKey(std::array<std::uint8_t, 3> c) {
     return (static_cast<std::uint32_t>(c[0]) << 16) | (static_cast<std::uint32_t>(c[1]) << 8) |
            static_cast<std::uint32_t>(c[2]);
@@ -42,7 +44,7 @@ void put(PixelImage& img, int x, int y, float r, float g, float b, float a) {
 
 // Alpha de silhouette : bord doux en travers (u dans [-1, 1]), bouts effacés le long (t [0, 1]).
 float silhouetteAlpha(float u, float t) {
-    const float au = std::clamp((1.0F - std::abs(u)) / 0.18F, 0.0F, 1.0F);
+    const float au = std::clamp((1.0F - std::abs(u)) / kSoftEdge, 0.0F, 1.0F);
     const float edge = std::min(t, 1.0F - t);
     const float at = std::clamp(edge / 0.14F, 0.0F, 1.0F);
     return au * (0.35F + 0.65F * at);
@@ -52,7 +54,7 @@ float silhouetteAlpha(float u, float t) {
 PixelImage generateThreadSprite(std::array<std::uint8_t, 3> rgb, const RealisticStyle& style) {
     PixelImage img;
     img.width = kSpriteCellWidth * kOrientationBins;
-    img.height = kSpriteHeight * kTwistClasses;
+    img.height = kSpriteHeight * kSpriteRows;
     img.rgba.assign(static_cast<std::size_t>(img.width) * static_cast<std::size_t>(img.height) * 4,
                     0);
     const auto relief = static_cast<float>(style.relief);
@@ -73,8 +75,12 @@ PixelImage generateThreadSprite(std::array<std::uint8_t, 3> rgb, const Realistic
         const float hn = std::sqrt(hx * hx + hz * hz);
         hx /= hn;
         hz /= hn;
-        for (int cx = 0; cx < kSpriteCellWidth; ++cx) {
-            const float u = -1.0F + 2.0F * (static_cast<float>(cx) + 0.5F) / kSpriteCellWidth;
+        for (int column = 0; column < kSpriteCellWidth * kPackClasses; ++column) {
+            const int cx = column % kSpriteCellWidth;
+            const int pack = column / kSpriteCellWidth;
+            // `edge` : position réelle en travers (silhouette) ; `u` : abscisse d'éclairage.
+            const float edge = -1.0F + 2.0F * (static_cast<float>(cx) + 0.5F) / kSpriteCellWidth;
+            const float u = stitch_render::packed_profile(edge, packingOfClass(pack), kSoftEdge);
             const float nz = std::sqrt(std::max(0.0F, 1.0F - u * u));
             const float diffuse = std::max(0.0F, u * lp + nz * lz) / lnorm;
             const float ratio = diffuse / (lz / lnorm);
@@ -82,7 +88,8 @@ PixelImage generateThreadSprite(std::array<std::uint8_t, 3> rgb, const Realistic
             const float rim = 0.55F + 0.45F * std::sqrt(nz);
             const float lit = (1.0F - relief) + relief * raw * rim;
             const float spec = pow28(std::max(0.0F, u * hx + nz * hz)) * sheen * 0.75F * 255.0F;
-            for (int cy = 0; cy < img.height; ++cy) {
+            constexpr int kPackHeight = kSpriteHeight * kTwistClasses;
+            for (int cy = 0; cy < kPackHeight; ++cy) {
                 const int row = cy / kSpriteHeight; // rangée de torsion : row + 1 périodes
                 const float t = (static_cast<float>(cy % kSpriteHeight) + 0.5F) / kSpriteHeight;
                 const auto periods = static_cast<float>(row + 1);
@@ -94,7 +101,8 @@ PixelImage generateThreadSprite(std::array<std::uint8_t, 3> rgb, const Realistic
                 const float r = std::min(255.0F, static_cast<float>(rgb[0]) * k + spec);
                 const float g = std::min(255.0F, static_cast<float>(rgb[1]) * k + spec);
                 const float b = std::min(255.0F, static_cast<float>(rgb[2]) * k + spec);
-                put(img, bin * kSpriteCellWidth + cx, cy, r, g, b, silhouetteAlpha(u, t));
+                put(img, bin * kSpriteCellWidth + cx, pack * kPackHeight + cy, r, g, b,
+                    silhouetteAlpha(edge, t));
             }
         }
     }

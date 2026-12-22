@@ -129,6 +129,7 @@ private slots:
     void quadsAreDeterministicAndBinnedByOrientation();
     void twistKeepsAConstantPhysicalPitch();
     void interleavedShadowsPrecedeEachThread();
+    void denseSatinKeepsItsShadeWhateverTheSewingDirection();
     void spriteCacheIsPerColourAndInvalidatedByStyle();
     void spriteLightingFollowsReliefAndOrientation();
     void shadowSpriteAndFabricTile();
@@ -255,7 +256,7 @@ void StudioRealisticTest::twistKeepsAConstantPhysicalPitch() {
                                               segment({1, 2, 3}, 0, 0, 3.3F, 0)};
     std::vector<RealisticVertex> quads(segments.size() * kVerticesPerSegment);
     writeThreadQuads(segments, style, quads.data());
-    const float rowStep = 1.0F / kTwistClasses;
+    const float rowStep = 1.0F / kSpriteRows;
     bool insideRow = true;
     auto rowOf = [&](std::size_t seg) -> int {
         float lo = 1.0F, hi = 0.0F;
@@ -271,6 +272,78 @@ void StudioRealisticTest::twistKeepsAConstantPhysicalPitch() {
     QCOMPARE(rowOf(1), twistClass(3.3 + style.threadWidthMm, style.threadWidthMm));
     QVERIFY(rowOf(1) > rowOf(0));
     QVERIFY(insideRow);
+}
+
+void StudioRealisticTest::denseSatinKeepsItsShadeWhateverTheSewingDirection() {
+    // Défaut signalé : deux moitiés de feuille du même vert, l'une claire, l'autre presque noire.
+    // On compose ici les quads comme le GPU (au plus proche) et on compare les deux sens.
+    RealisticStyle style;
+    style.threadWidthMm = 0.4;
+    const std::array<std::uint8_t, 3> green{39, 103, 69};
+    const auto sprite = generateThreadSprite(green, style);
+    const auto shade = [&](double spacing, double degrees, bool forward) {
+        const double a = degrees * 3.14159265358979 / 180.0;
+        std::vector<std::pair<float, float>> holes;
+        for (int i = 0; i <= static_cast<int>(8.0 / spacing); ++i) {
+            for (const double x : {-2.0, 2.0}) {
+                const double y = -4.0 + i * spacing;
+                holes.emplace_back(static_cast<float>(x * std::cos(a) - y * std::sin(a)),
+                                   static_cast<float>(x * std::sin(a) + y * std::cos(a)));
+            }
+        }
+        if (!forward) {
+            std::reverse(holes.begin(), holes.end());
+        }
+        std::vector<StudioSegment> segments;
+        for (std::size_t i = 0; i + 1 < holes.size(); ++i) {
+            segments.push_back(segment(green, holes[i].first, holes[i].second, holes[i + 1].first,
+                                       holes[i + 1].second));
+        }
+        std::vector<RealisticVertex> quads(segments.size() * kVerticesPerSegment);
+        writeThreadQuads(segments, style, quads.data());
+        double sum = 0.0;
+        int count = 0;
+        for (float y = -0.8F; y <= 0.8F; y += 0.04F) {
+            for (float x = -0.8F; x <= 0.8F; x += 0.04F) {
+                double value = 0.0;
+                for (std::size_t s = 0; s < segments.size(); ++s) {
+                    const RealisticVertex* q = quads.data() + s * kVerticesPerSegment;
+                    // q[0] départ -perp, q[1] départ +perp, q[2] arrivée -perp
+                    const float px = q[1].x - q[0].x, py = q[1].y - q[0].y;
+                    const float lx = q[2].x - q[0].x, ly = q[2].y - q[0].y;
+                    const float dx = x - q[0].x, dy = y - q[0].y;
+                    const float u = (dx * px + dy * py) / (px * px + py * py);
+                    const float v = (dx * lx + dy * ly) / (lx * lx + ly * ly);
+                    if (u < 0.0F || u >= 1.0F || v < 0.0F || v >= 1.0F) {
+                        continue;
+                    }
+                    const auto* p =
+                        sprite.pixel(static_cast<int>((q[0].u + u * (q[1].u - q[0].u)) *
+                                                      static_cast<float>(sprite.width)),
+                                     static_cast<int>((q[0].v + v * (q[2].v - q[0].v)) *
+                                                      static_cast<float>(sprite.height)));
+                    value = p[1] + value * (255 - p[3]) / 255.0;
+                }
+                sum += value;
+                ++count;
+            }
+        }
+        return sum / count;
+    };
+    for (const double spacing : {0.25, 0.4}) {
+        for (const double degrees : {0.0, 45.0, 90.0, 135.0}) {
+            const double a = shade(spacing, degrees, true);
+            const double b = shade(spacing, degrees, false);
+            const auto text = QStringLiteral("ecart %1 angle %2 : %3 / %4")
+                                  .arg(spacing)
+                                  .arg(degrees)
+                                  .arg(a)
+                                  .arg(b);
+            qInfo().noquote() << text;
+            QVERIFY2(std::min(a, b) / std::max(a, b) > 0.85, qPrintable(text));
+            QVERIFY2(std::min(a, b) > 0.6 * 103.0, qPrintable(text)); // vert du fil
+        }
+    }
 }
 
 void StudioRealisticTest::interleavedShadowsPrecedeEachThread() {
@@ -334,7 +407,7 @@ void StudioRealisticTest::spriteCacheIsPerColourAndInvalidatedByStyle() {
     (void)cache.sprite(red);
     QCOMPARE(cache.generatedCount(), std::size_t{3});
     QCOMPARE(cache.sprite(red).width, kSpriteCellWidth * kOrientationBins);
-    QCOMPARE(cache.sprite(red).height, kSpriteHeight * kTwistClasses);
+    QCOMPARE(cache.sprite(red).height, kSpriteHeight * kSpriteRows);
 }
 
 void StudioRealisticTest::spriteLightingFollowsReliefAndOrientation() {

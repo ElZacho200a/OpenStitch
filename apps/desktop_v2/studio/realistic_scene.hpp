@@ -17,6 +17,7 @@
 #include <span>
 #include <vector>
 
+#include "openstitch/stitch_render/packing.hpp"
 #include "render_settings.hpp"
 #include "studio_scene.hpp"
 
@@ -77,6 +78,17 @@ inline constexpr int kOrientationBins = 16;
 inline constexpr int kTwistClasses = 8;
 inline constexpr double kTwistPitchWidths = 2.0;
 [[nodiscard]] int twistClass(double quadLengthMm, double threadWidthMm);
+
+// Tassement des satins denses (`stitch_render::thread_packing`) : l'atlas répète ses
+// kTwistClasses rangées par classe de tassement, 0 = fil isolé, 1 et 2 = fil recouvert du côté
+// +perp (serré, très serré), 3 et 4 = du côté -perp ; éclairage ramené sur la bande visible. Sans
+// cela, la teinte d'un satin dépendait de son sens de couture. Géométrie des fils inchangée.
+inline constexpr int kPackClasses = 5;
+// Part visible des deux niveaux : satins à 0,4 mm et à 0,25 mm (fil de 0,4 mm).
+inline constexpr std::array<float, 2> kPackedVisible{0.5F, 0.31F};
+inline constexpr int kSpriteRows = kTwistClasses * kPackClasses;
+[[nodiscard]] int packClass(const stitch_render::ThreadPacking& packing);
+[[nodiscard]] stitch_render::ThreadPacking packingOfClass(int packClass);
 
 // Écrit 6 sommets par segment (quadrilatère du fil / de son ombre portée) ; renvoie le nombre de
 // sommets écrits. `out` doit contenir 6 * segments.size() sommets. Déterministe.
