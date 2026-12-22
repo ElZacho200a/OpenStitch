@@ -28,6 +28,8 @@ class StudioController : public QObject {
     Q_PROPERTY(int selectedObjectCount READ selectedObjectCount NOTIFY selectionChanged)
     Q_PROPERTY(QString selectionInfo READ selectionInfo NOTIFY changed)
     Q_PROPERTY(int commandCount READ commandCount NOTIFY changed)
+    // Broderie machine importée (DST, PES…) : des points sans objets, cousus tels quels.
+    Q_PROPERTY(bool machineDesign READ machineDesign NOTIFY objectsChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
@@ -59,6 +61,9 @@ public:
     // permet de prouver qu'une modification sans effet sur la broderie n'en déclenche aucune.
     [[nodiscard]] int sceneBuildCount() const { return sceneBuilds_; }
     [[nodiscard]] QVariantList objects() const;
+    [[nodiscard]] bool machineDesign() const {
+        return session_.project().imported_design.has_value();
+    }
     // Identifiants (texte) des objets de broderie sélectionnés -> true ; recherche O(1) en QML.
     [[nodiscard]] QVariantMap selectedIdSet() const;
     [[nodiscard]] int selectedObjectCount() const;

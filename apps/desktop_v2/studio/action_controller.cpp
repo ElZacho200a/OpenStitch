@@ -369,6 +369,20 @@ QVariantList ActionController::textFonts() const {
     return *textFonts_;
 }
 
+QString ActionController::selectedTextVector() const {
+    const auto& project = studio_.session().project();
+    const auto owner = selectedTextOwner(project, context().ids);
+    if (!owner) {
+        return {};
+    }
+    for (const auto& shape : project.vector_objects) {
+        if (shape.text_owner && shape.text_owner->value == *owner) {
+            return QString::number(shape.id.value);
+        }
+    }
+    return {};
+}
+
 QVariantMap ActionController::textDraft(const QString& vectorId) const {
     const auto& session = studio_.session();
     const auto& project = session.project();

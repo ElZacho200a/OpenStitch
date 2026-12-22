@@ -154,6 +154,9 @@ void ViewController::attachCanvas(QObject* canvas) {
     }
     if (canvas_) {
         disconnect(canvas_, nullptr, this, nullptr);
+        // Sans cela, le dernier rendu publié (image du mode réaliste, cartes) resterait par-dessus
+        // ce que ce canevas affiche ensuite, par exemple l'image de départ du mode Simple.
+        canvas_->setOverlays(nullptr);
     }
     canvas_ = next;
     if (canvas_) {
@@ -952,6 +955,56 @@ QString ViewController::simEstimate() const {
         .arg(spm_);
 }
 
+void ViewController::setPlainDisplay(bool value) {
+    if (plain_ == value) {
+        return;
+    }
+    plain_ = value;
+    publish();
+    emit displayChanged();
+}
+
+int ViewController::stitchCount() const {
+    return sim_ ? static_cast<int>(sim_->stitchesBefore.back()) : 0;
+}
+
+double ViewController::sewingSeconds() const {
+    return sim_ ? timing_.totals.seconds() : 0.0;
+}
+
+QVariantMap ViewController::designSize() const {
+    const auto& scene = studio_.scene();
+    if (!sim_ || !scene) {
+        return {};
+    }
+    if (scene->objectBounds.empty()) { // broderie machine : des points, aucun objet
+        if (!scene->effectiveSequence) {
+            return {};
+        }
+        double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (const auto& command : scene->effectiveSequence->commands) {
+            if (command.type == stitch::CommandType::Stitch) {
+                x0 = std::min(x0, command.pos.x.value / 1000.0);
+                x1 = std::max(x1, command.pos.x.value / 1000.0);
+                y0 = std::min(y0, command.pos.y.value / 1000.0);
+                y1 = std::max(y1, command.pos.y.value / 1000.0);
+            }
+        }
+        if (x1 < x0) {
+            return {};
+        }
+        return {{QStringLiteral("widthMm"), x1 - x0}, {QStringLiteral("heightMm"), y1 - y0}};
+    }
+    auto box = scene->objectBounds.begin()->second;
+    for (const auto& [id, bounds] : scene->objectBounds) {
+        box.x0 = std::min(box.x0, bounds.x0);
+        box.y0 = std::min(box.y0, bounds.y0);
+        box.x1 = std::max(box.x1, bounds.x1);
+        box.y1 = std::max(box.y1, bounds.y1);
+    }
+    return {{QStringLiteral("widthMm"), box.width()}, {QStringLiteral("heightMm"), box.height()}};
+}
+
 void ViewController::publish() {
     if (!canvas_) {
         return;
@@ -961,35 +1014,37 @@ void ViewController::publish() {
     // geometry untouched so switching back is instantaneous.
     const auto realistic = images_.find(QStringLiteral("realistic"));
     const bool useRaster = !simActive_ && realistic != images_.end();
-    overlays->showStitches = layerStitches_ && !useRaster;
+    overlays->showStitches = (plain_ || layerStitches_) && !useRaster;
     if (useRaster) {
         overlays->images.push_back(realistic->second);
     }
-    overlays->showHoop = layerHoop_;
-    overlays->grid = grid_;
+    overlays->showHoop = plain_ || layerHoop_;
+    overlays->grid = grid_ && !plain_;
     overlays->gridStepMm = gridStep_;
     overlays->guideColor = guideColor_;
-    if (guidesVisible_) {
+    if (guidesVisible_ && !plain_) {
         overlays->guidesX = guidesX_;
         for (const double y : guidesY_) {
             overlays->guidesY.push_back(-y); // model Y up -> scene Y down
         }
     }
-    if (layerDensity_) {
+    if (layerDensity_ && !plain_) {
         if (const auto found = images_.find(QStringLiteral("density")); found != images_.end()) {
             overlays->images.push_back(found->second);
         }
     }
-    if (layerRisk_) {
+    if (layerRisk_ && !plain_) {
         if (const auto found = images_.find(QStringLiteral("risk")); found != images_.end()) {
             overlays->images.push_back(found->second);
         }
     }
-    overlays->markers = markers_;
-    if (layerJumps_ && sim_ && soloTrack_ < 0) {
+    if (!plain_) {
+        overlays->markers = markers_;
+    }
+    if (layerJumps_ && !plain_ && sim_ && soloTrack_ < 0) {
         overlays->jumps = sim_->jumps;
     }
-    if (layerTrims_ && sim_ && soloTrack_ < 0) {
+    if (layerTrims_ && !plain_ && sim_ && soloTrack_ < 0) {
         overlays->trims = sim_->trims;
     }
     overlays->visibleSegments = simActive_ ? segmentsAt(position_) : CanvasOverlays::all;

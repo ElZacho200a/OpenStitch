@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "region_controller.hpp"
 
+#include "autodigitize_presets.hpp"
 #include "perf_log.hpp"
 #include "segmentation_settings.hpp"
 #include "task_pump.hpp"
@@ -723,6 +724,19 @@ QString RegionController::paintStroke(const QVariantList& pointsPx, bool erase) 
         paintRegionStroke(studio_.session(), selected_.front(), centres, brushRadius_, erase),
         erase ? QStringLiteral("Région effacée au pinceau.")
               : QStringLiteral("Frontière retouchée."));
+}
+
+QVariantList RegionController::digitizePresets() const {
+    QVariantList list;
+    const AutodigitizePresetStore store;
+    for (const auto& preset : store.all()) {
+        list.push_back(
+            QVariantMap{{QStringLiteral("name"), QString::fromStdString(preset.name)},
+                        {QStringLiteral("max_colors"), preset.settings.max_colors},
+                        {QStringLiteral("min_region_px"), preset.settings.min_region_px},
+                        {QStringLiteral("smoothing_radius_px"), preset.settings.smoothing_px}});
+    }
+    return list;
 }
 
 // --- Régénération -------------------------------------------------------------------------

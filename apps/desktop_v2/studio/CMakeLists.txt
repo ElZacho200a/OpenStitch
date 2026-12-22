@@ -118,6 +118,11 @@ set(studio_qml_files
 list(APPEND studio_qml_files qml/spaces/vector/VectorShapePanel.qml)
 list(APPEND studio_qml_files qml/spaces/vector/VectorQuickBar.qml)
 # Les sous-composants d'un espace (qml/spaces/<x>/...) s'ajoutent ICI, une ligne par fichier.
+list(APPEND studio_qml_files qml/spaces/simple/SimpleSpace.qml qml/spaces/simple/SimpleStartCard.qml
+    qml/spaces/simple/SimpleCreatePanel.qml qml/spaces/simple/SimpleCreateAction.qml
+    qml/spaces/simple/SimpleDesignPanel.qml qml/spaces/simple/SimpleShapeRow.qml
+    qml/spaces/simple/SimpleSelectionPanel.qml qml/spaces/simple/SimpleHoopRow.qml
+    qml/spaces/simple/SimplePlayer.qml)
 list(APPEND studio_qml_files qml/spaces/image/ImageOpStack.qml qml/spaces/image/CompareCurtain.qml
     qml/spaces/image/CropOverlay.qml qml/spaces/image/ImageToolOverlay.qml
     qml/spaces/image/ImageSizeSection.qml qml/spaces/image/ImageLayerSelector.qml)

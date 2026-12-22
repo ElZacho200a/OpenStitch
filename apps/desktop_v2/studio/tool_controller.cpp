@@ -536,6 +536,66 @@ bool ToolController::commitBox(PointMm a, PointMm b, Qt::KeyboardModifiers mods)
     return true;
 }
 
+bool ToolController::addPresetShape(const QString& kind, double xMm, double yMm, double sizeMm) {
+    if (studio_.busy()) {
+        refuse(QStringLiteral("Calcul en cours : réessayez dans un instant"));
+        return false;
+    }
+    const PointMm c{xMm, yMm};
+    std::string batch;
+    QString label;
+    if (kind == QStringLiteral("square")) {
+        label = QStringLiteral("Carré");
+        batch = batchAddRect(c, sizeMm, sizeMm, label.toStdString());
+    } else if (kind == QStringLiteral("circle")) {
+        label = QStringLiteral("Rond");
+        batch = batchAddEllipse(c, sizeMm, sizeMm, label.toStdString());
+    } else if (kind == QStringLiteral("star") || kind == QStringLiteral("heart")) {
+        std::vector<PointMm> points;
+        if (kind == QStringLiteral("star")) {
+            label = QStringLiteral("Étoile");
+            for (int i = 0; i < 10; ++i) { // cinq branches, pointe en haut
+                const double radius = i % 2 == 0 ? 1.0 : 0.45;
+                const double angle = kTwoPi / 4 + kTwoPi * i / 10;
+                points.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+            }
+        } else {
+            label = QStringLiteral("Cœur");
+            for (int i = 0; i < 72; ++i) {
+                const double t = kTwoPi * i / 72;
+                const double s = std::sin(t);
+                points.push_back({16 * s * s * s, 13 * std::cos(t) - 5 * std::cos(2 * t) -
+                                                      2 * std::cos(3 * t) - std::cos(4 * t)});
+            }
+        }
+        // Ramenée à la taille demandée et centrée sur sa boîte.
+        double minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+        for (const auto& p : points) {
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
+        }
+        const double scale = sizeMm / std::max(maxX - minX, maxY - minY);
+        for (auto& p : points) {
+            p = {c.x + (p.x - (minX + maxX) / 2) * scale, c.y + (p.y - (minY + maxY) / 2) * scale};
+        }
+        batch = batchAddPolygon(points, label.toStdString());
+    }
+    if (batch.empty()) {
+        refuse(QStringLiteral("Forme inconnue ou taille hors limites : rien créé"));
+        return false;
+    }
+    const auto result = studio_.session().applyBatch(batch, label.toStdString());
+    const auto id = createdObjectId(result.report);
+    if (!result.committed || !id) {
+        refuse(QStringLiteral("%1 : la forme n'a pas pu être créée").arg(label));
+        return false;
+    }
+    createdFrom(*id, QStringLiteral("%1 : forme ajoutée").arg(label));
+    return true;
+}
+
 void ToolController::commitLasso(Qt::KeyboardModifiers mods) {
     auto polygon = std::move(stroke_);
     stroke_.clear();

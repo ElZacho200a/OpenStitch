@@ -66,6 +66,14 @@ class ViewController : public QObject {
     Q_PROPERTY(int machineSpm READ machineSpm WRITE setMachineSpm NOTIFY simChanged)
     Q_PROPERTY(QString simTimeText READ simTimeText NOTIFY simChanged)
     Q_PROPERTY(QString simEstimate READ simEstimate NOTIFY simChanged)
+    // Mode Simple : affichage épuré. Grille, guides, cartes d'analyse, sauts et repères du mode
+    // Expert ne sont pas publiés ; leurs réglages restent intacts et reviennent avec lui.
+    Q_PROPERTY(bool plainDisplay READ plainDisplay WRITE setPlainDisplay NOTIFY displayChanged)
+    // Résumé du motif cousu, lu par le mode Simple : points d'aiguille, durée estimée (secondes)
+    // et taille des fils en mm ({} tant que la séquence n'est pas prête).
+    Q_PROPERTY(int stitchCount READ stitchCount NOTIFY simChanged)
+    Q_PROPERTY(double sewingSeconds READ sewingSeconds NOTIFY simChanged)
+    Q_PROPERTY(QVariantMap designSize READ designSize NOTIFY simChanged)
 public:
     // `configDir` holds the small view-settings file; an empty path disables persistence.
     explicit ViewController(StudioController& studio, std::filesystem::path configDir = {},
@@ -184,6 +192,11 @@ public:
     void setMachineSpm(int value);
     [[nodiscard]] QString simTimeText() const;
     [[nodiscard]] QString simEstimate() const;
+    [[nodiscard]] bool plainDisplay() const { return plain_; }
+    void setPlainDisplay(bool value);
+    [[nodiscard]] int stitchCount() const;
+    [[nodiscard]] double sewingSeconds() const;
+    [[nodiscard]] QVariantMap designSize() const;
 signals:
     void changed();
     void displayChanged();
@@ -211,6 +224,7 @@ private:
     std::filesystem::path configFile_;
     QPointer<GpuCanvas> canvas_;
     QString message_;
+    bool plain_{false}; // mode Simple, jamais enregistré
     bool grid_{false};
     double gridStep_{10.0};
     bool guidesVisible_{true};

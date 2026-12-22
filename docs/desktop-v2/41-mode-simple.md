@@ -1,0 +1,70 @@
+# Mode Simple de Studio (UX-NOVICE-01)
+
+Décembre 2026. Branche `chore/v1-checkup`. Suite des lots L1 et L2a (PR #498) : ce lot termine le
+parcours d'un débutant, de l'image au fichier machine, sans passer par le mode Expert.
+
+## Parcours
+
+| Étape | Écran | Ce qu'on y fait |
+|---|---|---|
+| Rien d'ouvert | `SimpleStartCard` | Partir d'une image, d'un texte, d'un fichier, d'une forme toute prête ou d'un fichier récent |
+| Vue Image | `SimpleCreatePanel`, `SimpleCreateAction` | Taille finale, cadre, niveau de détail (3 préréglages du moteur), « Créer la broderie », annulation pendant le calcul |
+| Vue Broderie | `SimpleDesignPanel` | Taille, points, durée, cadre, « Réduire au cadre », remplacer un fil partout, ajouter un texte ou une forme |
+| Zone sélectionnée | `SimpleSelectionPanel` | Couleur, taille, tourner, dupliquer, supprimer, modifier le texte |
+| Lecture | `SimplePlayer` | Voir la couture en 40 secondes au plus pour un motif courant ; vitesse choisie automatiquement, plafonnée à ×256 (un très grand motif dure donc plus longtemps) |
+| Export | dialogue d'export commun | Même dialogue et mêmes contrôles qu'en Expert |
+
+Les fichiers sont dans `apps/desktop_v2/studio/qml/spaces/simple/`. `SimpleSpace.qml` porte la
+logique d'enchaînement ; les calculs restent dans les contrôleurs de l'Expert.
+
+## Garanties
+
+- **Un geste, une étape d'annulation** : créer, réduire au cadre, remplacer un fil, ajouter une forme
+  ou un texte.
+- **Rien n'est écrasé sans accord** : recréer depuis l'image demande confirmation dès qu'une broderie
+  existe. Les textes et les formes ajoutés à la main sont conservés ; les retouches des zones issues
+  de l'image sont refaites, et la confirmation le dit.
+- **Les réglages d'affichage Expert ne fuient pas** : `ViewController::plainDisplay` masque grille,
+  repères, sauts, densité et calques, sans modifier les préférences. La vitesse de lecture choisie en
+  Expert est rendue à la fin de la lecture.
+- **Clavier** : Suppr, flèches, Ctrl+A et Ctrl+D agissent seulement quand le panneau propose le geste.
+  Dans la vue Image, Suppr ne fait rien. Maj+Suppr et Ctrl+1 à 4 restent réservés à l'Expert.
+- **Fichiers machine (DST, PES…)** : le moteur ne coud que leurs points. Le mode Simple permet de les
+  regarder, de les lire et de les exporter ; il ne propose aucune retouche et explique pourquoi.
+
+## Défauts trouvés en chemin
+
+| Défaut | Correction |
+|---|---|
+| Un fichier machine ouvert en Simple affichait l'écran d'accueil vide | Propriété `StudioController::machineDesign`, prise en compte par le mode Simple |
+| L'avertissement « dépasse le cadre » ignorait les fichiers machine, en Expert aussi | `designHoopWarning` mesure les points importés |
+| Un rendu réaliste périmé cachait l'image source après un changement de vue | `ViewController::attachCanvas` vide les calques de l'ancien canevas |
+| Boucle de liaison sur `simulating` à la fermeture du lecteur | Vitesse Expert rendue en différé |
+
+## Vérifier
+
+```powershell
+cmake --build --preset msvc-release --target openstitch_v2_studio test_desktop_v2_studio_simple
+ctest --test-dir build/msvc -C Release -R desktop_v2_studio_simple --output-on-failure
+```
+
+Captures : `--open-panels simple`, `simple-creer`, `simple-image`, `simple-confirmer`,
+`simple-lecture`, `simple-texte`, `simple-prenom`, `simple-forme`, `simple-reduire`, `simple-tout`,
+avec `--screenshot` et `--window-size`. Les recettes d'une même liste s'exécutent dans l'ordre.
+
+Résultats du 22 décembre 2026 (Release, MSVC) :
+
+- `test_studio_simple` : 16 scénarios dans la vraie fenêtre avec les vrais contrôleurs, tous verts ;
+- `desktop_v2` : 30 tests sur 30 ;
+- suite complète : 3 200 sur 3 204. Les quatre échecs (`cli_errors_prefix`, `cli_info_json`,
+  `cli_digitize_json`, `cli_render_png`) existaient avant ce lot et ne touchent pas Studio ;
+- captures à 1000 × 640, 1366 × 768, 1440 × 900 et 1920 × 1080, plus le thème `abysse` : aucun
+  avertissement QML.
+
+## Limites
+
+- Aucun essai avec de vrais débutants, ni broderie physique, n'a été fait pour ce lot.
+- Une forme ajoutée sur une broderie existante arrive au centre du cadre, par-dessus le motif : il
+  faut la glisser à sa place.
+- Les pointes très fines (étoile) ne reçoivent pas de points : la broderie est un peu plus petite que
+  la forme demandée.

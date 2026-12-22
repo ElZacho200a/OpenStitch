@@ -103,7 +103,10 @@ int main(int argc, char** argv) {
              "Recette : ouvre ces panneaux avant --screenshot (liste séparée par des "
              "virgules : vue, fils, analyse, satin, fondu, points, tirage, applique, corriger, "
              "script, script-apercu (tout sélectionner puis aperçu du script), "
-             "inspecteur, preferences, avances, recherche:<texte> ; un seul panneau à la fois "
+             "inspecteur, preferences, avances, recherche:<texte>, simple (mode Simple), "
+             "simple-creer (puis création depuis l'image), simple-image, simple-confirmer, "
+             "simple-lecture, simple-texte, simple-prenom, simple-forme, simple-reduire, "
+             "simple-tout ; un seul panneau à la fois "
              "par groupe, le dernier gagne)"),
          QStringLiteral("liste")});
     parser.addOption({QStringLiteral("theme"),
@@ -272,6 +275,10 @@ int main(int argc, char** argv) {
     // la capture attend son résultat.
     [[maybe_unused]] bool recipeScriptPreview = false;
     bool recipeScriptPending = false;
+    // Recettes « simple… » (UX-NOVICE-01) : la capture attend le mode Simple et sa création.
+    // Exécutées l'une après l'autre, dans l'ordre de la liste.
+    int recipeSimpleQueued = 0;
+    int recipeSimpleDone = 0;
     if (parser.isSet(QStringLiteral("open-panels"))) {
         const auto names =
             parser.value(QStringLiteral("open-panels")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -290,6 +297,70 @@ int main(int argc, char** argv) {
         auto* digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
         for (const auto& raw : names) {
             const auto name = raw.trimmed().toLower();
+            if (name.startsWith(QStringLiteral("simple"))) {
+                window->setProperty("simpleMode", true);
+                auto* steps = new QTimer(&app);
+                steps->setInterval(100);
+                QObject::connect(
+                    steps, &QTimer::timeout, &app,
+                    [window, steps, name, &controller, &files, &imageTools, &regionTools,
+                     &recipeSimpleDone, rank = recipeSimpleQueued++, calm = 0,
+                     started = false]() mutable {
+                        if (rank != recipeSimpleDone) {
+                            return;
+                        }
+                        auto* space = window->findChild<QObject*>(QStringLiteral("simpleSpace"));
+                        if (space == nullptr || controller.busy() || files.busy() ||
+                            imageTools.busy() || regionTools.busy()) {
+                            calm = 0;
+                            return;
+                        }
+                        if (++calm < 5) {
+                            return;
+                        }
+                        if (!started) {
+                            started = true;
+                            calm = 0;
+                            QMetaObject::invokeMethod(space, "attachView");
+                            if (name == QStringLiteral("simple-creer")) {
+                                QMetaObject::invokeMethod(space, "create");
+                            } else if (name == QStringLiteral("simple-image")) {
+                                space->setProperty("requestedView", QStringLiteral("source"));
+                            } else if (name == QStringLiteral("simple-confirmer")) {
+                                space->setProperty("requestedView", QStringLiteral("source"));
+                                QMetaObject::invokeMethod(space, "requestCreate");
+                            } else if (name == QStringLiteral("simple-lecture")) {
+                                QMetaObject::invokeMethod(space, "startPlayback");
+                            } else if (name == QStringLiteral("simple-texte")) {
+                                QMetaObject::invokeMethod(space, "addText");
+                            } else if (name == QStringLiteral("simple-prenom")) {
+                                // Texte saisi puis appliqué, comme au clavier.
+                                QMetaObject::invokeMethod(space, "addText");
+                                auto* editorItem =
+                                    window->findChild<QObject*>(QStringLiteral("textCanvasEditor"));
+                                auto* input =
+                                    window->findChild<QObject*>(QStringLiteral("textCanvasInput"));
+                                if (editorItem != nullptr && input != nullptr) {
+                                    input->setProperty("text", QStringLiteral("Camille"));
+                                    QMetaObject::invokeMethod(editorItem, "apply");
+                                }
+                            } else if (name == QStringLiteral("simple-forme")) {
+                                QMetaObject::invokeMethod(space, "addShape",
+                                                          Q_ARG(QVariant, QStringLiteral("heart")));
+                            } else if (name == QStringLiteral("simple-reduire")) {
+                                QMetaObject::invokeMethod(space, "shrinkToHoop");
+                            } else if (name == QStringLiteral("simple-tout")) {
+                                QMetaObject::invokeMethod(space, "selectAll");
+                            }
+                            QMetaObject::invokeMethod(space, "fit");
+                            return;
+                        }
+                        steps->stop();
+                        ++recipeSimpleDone;
+                    });
+                steps->start();
+                continue;
+            }
             // Ouverture directe d'un espace (recette / capture) : « espace-segmentation », ...
             if (name.startsWith(QStringLiteral("espace-"))) {
                 if (auto* workspace = window->findChild<WorkspaceController*>()) {
@@ -550,7 +621,7 @@ int main(int argc, char** argv) {
                 canvas = window->findChild<GpuCanvas*>(); // canevas de l'espace courant
             }
             if (controller.busy() || imageTools.busy() || recipeAiPending || recipeScrollPending ||
-                recipeScriptPending) {
+                recipeScriptPending || recipeSimpleDone < recipeSimpleQueued) {
                 return;
             }
             // Recette --digitize-mode : la surcouche des gestes est un Canvas QML repeint au
