@@ -17,14 +17,14 @@ constexpr std::array<int, 8> DY{-1, -1, 0, 1, 1, 1, 0, -1};
 
 // Prédicat de Zhang-Suen pour un pixel allumé dont le voisinage est codé sur
 // 8 bits (bit k = voisin P(k+2), dans l'ordre DX/DY ci-dessus).
-constexpr bool deletable_code(unsigned code, int step) {
+constexpr bool deletable_code(unsigned code, int step, int min_neighbors) {
     std::array<int, 8> p{};
     int bsum = 0;
     for (int k = 0; k < 8; ++k) {
         p[static_cast<std::size_t>(k)] = static_cast<int>((code >> k) & 1u);
         bsum += p[static_cast<std::size_t>(k)];
     }
-    if (bsum < 2 || bsum > 6) {
+    if (bsum < min_neighbors || bsum > 6) {
         return false;
     }
     int a = 0; // transitions 0->1 dans la séquence p2..p9,p2
@@ -43,17 +43,21 @@ constexpr bool deletable_code(unsigned code, int step) {
     return p[0] * p[2] * p[6] == 0 && p[0] * p[4] * p[6] == 0;
 }
 
-constexpr std::array<std::array<bool, 256>, 2> make_tables() {
+constexpr std::array<std::array<bool, 256>, 2> make_tables(int min_neighbors) {
     std::array<std::array<bool, 256>, 2> t{};
     for (int step = 0; step < 2; ++step) {
         for (unsigned code = 0; code < 256; ++code) {
-            t[static_cast<std::size_t>(step)][code] = deletable_code(code, step);
+            t[static_cast<std::size_t>(step)][code] = deletable_code(code, step, min_neighbors);
         }
     }
     return t;
 }
 
-constexpr auto kDeletable = make_tables();
+constexpr auto kDeletable = make_tables(2);
+// Variante de Lü et Wang (1986) : 3 voisins au moins. Une diagonale de deux pixels d'épaisseur se
+// termine par un pixel à DEUX voisins contigus ; la règle d'origine l'efface à chaque passe et
+// ronge la branche par le bout tant que le reste de la forme n'est pas aminci.
+constexpr auto kDeletableKeepTips = make_tables(3);
 
 } // namespace
 
@@ -73,7 +77,7 @@ constexpr auto kDeletable = make_tables();
 // identique bit à bit à la version d'origine, indépendamment de l'ordre de
 // parcours du bord (vérifié contre l'implémentation de référence naïve dans
 // tests/unit/auto_satin/test_skeleton_equivalence.cpp).
-RasterMask thin_zhang_suen(const RasterMask& mask) {
+RasterMask thin_zhang_suen(const RasterMask& mask, bool keep_diagonal_tips) {
     const auto bytes = mask.pixels.size();
     const pipeline_profile::Scope profile(pipeline_profile::Stage::Skeleton, bytes, bytes);
     RasterMask out = mask;
@@ -127,7 +131,8 @@ RasterMask thin_zhang_suen(const RasterMask& mask) {
 
     std::vector<std::size_t> toClear;
     const auto pass = [&](int step) {
-        const auto& table = kDeletable[static_cast<std::size_t>(step)];
+        const auto& table =
+            (keep_diagonal_tips ? kDeletableKeepTips : kDeletable)[static_cast<std::size_t>(step)];
         toClear.clear();
         for (const std::size_t i : border) {
             if (table[code_of(i)]) {
@@ -171,6 +176,58 @@ RasterMask thin_zhang_suen(const RasterMask& mask) {
         const bool c0 = pass(0);
         const bool c1 = pass(1);
         changed = c0 || c1;
+    }
+
+    // La variante laisse les diagonales en escalier de deux pixels, dont la longueur mesurée est
+    // surestimée de moitié. Une marche (deux voisins perpendiculaires, voisinage d'un seul tenant)
+    // est retirée une par une, donc sans jamais couper la ligne ; un bout n'a pas cette forme.
+    if (keep_diagonal_tips) {
+        const auto redundant_step = [](unsigned code) {
+            const auto on = [&](int k) { return ((code >> (k & 7)) & 1u) != 0; };
+            bool corner = false;
+            for (int k = 0; k < 8; k += 2) { // bits pairs : voisins par une arête
+                corner = corner || (on(k) && on(k + 2));
+            }
+            if (!corner) {
+                return false;
+            }
+            // Composantes 8-connexes du voisinage : un coin entre deux voisins par arête allumés
+            // les relie déjà, qu'il soit allumé ou non.
+            int runs = 0;
+            for (int k = 0; k < 8; k += 2) {
+                const bool edge = on(k);
+                const bool diagonal = on(k + 1);
+                runs += !edge && diagonal && !on(k + 2) ? 1 : 0; // coin isolé
+                runs += edge && !diagonal && !on(k + 2) ? 1 : 0; // fin de suite sur une arête
+                runs += edge && diagonal && !on(k + 2) ? 1 : 0;  // fin de suite sur un coin
+            }
+            return runs == 1;
+        };
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = pidx(x, y);
+                if (g[i] && redundant_step(code_of(i))) {
+                    g[i] = 0;
+                }
+            }
+        }
+        // Bout double : un pixel dont les deux seuls voisins se touchent n'ajoute rien, mais le
+        // triangle passerait pour une petite boucle et le bout ne serait plus un bout libre.
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = pidx(x, y);
+                if (!g[i]) {
+                    continue;
+                }
+                const unsigned code = code_of(i);
+                for (int k = 0; k < 8; ++k) {
+                    if (code == ((1u << k) | (1u << ((k + 1) % 8)))) {
+                        g[i] = 0;
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     for (int y = 0; y < h; ++y) {

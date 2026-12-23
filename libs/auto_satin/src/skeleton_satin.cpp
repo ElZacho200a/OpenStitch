@@ -377,6 +377,91 @@ std::vector<Chain> build_chains(const SkeletonGraph& g, SkeletonSatinDiagnostics
     return chains;
 }
 
+// Longueur dont le bout `pts.back()` s'est couché vers un coin convexe : sur ce tronçon le rayon
+// inscrit tombe presque à zéro, aussi vite que vers un coin (sinus du demi-angle >= 0,55). Quand
+// l'amincissement n'a gardé qu'un des deux rayons d'un bout carré, il n'y a pas de fourche à
+// élaguer et l'axe finit en crochet : jusqu'à 0,97 mm hors de la ligne médiane d'un rectangle de
+// 2 mm tourné de 7°, avec un rayon local faux sur tout le crochet. Rend le nombre de points à ôter.
+std::size_t corner_hook_points(const std::vector<P2>& pts, const std::vector<double>& radii) {
+    constexpr double kCornerSlope = 0.55;
+    constexpr double kEndRadiusRatio = 0.35; // comme l'élagage des rayons de coin
+    if (pts.size() < 4 || radii.size() != pts.size()) {
+        return 0;
+    }
+    const std::size_t last = pts.size() - 1;
+    // Départ du crochet : le point où l'excès du rayon sur la pente d'un coin est maximal. Le long
+    // du crochet l'excès croît (pente de 0,71 pour un coin droit), sur le tronc il décroît.
+    std::size_t top = last;
+    double excess = 0.0;
+    double widest = radii[last];
+    for (std::size_t i = last; i-- > 0;) {
+        const double chord = detail::norm(pts[last] - pts[i]);
+        widest = std::max(widest, radii[i]);
+        if (chord > 3.0 * widest) {
+            break;
+        }
+        const double e = radii[i] - radii[last] - kCornerSlope * chord;
+        if (e > excess) {
+            excess = e;
+            top = i;
+        }
+    }
+    if (top == last || radii[last] > kEndRadiusRatio * radii[top] || excess < 0.05 * radii[top]) {
+        return 0;
+    }
+    // Il doit rester un vrai axe : au moins un rayon de long.
+    double rest = 0.0;
+    for (std::size_t i = 0; i < top; ++i) {
+        rest += detail::norm(pts[i + 1] - pts[i]);
+    }
+    return rest >= radii[top] ? last - top : 0;
+}
+
+void trim_corner_hooks(std::vector<Chain>& chains) {
+    for (Chain& c : chains) {
+        if (c.closed) {
+            continue;
+        }
+        const auto trim_back = [&]() {
+            const std::size_t n = corner_hook_points(c.points, c.radii);
+            c.points.resize(c.points.size() - n);
+            c.radii.resize(c.radii.size() - n);
+        };
+        if (c.free_end) {
+            trim_back();
+        }
+        if (c.free_start) {
+            std::reverse(c.points.begin(), c.points.end());
+            std::reverse(c.radii.begin(), c.radii.end());
+            trim_back();
+            std::reverse(c.points.begin(), c.points.end());
+            std::reverse(c.radii.begin(), c.radii.end());
+        }
+    }
+}
+
+// Un trou plus petit qu'un fil (diagonale de sa boîte <= 0,4 mm) ne peut pas être laissé ouvert
+// par une broderie, mais il suffit à dédoubler l'axe : une bande percée d'un trou de 0,2 mm
+// devenait quatre colonnes. Il est ignoré par le moteur ; la couverture se mesure sur la forme
+// d'origine. Rend le nombre de trous ôtés.
+constexpr double kPinholeUm = 400.0;
+
+int drop_pinholes(geometry::PathSet& region) {
+    return static_cast<int>(std::erase_if(region.holes, [](const geometry::Path& hole) {
+        if (hole.nodes.empty()) {
+            return true;
+        }
+        const geometry::Path flat = geometry::flatten_to_polygon(hole, Micrometers{20});
+        P2 lo = to_p2(flat.nodes.front().pos), hi = lo;
+        for (const auto& n : flat.nodes) {
+            const P2 q = to_p2(n.pos);
+            lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)};
+            hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)};
+        }
+        return detail::norm(hi - lo) <= kPinholeUm;
+    }));
+}
+
 // Axe synthétique d'une région compacte (squelette réduit à un point) : segment
 // droit porté par l'axe principal d'inertie, centré sur le centroïde, restreint à
 // la corde intérieure qui le contient et raccourci de 5 % à chaque bout (les bouts
@@ -893,33 +978,60 @@ std::optional<ChordInterval> clip_to_cell(const std::vector<Piece>& pieces, std:
         const double d = distance_to_site(pieces[own], q, hint);
         return !other_cell_closer(pieces, candidates, q, d - bias);
     };
-    if (!inside(0.0)) {
+    if (candidates.empty()) {
+        return ChordInterval{-tb, tf}; // aucune cellule voisine à portée
+    }
+    // Verdict au point t et longueur sur laquelle la corde reste à coup sûr dans la cellule.
+    // L'avance g de sa propre cellule sur la plus proche des autres varie au plus de 2 par unité
+    // de longueur (différence de deux distances, 1-lipschitziennes) : elle garantit g / 2. Les
+    // points de la marche ainsi couverts ne sont pas testés, les autres le sont à la même abscisse
+    // qu'un pas à pas complet : résultat identique, plusieurs fois moins de distances.
+    struct Margin {
+        bool inside{false};
+        double sure{0.0};
+    };
+    const auto margin = [&](double t, double wanted) {
+        const P2 q = p + u * t;
+        const double own_limit = distance_to_site(pieces[own], q, hint) - bias;
+        double nearest = own_limit + 2.0 * wanted + 1.0; // inutile de chercher plus loin
+        for (const std::size_t k : candidates) {
+            if (!pieces[k].tree.empty()) {
+                std::size_t unused = 0;
+                nearest_in_tree(pieces[k], 0, q, nearest, unused);
+            }
+        }
+        return Margin{!(nearest < own_limit), 0.5 * (nearest - own_limit) - 1e-3};
+    };
+    const Margin start = margin(0.0, std::max(tf, tb));
+    if (!start.inside) {
         return std::nullopt;
     }
     const auto limit = [&](double dir, double tmax) {
-        double good = 0.0;
         double t = 0.0;
+        double sure = start.sure;
         while (t < tmax) {
             const double nt = std::min(t + kStep, tmax);
-            if (!inside(dir * nt)) {
-                double lo = good;
-                double hi = nt;
-                for (int i = 0; i < kRefine; ++i) {
-                    const double mid = 0.5 * (lo + hi);
-                    (inside(dir * mid) ? lo : hi) = mid;
+            if (nt >= sure) {
+                const Margin m = margin(dir * nt, tmax - nt);
+                if (!m.inside) {
+                    double lo = t;
+                    double hi = nt;
+                    for (int i = 0; i < kRefine; ++i) {
+                        const double mid = 0.5 * (lo + hi);
+                        (inside(dir * mid) ? lo : hi) = mid;
+                    }
+                    return lo;
                 }
-                return lo;
+                sure = nt + m.sure;
             }
-            good = nt;
             t = nt;
         }
         return tmax;
     };
-    const double fwd = limit(1.0, std::max(0.0, raw.t_hi));
-    const double bwd = limit(-1.0, std::max(0.0, -raw.t_lo));
+    const double fwd = limit(1.0, tf);
+    const double bwd = limit(-1.0, tb);
     return ChordInterval{-bwd, fwd};
 }
-
 // Plus proche abscisse de l'axe pour un point (projection sur la polyligne).
 std::pair<double, double> project_on_axis(const Axis& axis, P2 q) {
     const auto& pts = axis.points();
@@ -981,12 +1093,13 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonSatinParameters
     const auto& a = p.analysis;
     key.insert(key.end(),
                {a.raster.pixel_size.value, a.raster.max_dimension, a.raster.margin_px,
-                a.cleanup.minimum_branch_length.value,
+                a.raster.keep_diagonal_tips ? 1 : 0, a.cleanup.minimum_branch_length.value,
                 bits(a.cleanup.minimum_length_to_radius_ratio), a.cleanup.maximum_iterations,
                 a.cleanup.max_protrusion.value, bits(a.cleanup.max_protrusion_to_radius),
-                a.thresholds.min_satin_width.value, a.thresholds.max_satin_width.value,
-                bits(a.thresholds.min_elongation), p.compact_axis ? 1 : 0, p.spacing.value,
-                p.min_thread_length.value, p.cell_overlap.value, bits(p.bend_threshold_deg)});
+                bits(a.cleanup.corner_ray_slope), a.thresholds.min_satin_width.value,
+                a.thresholds.max_satin_width.value, bits(a.thresholds.min_elongation),
+                p.compact_axis ? 1 : 0, p.spacing.value, p.min_thread_length.value,
+                p.cell_overlap.value, bits(p.bend_threshold_deg)});
     key.push_back(static_cast<std::int64_t>(p.strategy));
     key.push_back(p.sweep_auto_angle ? 1 : 0);
     key.push_back(bits(p.sweep_angle_rad));
@@ -1265,6 +1378,31 @@ void recover_micro_column(const geometry::PathSet& region, const SkeletonSatinPa
     result.diagnostics.messages.push_back(kMicroSatinMessage);
 }
 
+// Relance `generate` sur la région privée de ses trous d'épingle ; rien si elle n'en a pas.
+std::optional<Result<SkeletonSatinResult>>
+without_pinholes(const geometry::PathSet& region, const SkeletonSatinParameters& params,
+                 Result<SkeletonSatinResult> (*generate)(const geometry::PathSet&,
+                                                         const SkeletonSatinParameters&)) {
+    if (region.holes.empty()) {
+        return std::nullopt;
+    }
+    geometry::PathSet filled = region;
+    const int dropped = drop_pinholes(filled);
+    if (dropped == 0) {
+        return std::nullopt;
+    }
+    auto options = params;
+    options.measure_coverage = false;
+    auto result = generate(filled, options);
+    if (result) {
+        result->diagnostics.ignored_pinholes = dropped;
+        if (params.measure_coverage) {
+            detail::measure_coverage(region, *result);
+        }
+    }
+    return result;
+}
+
 // Fin commune des méthodes à axe : à partir des chaînes d'axe (squelette raster ou axe médian
 // vectoriel), coupe aux coudes, guides, échantillonnage des traversées, cellules, éventails,
 // croisements et couverture. Les chaînes décrivent seulement l'axe et son rayon ; tout le reste
@@ -1275,6 +1413,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
                                                SkeletonSatinResult result) {
     auto& diag = result.diagnostics;
     const std::vector<Poly> polys = detail::region_polys(region);
+    trim_corner_hooks(chains);
     if (chains.empty() && params.compact_axis) {
         if (auto synthetic = synthetic_compact_chain(region, polys)) {
             chains.push_back(std::move(*synthetic));
@@ -1369,7 +1508,17 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
     }
     diag.pieces = static_cast<int>(pieces.size());
 
-    // Guides : projetés sur chaque chaîne assez proche.
+    // Guides : un guide n'agit que sur SA branche, la plus proche (les autres seulement si l'ancre
+    // est à égale distance, au cœur d'une jonction). Appliqué à toute chaîne à portée, un guide
+    // posé sur le fût d'un T près de la barre inclinait aussi la barre entière.
+    constexpr double kGuideTieUm = 50.0;
+    std::vector<double> guideNearest(params.guides.size(), std::numeric_limits<double>::max());
+    for (const Axis& axis : chainAxes) {
+        for (std::size_t gi = 0; !axis.empty() && gi < params.guides.size(); ++gi) {
+            guideNearest[gi] = std::min(
+                guideNearest[gi], project_on_axis(axis, to_p2(params.guides[gi].anchor)).second);
+        }
+    }
     std::vector<char> guideUsed(params.guides.size(), 0);
     std::vector<OrientationKeys> chainKeys(chains.size());
     for (std::size_t ci = 0; ci < chains.size(); ++ci) {
@@ -1389,7 +1538,7 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
         std::vector<std::pair<double, std::size_t>> hits;
         for (std::size_t gi = 0; gi < params.guides.size(); ++gi) {
             const auto [s, d] = project_on_axis(axis, to_p2(params.guides[gi].anchor));
-            if (d <= reach) {
+            if (d <= reach && d <= guideNearest[gi] + kGuideTieUm) {
                 hits.push_back({s, gi});
                 guideUsed[gi] = 1;
             }
@@ -1495,6 +1644,9 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
 Result<SkeletonSatinResult>
 generate_skeleton_satin_uncached(const geometry::PathSet& region,
                                  const SkeletonSatinParameters& params) {
+    if (auto without = without_pinholes(region, params, generate_skeleton_satin_uncached)) {
+        return std::move(*without);
+    }
     SkeletonSatinResult result;
     auto& diag = result.diagnostics;
     if (params.spacing.value < 50) {
@@ -1531,8 +1683,13 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
         return result;
     }
 
-    std::vector<Chain> chains = build_chains(graph, diag);
-    for (auto& c : recover_cycles(analysis->debug, graph, chains)) {
+    // Les cycles perdus se cherchent contre le graphe non fusionné : l'arête contractée entre deux
+    // jonctions voisines ne doit pas revenir comme un arc oublié.
+    SkeletonSatinDiagnostics unmerged;
+    auto cycles = recover_cycles(analysis->debug, graph, build_chains(graph, unmerged));
+    std::vector<Chain> chains =
+        build_chains(merge_close_junctions(compress_continuations(graph)), diag);
+    for (auto& c : cycles) {
         chains.push_back(std::move(c));
     }
     return finish_from_chains(region, params, std::move(chains), std::move(result));
@@ -1543,6 +1700,9 @@ Result<SkeletonSatinResult> generate_medial_axis_satin(const geometry::PathSet& 
     // Les courbes sont aplaties (50 µm, comme la génération de points) : le diagramme de
     // Voronoï ne traite que des segments.
     const geometry::PathSet region = geometry::flatten_to_polygon(curved, Micrometers{50});
+    if (auto without = without_pinholes(region, params, generate_medial_axis_satin)) {
+        return std::move(*without);
+    }
     SkeletonSatinResult result;
     if (params.spacing.value < 50) {
         return std::unexpected(
@@ -1560,7 +1720,8 @@ Result<SkeletonSatinResult> generate_medial_axis_satin(const geometry::PathSet& 
     // sont d'abord recousues en arêtes entières, comme celles du squelette raster.
     const GraphCleanupResult cleaned =
         prune_graph(compress_continuations(medial->graph), params.analysis.cleanup);
-    std::vector<Chain> chains = build_chains(cleaned.graph, result.diagnostics);
+    std::vector<Chain> chains = build_chains(
+        merge_close_junctions(compress_continuations(cleaned.graph)), result.diagnostics);
     for (const auto& loop : medial->loops) {
         Chain chain;
         chain.closed = true;
