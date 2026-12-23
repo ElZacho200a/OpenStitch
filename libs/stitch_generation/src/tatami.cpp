@@ -154,30 +154,62 @@ public:
     explicit EdgeIndex(const std::vector<std::vector<PointD>>& polys) : polyCount_(polys.size()) {
         double minY = std::numeric_limits<double>::max();
         double maxY = std::numeric_limits<double>::lowest();
+        double climb = 0.0; // somme des |dy| : hauteur totale parcourue par le contour
         for (std::size_t p = 0; p < polys.size(); ++p) {
             const auto& poly = polys[p];
             const std::size_t n = poly.size();
             for (std::size_t k = 0; k < n; ++k) {
-                edges_.push_back({poly[k], poly[(k + 1) % n], p});
-                minY = std::min(minY, poly[k].y);
-                maxY = std::max(maxY, poly[k].y);
+                const PointD c = poly[k];
+                const PointD d = poly[(k + 1) % n];
+                edges_.push_back({c, d, p});
+                minY = std::min(minY, c.y);
+                maxY = std::max(maxY, c.y);
+                climb += std::abs(d.y - c.y);
             }
         }
-        stamp_.assign(edges_.size(), 0);
         if (edges_.empty()) {
             return;
         }
         minY_ = minY;
         const double span = maxY - minY;
-        bandCount_ = std::clamp(
-            static_cast<int>(std::sqrt(static_cast<double>(edges_.size())) * 2.0), 1, 4096);
+        // Une requête ponctuelle lit au moins les `climb / span` arêtes qui croisent son y. Avec ce
+        // nombre de bandes elle en lit au plus environ un quart de trop, et l'index garde au plus
+        // de l'ordre de 5 entrées par arête.
+        const double wanted =
+            climb > 0.0 ? 4.0 * static_cast<double>(edges_.size()) * span / climb : 1.0;
+        bandCount_ = static_cast<int>(std::clamp(wanted, 1.0, 65536.0));
         bandH_ = span > 0.0 ? span / bandCount_ : 1.0;
-        bands_.assign(static_cast<std::size_t>(bandCount_), {});
+
+        // Entrées rangées bande par bande : d'abord les arêtes déjà ouvertes dans une bande plus
+        // basse, puis (à partir de `first_`) celles qui commencent ici.
+        const auto bands = static_cast<std::size_t>(bandCount_);
+        std::vector<std::pair<int, int>> range(edges_.size());
+        begin_.assign(bands + 1, 0);
+        std::vector<std::uint32_t> opened(bands, 0);
         for (std::size_t e = 0; e < edges_.size(); ++e) {
-            const double y0 = std::min(edges_[e].c.y, edges_[e].d.y) - kMargin;
-            const double y1 = std::max(edges_[e].c.y, edges_[e].d.y) + kMargin;
-            for (int b = band(y0); b <= band(y1); ++b) {
-                bands_[static_cast<std::size_t>(b)].push_back(static_cast<std::uint32_t>(e));
+            const auto [lo, hi] = std::minmax(edges_[e].c.y, edges_[e].d.y);
+            range[e] = {band(lo - kMargin), band(hi + kMargin)};
+            for (int b = range[e].first; b <= range[e].second; ++b) {
+                ++begin_[static_cast<std::size_t>(b) + 1];
+            }
+            ++opened[static_cast<std::size_t>(range[e].first)];
+        }
+        for (std::size_t b = 0; b < bands; ++b) {
+            begin_[b + 1] += begin_[b];
+        }
+        first_.resize(bands);
+        std::vector<std::uint32_t> nextOld(begin_.begin(), begin_.end() - 1);
+        std::vector<std::uint32_t> nextNew(bands);
+        for (std::size_t b = 0; b < bands; ++b) {
+            first_[b] = begin_[b + 1] - opened[b];
+            nextNew[b] = first_[b];
+        }
+        entries_.resize(begin_[bands]);
+        for (std::size_t e = 0; e < edges_.size(); ++e) {
+            entries_[nextNew[static_cast<std::size_t>(range[e].first)]++] =
+                static_cast<std::uint32_t>(e);
+            for (int b = range[e].first + 1; b <= range[e].second; ++b) {
+                entries_[nextOld[static_cast<std::size_t>(b)]++] = static_cast<std::uint32_t>(e);
             }
         }
     }
@@ -191,18 +223,12 @@ public:
         if (edges_.empty()) {
             return;
         }
-        ++generation_;
-        if (generation_ == 0) { // dÃ©bordement du compteur : rÃ©initialise les marques
-            std::fill(stamp_.begin(), stamp_.end(), 0u);
-            generation_ = 1;
-        }
-        const int b1 = band(y1);
-        for (int b = band(y0); b <= b1; ++b) {
-            for (const std::uint32_t e : bands_[static_cast<std::size_t>(b)]) {
-                if (stamp_[e] != generation_) {
-                    stamp_[e] = generation_;
-                    f(edges_[e]);
-                }
+        const auto b0 = static_cast<std::size_t>(band(y0));
+        const auto b1 = static_cast<std::size_t>(band(y1));
+        for (std::size_t b = b0; b <= b1; ++b) {
+            // Au-delà de la première bande, les arêtes déjà ouvertes ont été vues plus bas.
+            for (std::uint32_t k = b == b0 ? begin_[b] : first_[b]; k < begin_[b + 1]; ++k) {
+                f(edges_[entries_[k]]);
             }
         }
     }
@@ -220,12 +246,12 @@ private:
 
     std::size_t polyCount_{0};
     std::vector<Edge> edges_;
-    std::vector<std::vector<std::uint32_t>> bands_;
+    std::vector<std::uint32_t> entries_; // indices d'arêtes, bande par bande
+    std::vector<std::uint32_t> begin_;   // début de chaque bande dans `entries_`, puis la fin
+    std::vector<std::uint32_t> first_;   // première entrée qui commence dans la bande
     double minY_{0.0};
     double bandH_{1.0};
     int bandCount_{1};
-    mutable std::vector<std::uint32_t> stamp_;
-    mutable std::uint32_t generation_{0};
 };
 
 // p est-il dans la rÃ©gion = dans l'extÃ©rieur ET hors de tous les trous ?
@@ -251,7 +277,21 @@ bool in_region(const EdgeIndex& index, PointD p) {
         parity.resize(index.poly_count(), 0);
     }
     touched.clear();
+    // Une arête à plus d'1 µm en y ou à gauche n'agit ni sur le bord (0,01 µm) ni sur la parité ;
+    // à droite, elle bascule la parité si elle croise le y du point, sans calcul d'intersection.
+    constexpr double kFar = 1.0;
     index.for_edges(p.y, p.y, [&](const EdgeIndex::Edge& e) {
+        const auto [yLo, yHi] = std::minmax(e.c.y, e.d.y);
+        if (p.y < yLo - kFar || p.y > yHi + kFar || std::max(e.c.x, e.d.x) < p.x - kFar) {
+            return;
+        }
+        if (std::min(e.c.x, e.d.x) > p.x + kFar) {
+            if ((e.d.y > p.y) != (e.c.y > p.y)) {
+                parity[e.poly] = static_cast<char>(!parity[e.poly]);
+                touched.push_back(e.poly);
+            }
+            return;
+        }
         if (point_seg_dist2(p, e.c, e.d) < kEps2) {
             onBoundary = true;
         }
