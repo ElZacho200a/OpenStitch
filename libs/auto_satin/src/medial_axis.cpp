@@ -12,8 +12,10 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -22,6 +24,9 @@
 #include <boost/polygon/voronoi.hpp>
 
 #include "geometry_detail.hpp"
+#include "openstitch/geometry/boolean.hpp"
+#include "openstitch/geometry/offset.hpp"
+#include "openstitch/geometry/simplify.hpp"
 
 namespace openstitch::auto_satin::detail {
 
@@ -35,6 +40,9 @@ constexpr std::size_t kMaxSegments = 6000;
 // Sous ce rayon inscrit (µm), un sommet de Voronoï est SUR le contour : c'est le pied d'un rayon
 // vers un coin convexe, pas un point de l'axe médian.
 constexpr double kMinRadiusUm = 0.75;
+// Chute du rayon par unité de longueur (sinus du demi-angle) à partir de laquelle un coin n'est pas
+// une pointe : même valeur que `GraphCleanupParameters::corner_ray_slope` du moteur (environ 53°).
+constexpr double kCornerRaySlope = 0.45;
 constexpr double kParabolaToleranceUm = 8.0;
 constexpr int kMaxParabolaSamples = 128;
 
@@ -128,24 +136,40 @@ bool segments_conflict(const BoostSegment& a, const BoostSegment& b) {
            (d3 == 0 && on_segment_bbox(b, a.low())) || (d4 == 0 && on_segment_bbox(b, a.high()));
 }
 
-// --- Arêtes de l'axe -------------------------------------------------------------------------
-
-struct AxisEdge {
-    int a{-1}; // noeud (après fusion des sommets confondus)
-    int b{-1};
-    std::vector<Vec2um> points;
-    std::vector<double> radii;
-};
-
-Vec2um to_um(Pt p) {
-    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
+// Première paire (dans l'ordre lexicographique) de segments en conflit. Balayage selon x : un
+// segment n'est comparé qu'à ceux dont l'intervalle en x recouvre le sien (l'examen de toutes les
+// paires coûtait 18 millions de tests pour 6000 segments).
+std::optional<std::pair<std::size_t, std::size_t>>
+first_conflict(const std::vector<BoostSegment>& segments) {
+    std::vector<std::size_t> order(segments.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    const auto lo = [&](std::size_t i) {
+        return std::min(segments[i].low().x(), segments[i].high().x());
+    };
+    const auto hi = [&](std::size_t i) {
+        return std::max(segments[i].low().x(), segments[i].high().x());
+    };
+    std::stable_sort(order.begin(), order.end(),
+                     [&](std::size_t a, std::size_t b) { return lo(a) < lo(b); });
+    std::optional<std::pair<std::size_t, std::size_t>> best;
+    std::vector<std::size_t> active;
+    for (const std::size_t i : order) {
+        std::erase_if(active, [&](std::size_t j) { return hi(j) < lo(i); });
+        for (const std::size_t j : active) {
+            const auto pair = std::minmax(i, j);
+            const std::pair<std::size_t, std::size_t> key{pair.first, pair.second};
+            if ((!best || key < *best) &&
+                segments_conflict(segments[key.first], segments[key.second])) {
+                best = key;
+            }
+        }
+        active.push_back(i);
+    }
+    return best;
 }
 
-} // namespace
-
-Result<MedialAxisGraph> build_medial_axis_graph(const geometry::PathSet& region) {
-    // Segments du contour (extérieur et trous), sans doublons consécutifs.
+// Segments du contour (extérieur et trous), sans doublons consécutifs.
+std::vector<BoostSegment> contour_segments(const std::vector<geometry::PathSet>& regions) {
     std::vector<BoostSegment> segments;
     const auto add_polygon = [&](const geometry::Path& path) {
         std::vector<bp::point_data<int>> pts;
@@ -166,35 +190,143 @@ Result<MedialAxisGraph> build_medial_axis_graph(const geometry::PathSet& region)
             segments.emplace_back(pts[i], pts[(i + 1) % pts.size()]);
         }
     };
-    add_polygon(region.outer);
-    for (const auto& h : region.holes) {
-        add_polygon(h);
+    for (const auto& region : regions) {
+        add_polygon(region.outer);
+        for (const auto& h : region.holes) {
+            add_polygon(h);
+        }
     }
+    return segments;
+}
+
+// Copie du contour débarrassée du détail que l'axe ne doit pas suivre. Un contour très détaillé
+// (numérisation d'image, tracé à main levée) porte un rameau par ondulation : une bande de 4 mm
+// ondulée de ± 20 µm donnait 63 colonnes. Tolérance : 1/50 de la largeur moyenne, entre 5 et 50 µm
+// (la moitié du pas DST). Les traversées restent mesurées sur le contour exact.
+geometry::PathSet simplified_contour(const geometry::PathSet& region) {
+    double perimeter = 0.0;
+    const auto measure = [&](const geometry::Path& path) {
+        for (std::size_t i = 0; i < path.nodes.size(); ++i) {
+            perimeter += length_um(path.nodes[(i + 1) % path.nodes.size()].pos - path.nodes[i].pos);
+        }
+    };
+    // Périmètre d'un contour déjà lissé : l'ondulation l'allonge et ferait croire à une forme fine.
+    measure(geometry::simplify(region.outer, Micrometers{50}));
+    for (const auto& h : region.holes) {
+        measure(geometry::simplify(h, Micrometers{50}));
+    }
+    if (!(perimeter > 0.0)) {
+        return region;
+    }
+    const double width = 2.0 * geometry::path_set_area_um2(region) / perimeter;
+    const Micrometers tolerance{static_cast<std::int32_t>(std::clamp(width / 50.0, 5.0, 50.0))};
+    geometry::PathSet out;
+    out.outer = geometry::simplify(region.outer, tolerance);
+    for (const auto& h : region.holes) {
+        out.holes.push_back(geometry::simplify(h, tolerance));
+    }
+    return out;
+}
+
+// Contour qui se touche ou fait une boucle minuscule (sommet posé sur une arête, arrondi au
+// micromètre, simplification) : l'union le découpe en morceaux sans conflit. Accepté seulement si
+// la surface ne change pas de plus de 1 % ; un vrai croisement (nœud papillon) reste refusé.
+std::optional<std::vector<geometry::PathSet>> repaired_contour(const geometry::PathSet& region) {
+    double signedArea = std::abs(geometry::signed_area_um2(region.outer));
+    for (const auto& h : region.holes) {
+        signedArea -= std::abs(geometry::signed_area_um2(h));
+    }
+    auto pieces = geometry::union_polygons({region});
+    if (!pieces || pieces->empty() || !(signedArea > 0.0)) {
+        return std::nullopt;
+    }
+    if (first_conflict(contour_segments(*pieces))) {
+        // L'union garde un sommet posé sur une arête : un retrait de 2 µm ouvre le contact.
+        std::vector<geometry::PathSet> opened;
+        for (const auto& piece : *pieces) {
+            auto inset = geometry::inset_path_set(piece, Micrometers{2});
+            if (!inset) {
+                return std::nullopt;
+            }
+            std::move(inset->begin(), inset->end(), std::back_inserter(opened));
+        }
+        *pieces = std::move(opened);
+    }
+    double area = 0.0;
+    for (const auto& p : *pieces) {
+        area += geometry::path_set_area_um2(p);
+    }
+    if (std::abs(area - signedArea) > 0.01 * signedArea) {
+        return std::nullopt;
+    }
+    return std::move(*pieces);
+}
+
+// --- Arêtes de l'axe -------------------------------------------------------------------------
+
+struct AxisEdge {
+    int a{-1}; // noeud (après fusion des sommets confondus)
+    int b{-1};
+    std::vector<Vec2um> points;
+    std::vector<double> radii;
+};
+
+Vec2um to_um(Pt p) {
+    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
+                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
+}
+
+} // namespace
+
+Result<MedialAxisGraph> build_medial_axis_graph(const geometry::PathSet& region) {
     MedialAxisGraph out;
+    // Du plus fidèle au plus tolérant : contour allégé, contour exact (une simplification peut
+    // créer un contact dans un étranglement), contour réparé.
+    std::vector<geometry::PathSet> regions{simplified_contour(region)};
+    std::vector<BoostSegment> segments = contour_segments(regions);
+    const auto too_complex = [&]() {
+        return Error{ErrorCategory::OperationImpossible,
+                     "axe médian vectoriel : contour trop complexe (" +
+                         std::to_string(segments.size()) + " segments, maximum " +
+                         std::to_string(kMaxSegments) + ")"};
+    };
     if (segments.empty()) {
         return out;
     }
     if (segments.size() > kMaxSegments) {
-        return std::unexpected(Error{ErrorCategory::OperationImpossible,
-                                     "axe médian vectoriel : contour trop complexe (" +
-                                         std::to_string(segments.size()) + " segments, maximum " +
-                                         std::to_string(kMaxSegments) + ")"});
+        return std::unexpected(too_complex());
     }
-    for (std::size_t i = 0; i < segments.size(); ++i) {
-        for (std::size_t j = i + 1; j < segments.size(); ++j) {
-            if (segments_conflict(segments[i], segments[j])) {
+    if (first_conflict(segments)) {
+        regions = {region};
+        segments = contour_segments(regions);
+        if (segments.size() > kMaxSegments) {
+            return std::unexpected(too_complex());
+        }
+        if (const auto conflict = first_conflict(segments)) {
+            if (auto pieces = repaired_contour(region)) {
+                regions = std::move(*pieces);
+                segments = contour_segments(regions);
+            }
+            if (segments.size() > kMaxSegments) {
+                return std::unexpected(too_complex());
+            }
+            if (first_conflict(segments)) {
                 return std::unexpected(
                     Error{ErrorCategory::OperationImpossible,
                           "axe médian vectoriel : le contour se coupe lui-même (segments " +
-                              std::to_string(i) + " et " + std::to_string(j) + ")"});
+                              std::to_string(conflict->first) + " et " +
+                              std::to_string(conflict->second) + ")"});
             }
         }
     }
-
     VoronoiDiagram vd;
     bp::construct_voronoi(segments.begin(), segments.end(), &vd);
 
-    const std::vector<Poly> polys = region_polys(region);
+    std::vector<std::vector<Poly>> polys;
+    polys.reserve(regions.size());
+    for (const auto& r : regions) {
+        polys.push_back(region_polys(r));
+    }
     const auto site_of = [&](const VoronoiDiagram::cell_type& cell) {
         const BoostSegment& seg = segments[cell.source_index()];
         Site s;
@@ -245,7 +377,12 @@ Result<MedialAxisGraph> build_medial_axis_graph(const geometry::PathSet& region)
         const double r0 = distance_to(siteA, v0);
         const double r1 = distance_to(siteA, v1);
         if (r0 < kMinRadiusUm || r1 < kMinRadiusUm) {
-            continue; // rayon vers un coin convexe
+            // Rayon vers un coin convexe : écarté si le coin est franc (le tronc prolongé jusqu'au
+            // bord le couvre), gardé s'il est effilé : c'est alors une pointe, donc une branche.
+            const double length = std::hypot(v1.x - v0.x, v1.y - v0.y);
+            if (std::max(r0, r1) < kMinRadiusUm || std::abs(r1 - r0) >= kCornerRaySlope * length) {
+                continue;
+            }
         }
 
         std::vector<Pt> samples;
@@ -305,7 +442,9 @@ Result<MedialAxisGraph> build_medial_axis_graph(const geometry::PathSet& region)
 
         const Pt mid = samples[samples.size() / 2];
         const Pt probe = parabola ? mid : Pt{(v0.x + v1.x) / 2.0, (v0.y + v1.y) / 2.0};
-        if (!in_region(polys, P2{probe.x, probe.y})) {
+        if (std::none_of(polys.begin(), polys.end(), [&](const std::vector<Poly>& p) {
+                return in_region(p, P2{probe.x, probe.y});
+            })) {
             continue; // axe extérieur, ou dans un trou
         }
 

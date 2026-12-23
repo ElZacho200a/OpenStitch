@@ -126,8 +126,12 @@ TEST_CASE("elagage du moteur : un rameau de coin droit ou obtus reste retire") {
     // Un coin droit depasse du disque de la jonction d'au plus (sqrt2 - 1) rJ = 414 µm.
     // h = 1100 + 300 - 1000 = 400 : rameau de coin, retire comme avant.
     CHECK(prune_graph(make_tee(1'000, 1'100, 300), cleanup).graph.edges.size() == 2);
-    // h = 1130 + 300 - 1000 = 430 : au-dela de la borne du coin droit, garde.
-    CHECK(prune_graph(make_tee(1'000, 1'130, 300), cleanup).graph.edges.size() == 3);
+    // h = 430, au-dela de la borne du coin droit, mais le rayon chute de 0,62 par µm (coin
+    // d'environ 76 degres) : c'est encore un rayon vers un coin, pas un bras. Garde avant
+    // corner_ray_slope, il faisait devier l'axe d'une croix inclinee vers ses coins.
+    CHECK(prune_graph(make_tee(1'000, 1'130, 300), cleanup).graph.edges.size() == 2);
+    // Chute de 0,43 par µm : pointe effilee, donc une branche ; gardee.
+    CHECK(prune_graph(make_tee(1'000, 1'400, 400), cleanup).graph.edges.size() == 3);
     // Reglages historiques (sans elagage borne) : comportement inchange.
     CHECK(prune_graph(make_tee(1'000, 1'200, 800), GraphCleanupParameters{}).graph.edges.size() ==
           2);
@@ -308,4 +312,65 @@ TEST_CASE(
         stableTotal += b->columns.size();
     }
     CHECK(stableTotal < legacyTotal);
+}
+
+TEST_CASE("fusion des jonctions : arete courte contractee, arete longue gardee") {
+    // Deux jonctions de rayon 1000 separees de `gap`, deux branches chacune.
+    const auto twin = [](double gap) {
+        SkeletonGraph g = make_tee(1'000, 20'000, 1'000);
+        SkeletonNode k = g.nodes[0];
+        k.id = 4;
+        k.position = um(gap, 0);
+        SkeletonNode tip = g.nodes[3];
+        tip.id = 5;
+        tip.position = um(gap, -20'000);
+        g.nodes.push_back(k);
+        g.nodes.push_back(tip);
+        g.edges[0].from = 4; // la branche +x part de la seconde jonction
+        g.edges[0].centerline = {um(gap, 0), um(20'000, 0)};
+        SkeletonEdge link = g.edges[0];
+        link.id = 3;
+        link.from = 0;
+        link.to = 4;
+        link.centerline = {um(0, 0), um(gap, 0)};
+        link.length_um = gap;
+        SkeletonEdge down = link;
+        down.id = 4;
+        down.from = 4;
+        down.to = 5;
+        down.centerline = {um(gap, 0), um(gap, -20'000)};
+        down.length_um = 20'000;
+        g.edges.push_back(link);
+        g.edges.push_back(down);
+        return g;
+    };
+    const auto merged = merge_close_junctions(twin(400));
+    CHECK(merged.edges.size() == 4);
+    CHECK(merged.nodes.size() == 5);
+    for (const auto& e : merged.edges) {
+        // Toutes les branches partent du milieu de l'arete contractee, listes synchrones.
+        CHECK((e.centerline.front() == um(200, 0) || e.centerline.back() == um(200, 0)));
+        CHECK(e.centerline.size() == e.local_radii_um.size());
+    }
+    CHECK(merge_close_junctions(twin(600)).edges.size() == 5); // > 0,5 r : deux jonctions
+}
+
+TEST_CASE("trous d'epingle : comptes dans les diagnostics") {
+    const auto square = [](double x0, double y0, double x1, double y1) {
+        geometry::Path p;
+        p.closed = true;
+        for (const auto& q : {um(x0, y0), um(x1, y0), um(x1, y1), um(x0, y1)}) {
+            p.nodes.push_back({q, geometry::NodeType::Corner, std::nullopt, std::nullopt});
+        }
+        return p;
+    };
+    geometry::PathSet r;
+    r.outer = square(0, 0, 30'000, 4'000);
+    r.holes.push_back(square(14'900, 1'900, 15'100, 2'100));
+    const auto a = generate_skeleton_satin(r, {});
+    const auto b = generate_medial_axis_satin(r, {});
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    CHECK(a->diagnostics.ignored_pinholes == 1);
+    CHECK(b->diagnostics.ignored_pinholes == 1);
 }

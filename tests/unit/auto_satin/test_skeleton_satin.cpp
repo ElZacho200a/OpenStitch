@@ -169,9 +169,11 @@ TEST_CASE("echantillonnage: rectangle, traversees perpendiculaires et pas reguli
     // Couverture des bouts : le prolongement atteint presque le bord.
     CHECK(res.samples.front().p.x < -9900.0);
     CHECK(res.samples.back().p.x > 9900.0);
-    // Pas régulier sur l'axe droit (g' = 0, σ = ±1) : h = ρ.
-    for (std::size_t i = 1; i + 1 < res.samples.size(); ++i) {
-        CHECK(res.samples[i].s - res.samples[i - 1].s == Approx(400.0).margin(1.0));
+    // Pas régulier sur l'axe droit (g' = 0, σ = ±1) : h = ρ, au reste de fin de colonne près, qui
+    // est réparti sur les douze derniers intervalles (dernier compris).
+    for (std::size_t i = 1; i < res.samples.size(); ++i) {
+        const double margin = i + 13 < res.samples.size() ? 1.0 : 20.0;
+        CHECK(res.samples[i].s - res.samples[i - 1].s == Approx(400.0).margin(margin));
     }
 }
 
@@ -435,7 +437,8 @@ TEST_CASE("pipeline: planchers de couverture et recouvrement borne sur le corpus
         {"notch", 0.990, 1},
         {"pinch", 0.990, 1},
         {"trident", 0.980, 3},
-        {"star5", 0.990, 7},
+        // star5 : 7 colonnes dont 2 micro-colonnes avant la fusion des jonctions voisines.
+        {"star5", 0.990, 5},
         {"asymmetric_star", 0.985, 7},
         // comb, deep_recursive : le bout de barre (comb) et le haut du fut (deep_recursive)
         // au-dela de la premiere jonction sont des colonnes depuis le 2026-12-01 (avant :
@@ -467,15 +470,16 @@ TEST_CASE("pipeline: planchers de couverture et recouvrement borne sur le corpus
     }
 }
 
-TEST_CASE("pipeline: limite connue, les bras larges (blocs) ne sont pas couverts",
+TEST_CASE("pipeline: les bras larges d'un U profond sont couverts tous les deux",
           "[skeleton_satin]") {
-    // deep_channel : un U dont les bras font 16 mm de large. Ce ne sont pas des
-    // rubans : l'élagage du squelette retire leurs branches courtes. Le moteur ne les
-    // couvre donc pas ; l'éligibilité doit refuser cette forme (voir RD-PAT-004).
+    // deep_channel : un U dont les bras font 16 mm de large. Le bras droit restait nu (65 % de
+    // couverture) : l'amincissement de Zhang-Suen rongeait sa branche en diagonale par le bout
+    // avant tout élagage. Couvrir n'est pas conseiller : des points de 16 mm restent du ressort de
+    // l'éligibilité (RD-PAT-004).
     const auto region = as::make_shape("deep_channel");
     REQUIRE(region.has_value());
     const auto res = run(*region);
-    CHECK(coverage_of(*region, res) < 0.80);
+    CHECK(coverage_of(*region, res) >= 0.97);
 }
 
 TEST_CASE("pipeline: formes compactes refusees avec un message explicite", "[skeleton_satin]") {
@@ -595,14 +599,14 @@ TEST_CASE("couverture estimee : concorde avec la mesure independante par grille"
         CHECK(res->diagnostics.overlap_ratio >= res->diagnostics.coverage_ratio - 1e-9);
         CHECK(res->diagnostics.uncovered_area_mm2 >= 0.0);
     }
-    // deep_channel : la couverture manquante est rapportée, pas seulement observée en test.
+    // La couverture manquante est rapportée, pas seulement observée en test.
     as::SkeletonSatinParameters prm;
     prm.measure_coverage = true;
-    const auto region = as::make_shape("deep_channel");
+    const auto region = as::make_shape("polygonal_cut_fixture");
     const auto res = as::generate_skeleton_satin(*region, prm);
     REQUIRE(res.has_value());
-    CHECK(res->diagnostics.coverage_ratio < 0.80);
-    CHECK(res->diagnostics.uncovered_area_mm2 > 50.0);
+    CHECK(res->diagnostics.coverage_ratio < 0.995);
+    CHECK(res->diagnostics.uncovered_area_mm2 > 5.0);
 }
 
 TEST_CASE("couverture estimee : non calculee par defaut", "[skeleton_satin]") {
@@ -681,7 +685,9 @@ TEST_CASE("pipeline: axe compact synthetique, disque couvert en cordes parallele
         REQUIRE(gen.has_value());
         REQUIRE(gen->columns.size() == 1);
         CHECK(coverage_of(*region, *gen) >= 0.9);
-        CHECK_FALSE(gen->diagnostics.messages.empty());
+        // petal a un vrai axe court depuis l'amincissement qui garde les bouts ; les disques
+        // passent par l'axe synthetique, annonce par un message.
+        CHECK(gen->diagnostics.messages.empty() == (std::string(name) == "petal"));
 
         // Deterministe.
         const auto again = as::generate_skeleton_satin(*region, params);

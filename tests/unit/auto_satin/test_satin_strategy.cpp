@@ -98,12 +98,12 @@ TEST_CASE("strategy: les mesures sont deterministes et coherentes", "[satin_stra
 }
 
 TEST_CASE("strategy: un manque est localise dans la region", "[satin_strategy]") {
-    // deep_channel : les bras larges ne sont pas couverts (limite connue du moteur).
-    const auto region = as::make_shape("deep_channel");
+    // Encoches : quelques recoins restent hors des cordes.
+    const auto region = as::make_shape("polygonal_cut_fixture");
     REQUIRE(region.has_value());
     const auto m = as::measure_satin(as::SatinStrategy::Skeleton, *region, {});
     REQUIRE(m.has_value());
-    REQUIRE(m->uncovered_area_mm2 > 50.0);
+    REQUIRE(m->uncovered_area_mm2 > 5.0);
     CHECK(m->uncovered_min.x.value < m->uncovered_max.x.value);
     CHECK(m->uncovered_min.y.value < m->uncovered_max.y.value);
     // La boite des manques reste dans la boite de la region (a un pixel de 100 um pres).

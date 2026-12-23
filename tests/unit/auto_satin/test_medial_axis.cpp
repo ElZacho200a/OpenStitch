@@ -162,12 +162,15 @@ TEST_CASE("medial: un contour qui se coupe est refuse par une erreur nommee", "[
 }
 
 TEST_CASE("medial: un contour trop complexe est refuse, sans repli silencieux", "[medial_axis]") {
+    // Dents de 1 mm : un vrai detail, que l'allegement du contour ne retire pas (un cercle de
+    // 7000 points, lui, est desormais accepte).
     std::vector<std::pair<int, int>> pts;
     const int n = 7000;
     for (int i = 0; i < n; ++i) {
         const double a = 2.0 * std::numbers::pi * i / n;
-        pts.push_back({static_cast<int>(std::lround(200'000.0 * std::cos(a))),
-                       static_cast<int>(std::lround(200'000.0 * std::sin(a)))});
+        const double r = i % 2 == 0 ? 200'000.0 : 201'000.0;
+        pts.push_back({static_cast<int>(std::lround(r * std::cos(a))),
+                       static_cast<int>(std::lround(r * std::sin(a)))});
     }
     const auto r = as::generate_medial_axis_satin(polygon(pts), medial_params());
     REQUIRE_FALSE(r.has_value());

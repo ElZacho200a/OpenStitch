@@ -229,19 +229,16 @@ auto-numérisation ; non validé sur machine.
 
 - **Aucune validation sur machine.** La couverture géométrique n'est pas la
   qualité textile.
-- `deep_channel` (U dont les bras font 16 mm de large) : les bras sont des blocs,
-  pas des rubans, et l'élagage retire leurs branches ; la couverture reste
-  autour de 65 %. Le moteur le **rapporte** (diagnostic) mais ne le résout pas.
+- `deep_channel` (U dont les bras font 16 mm de large) : couvert à 99 % depuis le
+  2026-12-23 (65 % avant). La cause n'était pas l'élagage, comme écrit ici jusque-là, mais
+  l'amincissement (voir « Dix corrections des axes »). Des fils de 16 mm restent à
+  fractionner ou à refuser par l'éligibilité.
 - Disques, pétales et formes compactes : refus explicite (« région compacte »)
   par défaut. Option `compact_axis` (voir ci-dessous) pour les coudre en cordes
   parallèles. Le satin tournant par anneaux de l'ancien code a disparu.
 - Anneau avec plusieurs trous et cycles sans nœud : cas non couverts.
-- Le squelette reste celui de Zhang-Suen (bruit de pixel, tangentes lissées sur
-  600 µm). Un axe médian calculé sur le polygone (diagramme de Voronoï de
-  segments) supprimerait cette source de bruit ; il n'est pas implémenté. La
-  comparaison chiffrée est à faire avant d'ajouter une dépendance (Boost.Polygon,
-  BSL-1.0).
-- Le squelette est recalculé à chaque génération (aucun cache entre appels).
+- Le squelette raster garde un bruit de pixel (tangentes lissées sur 600 µm) ; l'axe
+  médian vectoriel (plus bas) n'en a pas.
 - Le fil peut se croiser du côté intérieur d'un virage très serré
   (`κ·d_intérieur ≥ 1`) : les points courts atténuent, ne garantissent pas.
 
@@ -436,7 +433,8 @@ pour le squelette.
 
 - **Axe** : on garde les arêtes primaires finies dont le milieu est dans la région (pas dans
   un trou), moins celles dont une extrémité est sur le contour (rayon inscrit < 0,75 µm) :
-  ce sont les rayons vers les coins convexes. Les arcs paraboliques (sommet réflexe contre
+  ce sont les rayons vers les coins convexes. Exception (2026-12-23) : le rayon d'un coin de
+  moins de 53° environ est gardé, c'est une pointe, donc une branche. Les arcs paraboliques (sommet réflexe contre
   segment) sont échantillonnés à 8 µm de flèche (128 points au plus). Les sommets confondus
   au micromètre sont fusionnés.
 - **Graphe** : jonctions, extrémités, continuations, comme le graphe du squelette raster ;
@@ -444,9 +442,10 @@ pour le squelette.
 - **Élagage** : le même élagage à erreur bornée que le squelette (`prune_graph` avec
   `analysis.cleanup`). L'axe médian est exact mais sensible au bruit du contour : chaque
   sommet convexe y porte un rameau.
-- **Refus nommés, sans repli silencieux** : contour qui s'auto-intersecte (le diagramme de
+- **Refus nommés, sans repli silencieux** : contour qui se croise franchement (le diagramme de
   segments exige des segments qui ne se coupent qu'à leurs extrémités) ; plus de 6000
-  segments.
+  segments après allègement du contour. Contacts et boucles minuscules sont réparés
+  (2026-12-23).
 - Pas de cache (comparable au squelette en temps : 1 à 480 ms sur le corpus).
 
 Mesures du 2026-10-15 (`satin-compare`, 0,4 mm) : couverture égale à celle du squelette à
@@ -865,3 +864,32 @@ Limites connues :
 - un saut de cible d'exactement ±90° dépend du sens de parcours ;
 - le plancher `min_sin` s'applique après le solveur.
 
+## Dix corrections des axes : squelette et axe médian (2026-12-23)
+
+Chaque défaut a été mesuré sur `main` avant correction. Les cas 1 à 9 ont un test qui échoue sur
+l'ancien moteur (`tests/unit/auto_satin/test_axis_quality.cpp`). Mesures à 0,4 mm ; S = squelette,
+M = axe médian.
+
+| # | Défaut | Correction | Avant | Après |
+|---|---|---|---|---|
+| 1 | Une croix inclinée perd sa jonction : quatre branches se rejoignent sur un bloc de 2 x 2 pixels dont aucun n'a trois voisins séparés | Nombre de croisement mesuré aussi sur la couronne du bloc (`build_skeleton_graph`) | S, croix à 17° : 2 colonnes, 21 fils écourtés | 4 colonnes, 0 |
+| 2 | Deux jonctions distantes de moins d'un demi-rayon donnent une colonne d'un à trois fils | `merge_close_junctions` : arête contractée en son milieu | S, `star5` : 7 colonnes dont 2 minuscules | 5, 0 |
+| 3 | Zhang-Suen ronge par le bout les diagonales de deux pixels : un bras large disparaît | `RasterizationParameters::keep_diagonal_tips` (Lü et Wang : 3 voisins au moins), marches en trop retirées ensuite | S, `deep_channel` : 64,8 % couverts | 99,1 % |
+| 4 | Le bout de l'axe se couche vers un coin carré | Rayons de coin élagués (`corner_ray_slope`), crochets coupés (`trim_corner_hooks`) ; le bout droit est prolongé | S, rectangle de 2 mm à 7° : 750 µm hors axe | 30 µm |
+| 5 | Un guide tourne toutes les branches à portée | Il n'agit que sur la plus proche (égalité à 50 µm : toutes) | S et M, T guidé sur le fût : barre à 118,6° | 90° |
+| 6 | Un trou d'épingle dédouble la colonne | Trous de diagonale <= 0,4 mm ignorés par l'axe, comptés dans `ignored_pinholes` ; couverture mesurée sur la forme d'origine | S et M : 4 colonnes | 1 |
+| 7 | Un contact ou une boucle de 20 µm fait refuser tout le contour | Réparation par union (puis retrait de 2 µm), acceptée si l'aire change de 1 % au plus | M : refus | brodé |
+| 8 | Un contour très détaillé donne un rameau par ondulation | Axe calculé sur un contour allégé (1/50 de la largeur, 5 à 50 µm) ; les fils restent mesurés sur le contour exact | M, 5000 points : 63 colonnes, 93,6 % ; 7000 points : refus | 1 colonne, 98,8 % ; accepté |
+| 9 | Le reste de fin de colonne tombe sur un seul intervalle | Réparti sur les douze derniers, couture des anneaux comprise | S et M : 150 à 510 µm pour 400 | 383 à 413 µm |
+| 10 | Le rognage aux cellules teste un point tous les 40 µm ; la recherche de conflits compare toutes les paires | Marche à longueur sûre (l'avance d'une cellule varie d'au plus 2 par unité de longueur) ; balayage en x | 1 410 ms sur les 76 essais de mesure | 832 ms, traversées identiques |
+
+Le nettoyage borné ne vide plus un morceau connexe du graphe : une forme étranglée jusqu'au contact
+garde un axe de chaque côté.
+
+**Contreparties mesurées.** `trident` en axe médian : l'aiguille, laissée sans fil auparavant, est
+brodée, mais un petit coin reste vide à la jonction (98,2 → 97,5 % de couverture). Bande ondulée :
+le squelette gagne ou perd 0,1 point selon le nombre de points. Un coin de 53° à 90° n'est plus une
+branche.
+
+**Reste.** U à bras de 8 mm : environ 70 fils écourtés au coude et un écart de 3,5 à 6,7 mm entre deux
+fils, inchangé. Ces chiffres sont géométriques : **rien n'a été cousu.**
