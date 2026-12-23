@@ -11,6 +11,8 @@
 
 namespace openstitch::lettering {
 
+struct EmbroideryFont; // embroidery_font.hpp
+
 // Point en unités de police (double, Y vers le haut). Aucun type FreeType ne
 // sort de cette bibliothèque (même règle d'encapsulation que Clipper2).
 struct FontPoint {
@@ -37,10 +39,13 @@ struct FontFaceInfo {
 };
 
 // Visages d'un fichier de police ; liste vide si le fichier n'est pas une police
-// lisible (jamais d'exception).
+// lisible (jamais d'exception). Une police de broderie `.osfont` a un seul visage, de style
+// « Broderie ».
 [[nodiscard]] std::vector<FontFaceInfo> inspect_font_file(const std::filesystem::path& path);
 
-// Police TrueType / OpenType chargée en mémoire (HP-TXT-003). Non copiable ;
+// Police TrueType / OpenType (HP-TXT-003) ou de broderie `.osfont` (HP-TXT-002, reconnue à son
+// contenu) chargée en mémoire. Unités d'une police de broderie : µm à sa hauteur de conception.
+// Non copiable ;
 // NON thread-safe (un FT_Face par instance) : une instance par thread.
 class Font {
 public:
@@ -68,6 +73,9 @@ public:
     // Crénage de la paire (table `kern` ; GPOS non lu, cf. docs/source/lettering.md),
     // en unités de police ; 0 si la police n'en porte pas.
     [[nodiscard]] double kerning(char32_t left, char32_t right) const;
+
+    // Police de broderie : ses lettres numérisées. nullptr pour une police TrueType/OpenType.
+    [[nodiscard]] const EmbroideryFont* embroidery() const;
 
 private:
     struct Impl;

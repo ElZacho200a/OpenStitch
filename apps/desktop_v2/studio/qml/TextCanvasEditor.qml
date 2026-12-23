@@ -156,7 +156,7 @@ FocusScope {
     FileDialog {
         id: fontPicker
         title: qsTr("Choisir un fichier de police")
-        nameFilters: [qsTr("Polices TrueType et OpenType (*.ttf *.otf)")]
+        nameFilters: [qsTr("Polices et polices de broderie (*.ttf *.otf *.osfont)")]
         onAccepted: {
             root.setValue("font_file", root.actionController.textFontFile(selectedFile))
             root.setValue("face_index", 0)

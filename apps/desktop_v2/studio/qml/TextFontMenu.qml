@@ -66,7 +66,7 @@ Controls.Popup {
             Layout.fillWidth: true
             Accessible.name: qsTr("Filtrer les polices")
             model: [qsTr("Toutes les polices"), qsTr("Intégrées"), qsTr("Système"),
-                    qsTr("Favoris"), qsTr("Récentes")]
+                    qsTr("Favoris"), qsTr("Récentes"), qsTr("Polices de broderie")]
         }
         ListView {
             id: list
@@ -82,13 +82,15 @@ Controls.Popup {
                         return false
                     switch (category.currentIndex) {
                     case 1: return font.bundled
-                    case 2: return !font.bundled
+                    case 2: return !font.bundled && !font.stitched
                     case 3: return menu.favorites.includes(font.key)
                     case 4: return menu.recent.includes(font.key)
+                    case 5: return font.stitched
                     default: return true
                     }
                 }).sort((a, b) => category.currentIndex === 4
                         ? menu.recent.indexOf(a.key) - menu.recent.indexOf(b.key)
+                        : a.stitched !== b.stitched ? (a.stitched ? -1 : 1)
                         : a.bundled === b.bundled ? a.name.localeCompare(b.name) : a.bundled ? -1 : 1)
             }
             Keys.onReturnPressed: if (currentIndex >= 0) menu.pick(model[currentIndex])
@@ -112,14 +114,19 @@ Controls.Popup {
                             text: menu.sample.split("\n")[0]
                             elide: Text.ElideRight
                             color: Theme.foreground
-                            font.family: row.modelData.family
+                            // Une police de broderie n'est pas une police d'écran : l'aperçu exact
+                            // est celui du canevas.
+                            font.family: row.modelData.stitched ? Qt.application.font.family
+                                                                : row.modelData.family
                             font.bold: /bold|gras/i.test(row.modelData.style)
                             font.italic: /italic|italique|oblique/i.test(row.modelData.style)
                             font.pixelSize: Theme.bodySize
                         }
                         StudioLabel {
                             width: parent.width
-                            text: row.modelData.name
+                            text: row.modelData.detail
+                                  ? row.modelData.name + " — " + row.modelData.detail
+                                  : row.modelData.name
                             elide: Text.ElideRight
                         }
                     }

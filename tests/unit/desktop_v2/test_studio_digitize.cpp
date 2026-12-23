@@ -130,6 +130,7 @@ private slots:
     void autoGuidesThroughTheActionPalette();
     void guidedAutoSatinGuideStaysAutoSatin();
     void textLetteringJourney();
+    void embroideryFontJourney();
     void mainQmlHostsDigitizePanels();
 };
 
@@ -699,6 +700,80 @@ void StudioDigitizeTest::textLetteringJourney() {
     QVERIFY(rig.session.project().text_objects.empty());
     QVERIFY(rig.session.undo());
     QCOMPARE(rig.session.project().text_objects.size(), std::size_t{1});
+}
+
+// HP-TXT-002 : choisir une police de broderie, la prévisualiser, écrire, puis enregistrer une
+// lettre retouchée dans sa propre police et la retrouver dans la liste.
+void StudioDigitizeTest::embroideryFontJourney() {
+    QTemporaryDir userFonts;
+    qputenv("OPENSTITCH_USER_FONTS_DIR", QFile::encodeName(userFonts.path()));
+    Rig rig;
+    const auto fontNamed = [&](const QString& name) {
+        for (const auto& entry : rig.actions.textFonts()) {
+            if (entry.toMap().value(QStringLiteral("name")) == name) {
+                return entry.toMap();
+            }
+        }
+        return QVariantMap{};
+    };
+    const auto satin = fontNamed(QStringLiteral("OpenStitch Satin"));
+    const auto thread = fontNamed(QStringLiteral("OpenStitch Fil"));
+    QVERIFY(satin.value(QStringLiteral("stitched")).toBool());
+    QVERIFY(satin.value(QStringLiteral("bundled")).toBool());
+    QVERIFY(satin.value(QStringLiteral("detail")).toString().contains(QStringLiteral("mm")));
+    QVERIFY(!thread.isEmpty());
+
+    // Aperçu : les colonnes sans les passages cachés ; un trait de fil pour la police fine.
+    const auto preview = [&](const QVariantMap& font, const QString& text) {
+        return rig.actions.previewTextDraft(
+            {}, {{"text", text}, {"font_file", font.value("path")}, {"cap_height_mm", 10}});
+    };
+    const auto columns = preview(satin, QStringLiteral("L"));
+    QVERIFY2(!columns.contains(QStringLiteral("error")),
+             qPrintable(columns.value(QStringLiteral("error")).toString()));
+    QCOMPARE(columns.value(QStringLiteral("shapes")).toList().size(), 2);
+    QVERIFY(!preview(thread, QStringLiteral("L")).value(QStringLiteral("shapes")).toList().empty());
+
+    const auto fontPath = satin.value(QStringLiteral("path")).toString();
+    const auto depth = rig.steps();
+    QCOMPARE(rig.actions.run(QStringLiteral("text.add"),
+                             {{"text", "gH"}, {"cap_height_mm", "15"}, {"font_file", fontPath}}),
+             QString());
+    QCOMPARE(rig.steps(), depth + 1);
+    QVERIFY(!sequenceOf(rig.session).commands.empty());
+
+    // Sélectionner le « g » : la boîte de dialogue connaît déjà la lettre, sa taille et son
+    // jambage.
+    rig.studio.clearSelection();
+    for (const auto& e : rig.session.project().embroidery_objects) {
+        if (e.name.starts_with("Lettre g")) {
+            rig.studio.selectObject(QString::number(e.id.value), true);
+        }
+    }
+    QVariantMap values;
+    for (const auto& field : rig.actions.fields(QStringLiteral("text.save_glyph"))) {
+        const auto map = field.toMap();
+        values.insert(map.value(QStringLiteral("key")).toString(),
+                      map.value(QStringLiteral("value")));
+    }
+    QCOMPARE(values.value(QStringLiteral("character")).toString(), QStringLiteral("g"));
+    QCOMPARE(values.value(QStringLiteral("cap_height_mm")).toDouble(), 15.0);
+    QVERIFY(values.value(QStringLiteral("descent_mm")).toDouble() > 2.0);
+    values.insert(QStringLiteral("name"), QStringLiteral("Ma police été"));
+    const auto revision = rig.session.revision();
+    QCOMPARE(rig.actions.run(QStringLiteral("text.save_glyph"), values), QString());
+    QCOMPARE(rig.session.revision(), revision); // le projet n'est pas touché
+    const auto mine = fontNamed(QStringLiteral("Ma police été"));
+    QVERIFY(mine.value(QStringLiteral("stitched")).toBool());
+    QVERIFY(!mine.value(QStringLiteral("bundled")).toBool());
+    QCOMPARE(rig.actions.run(QStringLiteral("text.add"),
+                             {{"text", "gg"}, {"font_file", mine.value(QStringLiteral("path"))}}),
+             QString());
+    QCOMPARE(rig.session.project().text_objects.size(), std::size_t{2});
+
+    values.insert(QStringLiteral("character"), QStringLiteral("gh"));
+    QVERIFY(!rig.actions.run(QStringLiteral("text.save_glyph"), values).isEmpty());
+    qunsetenv("OPENSTITCH_USER_FONTS_DIR");
 }
 
 void StudioDigitizeTest::microSatinNoticeInTheWindow() {

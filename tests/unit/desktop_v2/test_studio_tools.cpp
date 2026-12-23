@@ -460,6 +460,42 @@ void StudioToolsTest::textToolPlacesTextWhereClicked() {
     QTRY_VERIFY(!fontMenu->property("visible").toBool());
     QTest::keyClick(rig.window, Qt::Key_Escape);
     QTRY_VERIFY(!overlay->isVisible());
+
+    // Police de broderie (HP-TXT-002) choisie au clavier : aperçu puis lettres déjà numérisées.
+    QTest::keyClick(rig.window, Qt::Key_T);
+    QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(rig, -23.0, -15.0));
+    QTRY_VERIFY(overlay->isVisible());
+    QTest::mouseClick(
+        rig.window, Qt::LeftButton, {},
+        fontButton->mapToScene({fontButton->width() * 0.5, fontButton->height() * 0.5}).toPoint());
+    QTRY_VERIFY(fontMenu->property("visible").toBool());
+    auto* search = fontMenu->findChild<QQuickItem*>(QStringLiteral("textFontSearch"));
+    QVERIFY(search);
+    QTRY_VERIFY(search->hasActiveFocus());
+    for (const char c : {'s', 't', 'i', 't', 'c', 'h', ' ', 's'}) {
+        QTest::keyClick(rig.window, c);
+    }
+    capture(QStringLiteral("6-polices-de-broderie.png"));
+    QTest::keyClick(rig.window, Qt::Key_Down);
+    QTest::keyClick(rig.window, Qt::Key_Return);
+    QTRY_VERIFY(!fontMenu->property("visible").toBool());
+    QTRY_VERIFY(overlay->property("fontPath")
+                    .toString()
+                    .endsWith(QStringLiteral("OpenStitchSatin.osfont")));
+    QTRY_VERIFY(input->hasActiveFocus());
+    for (const char c : {'B', 'r', 'o'}) {
+        QTest::keyClick(rig.window, c);
+    }
+    QTRY_VERIFY(
+        !overlay->property("preview").toMap().value(QStringLiteral("shapes")).toList().isEmpty());
+    capture(QStringLiteral("7-apercu-broderie.png"));
+    QTest::keyClick(rig.window, Qt::Key_Return, Qt::ControlModifier);
+    QTRY_VERIFY2(!overlay->isVisible(), qPrintable(overlay->property("error").toString()));
+    QCOMPARE(texts.back().font.family, std::string("OpenStitch Satin"));
+    QVERIFY(std::holds_alternative<document::SatinParams>(
+        rig.session.project().embroidery_objects.back().params));
+    settle(rig);
+    capture(QStringLiteral("8-broderie-validee.png"));
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 

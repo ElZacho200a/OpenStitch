@@ -2,5 +2,7 @@
     <qresource prefix="/fonts">
         <file alias="Vera.ttf">../../resources/fonts/Vera.ttf</file>
         <file alias="VeraBd.ttf">../../resources/fonts/VeraBd.ttf</file>
+        <file alias="OpenStitchSatin.osfont">../../resources/fonts/OpenStitchSatin.osfont</file>
+        <file alias="OpenStitchFil.osfont">../../resources/fonts/OpenStitchFil.osfont</file>
     </qresource>
 </RCC>
