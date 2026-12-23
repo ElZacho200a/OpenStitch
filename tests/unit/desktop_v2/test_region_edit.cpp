@@ -322,6 +322,86 @@ TEST_CASE("small enclosed transparent holes can be repaired and undone", "[deskt
     CHECK_FALSE(fillSmallHoles(empty, 1).ok);
 }
 
+namespace {
+// Carte 40 x 20 posée dans le vide : grand aplat bleu (1), pastille orange de couleur très
+// différente (2), tache bleue voisine de teinte proche (3), miette isolée dans le vide (4).
+document::Project islandProject() {
+    segmentation::Segmentation seg;
+    seg.width = 40;
+    seg.height = 20;
+    seg.labels.assign(800, 0);
+    const auto fill = [&seg](int x0, int y0, int w, int h, std::uint32_t label) {
+        for (int y = y0; y < y0 + h; ++y) {
+            for (int x = x0; x < x0 + w; ++x) {
+                seg.labels[static_cast<std::size_t>(y * seg.width + x)] = label;
+            }
+        }
+    };
+    fill(2, 2, 20, 16, 1);
+    fill(5, 5, 3, 3, 2);
+    fill(12, 5, 2, 2, 3);
+    fill(30, 10, 2, 2, 4);
+    seg.region_slots.emplace_back(segmentation::Region{RegionId{1}, {40, 50, 140}, 320 - 9 - 4});
+    seg.region_slots.emplace_back(segmentation::Region{RegionId{2}, {240, 180, 60}, 9});
+    seg.region_slots.emplace_back(segmentation::Region{RegionId{3}, {50, 60, 150}, 4});
+    seg.region_slots.emplace_back(segmentation::Region{RegionId{4}, {240, 180, 60}, 4});
+    document::Project project;
+    project.segmentation = std::move(seg);
+    return project;
+}
+} // namespace
+
+TEST_CASE("cleaning islands leaves no region under the size, whatever its colour or neighbours",
+          "[desktop_v2][regions]") {
+    DocumentSession session;
+    session.replaceProject(islandProject(), true);
+    const auto labels = session.project().segmentation->labels;
+    const auto depth = session.undoNames().size();
+
+    // « ≤ 9 » comprend la pastille de 9 pixels exactement.
+    const auto result = cleanSmallIslands(session, 9);
+    REQUIRE(result.ok);
+    CHECK(result.message.find("3 îlots") != std::string::npos);
+    CHECK(session.undoNames().size() == depth + 1);
+    const auto left = listRegions(session.project());
+    REQUIRE(left.size() == 1);
+    CHECK(left.front().id == 1);
+    CHECK(left.front().pixels == 320);
+    const auto& cleaned = session.project().segmentation->labels;
+    CHECK(cleaned[6 * 40 + 6] == 1);   // pastille de couleur éloignée : absorbée
+    CHECK(cleaned[10 * 40 + 30] == 0); // miette isolée : rendue au vide
+
+    // Rien à refaire : refus clair, sans pas d'annulation vide.
+    CHECK_FALSE(cleanSmallIslands(session, 9).ok);
+    CHECK(session.undoNames().size() == depth + 1);
+    REQUIRE(session.undo());
+    CHECK(session.project().segmentation->labels == labels);
+    CHECK(listRegions(session.project()).size() == 4);
+
+    // Un seuil qui viderait tout le motif est refusé.
+    CHECK_FALSE(cleanSmallIslands(session, 100000).ok);
+    CHECK(session.undoNames().size() == depth);
+}
+
+TEST_CASE("filling holes says how many larger ones remain", "[desktop_v2][regions]") {
+    auto project = islandProject();
+    auto& labels = project.segmentation->labels;
+    for (const int at : {4 * 40 + 18, 12 * 40 + 6, 12 * 40 + 7, 12 * 40 + 8}) {
+        labels[static_cast<std::size_t>(at)] = 0;
+    }
+    project.segmentation->find(RegionId{1})->pixel_count -= 4;
+    DocumentSession session;
+    session.replaceProject(std::move(project), true);
+    const auto some = fillSmallHoles(session, 2);
+    REQUIRE(some.ok);
+    CHECK(some.message.find("3 px") != std::string::npos);
+    const auto none = fillSmallHoles(session, 2);
+    CHECK_FALSE(none.ok);
+    CHECK(none.message.find("3 px") != std::string::npos);
+    CHECK(fillSmallHoles(session, 3).ok);
+    CHECK(session.project().segmentation->labels[0] == 0);
+}
+
 TEST_CASE("a regeneration computed for an older document is refused", "[desktop_v2][regions]") {
     Digitized d;
     TaskContext task;

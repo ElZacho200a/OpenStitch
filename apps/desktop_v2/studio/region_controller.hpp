@@ -148,7 +148,7 @@ public:
     // une fusion) ; refuse si elle n'en a qu'une.
     Q_INVOKABLE QString splitSelected();
     Q_INVOKABLE QString deleteSelected();
-    Q_INVOKABLE QString cleanIslands(int minPixels);
+    Q_INVOKABLE QString cleanIslands(int maxPixels);
     Q_INVOKABLE QString fillHoles(int maxPixels);
     // Aperçu de la réduction de palette : {before, after, recolors, merges}.
     Q_INVOKABLE [[nodiscard]] QVariantMap previewReduction(int maxColors, double maxDistance,

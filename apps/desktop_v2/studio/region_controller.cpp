@@ -574,7 +574,12 @@ QString RegionController::report(const ServiceResult& result, const QString& don
         return text;
     }
     setStale(true, QStringLiteral("des régions ont été retouchées"));
-    QString text = done + QStringLiteral(" Régénérez les objets pour appliquer (Ctrl+Z annule).");
+    const QString apply = QStringLiteral("Régénérez les objets pour appliquer (Ctrl+Z annule).");
+    if (done.isEmpty()) { // le service a déjà rédigé le résultat
+        setMessage(fromUtf8(result.message) + QStringLiteral(" ") + apply, false);
+        return {};
+    }
+    QString text = done + QStringLiteral(" ") + apply;
     if (!result.message.empty()) {
         text += QStringLiteral(" ") + fromUtf8(result.message);
     }
@@ -678,16 +683,14 @@ QString RegionController::deleteSelected() {
                   QStringLiteral("Région(s) supprimée(s)."));
 }
 
-QString RegionController::cleanIslands(int minPixels) {
+QString RegionController::cleanIslands(int maxPixels) {
     return report(
-        cleanSmallIslands(studio_.session(), static_cast<std::size_t>(std::max(1, minPixels))),
-        QStringLiteral("Îlots nettoyés."));
+        cleanSmallIslands(studio_.session(), static_cast<std::size_t>(std::max(1, maxPixels))), {});
 }
 
 QString RegionController::fillHoles(int maxPixels) {
     return report(
-        fillSmallHoles(studio_.session(), static_cast<std::size_t>(std::max(1, maxPixels))),
-        QStringLiteral("Trous rebouchés."));
+        fillSmallHoles(studio_.session(), static_cast<std::size_t>(std::max(1, maxPixels))), {});
 }
 
 QVariantMap RegionController::previewReduction(int maxColors, double maxDistance,
