@@ -38,6 +38,22 @@ Rectangle {
         const number = Number(mm)
         return isFinite(number) ? number : NaN
     }
+    // Les champs montrent où se trouve le nœud choisi : on corrige une valeur, on ne la devine pas.
+    function syncRailNode() {
+        if (!panel.ready || !panel.controller.isSatin)
+            return
+        const p = panel.controller.railNodePosition(side.currentText, node.value)
+        if (p.x === undefined)
+            return
+        nx.text = p.x.toFixed(2)
+        ny.text = p.y.toFixed(2)
+    }
+    Connections {
+        target: panel.controller
+        ignoreUnknownSignals: true
+        function onChanged() { panel.syncRailNode() }
+    }
+    Component.onCompleted: syncRailNode()
     function validRailCoordinate(value) { return isFinite(parseRailCoordinate(value)) }
     function validGuidePoints() {
         if (!validRailCoordinate(guideX0.text) || !validRailCoordinate(guideY0.text)
@@ -122,7 +138,8 @@ Rectangle {
                 color: Theme.faint
                 font.family: Theme.fontFamily
                 text: !panel.ready ? "" : panel.controller.isSatin
-                      ? panel.controller.railNodesA + qsTr(" nœuds (rail A), ") + panel.controller.railNodesB + qsTr(" (rail B), ") + panel.controller.rungCount + qsTr(" barreaux. ") + panel.controller.diagnosis
+                      ? qsTr("Rail A : %1 nœuds · rail B : %2 nœuds · %3 barreaux. ").arg(panel.controller.railNodesA)
+                            .arg(panel.controller.railNodesB).arg(panel.controller.rungCount) + panel.controller.diagnosis
                       : qsTr("L'objet sélectionné n'est pas une colonne satin à rails.")
             }
             Flow {
@@ -140,30 +157,57 @@ Rectangle {
                 visible: panel.ready && panel.controller.isSatin
                 text: qsTr("NŒUD D'UN RAIL (mm)")
             }
+            // Deux rangées : sur une seule, le contenu dépassait le panneau et les champs X et Y, le
+            // bouton Déplacer et la fin des textes restaient hors de portée.
             RowLayout {
                 visible: panel.ready && panel.controller.isSatin
                 enabled: panel.ready && panel.controller.isSatin
-                StudioComboBox { id: side; objectName: "satinSide"; model: ["A", "B"] }
+                Layout.fillWidth: true
+                StudioLabel { text: qsTr("Rail") }
+                StudioComboBox {
+                    id: side
+                    objectName: "satinSide"
+                    Layout.preferredWidth: 64
+                    model: ["A", "B"]
+                    Accessible.name: qsTr("Rail à modifier")
+                    onCurrentIndexChanged: panel.syncRailNode()
+                }
+                StudioLabel { text: qsTr("Nœud") }
                 StudioSpinBox {
                     id: node
                     objectName: "satinNode"
+                    Layout.fillWidth: true
+                    Accessible.name: qsTr("Nœud du rail")
+                    textFromValue: value => qsTr("%1 sur %2").arg(value + 1).arg(node.to + 1)
+                    onValueChanged: panel.syncRailNode()
                     from: 0
                     to: panel.ready && panel.controller.isSatin
                         ? Math.max(0, (side.currentText === "A" ? panel.controller.railNodesA
                                                                   : panel.controller.railNodesB) - 1)
                         : 0
                 }
+            }
+            RowLayout {
+                visible: panel.ready && panel.controller.isSatin
+                enabled: panel.ready && panel.controller.isSatin
+                Layout.fillWidth: true
+                StudioLabel { text: qsTr("X") }
                 StudioTextField {
                     id: nx
                     objectName: "satinNodeX"
-                    Layout.preferredWidth: 62
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Accessible.name: qsTr("Abscisse du nœud en mm")
                     placeholderText: qsTr("X (mm)")
                     invalid: text.trim().length > 0 && !panel.validRailCoordinate(text)
                 }
+                StudioLabel { text: qsTr("Y") }
                 StudioTextField {
                     id: ny
                     objectName: "satinNodeY"
-                    Layout.preferredWidth: 62
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Accessible.name: qsTr("Ordonnée du nœud en mm")
                     placeholderText: qsTr("Y (mm)")
                     invalid: text.trim().length > 0 && !panel.validRailCoordinate(text)
                 }

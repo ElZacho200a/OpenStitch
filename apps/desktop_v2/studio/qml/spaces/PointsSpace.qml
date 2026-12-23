@@ -256,10 +256,36 @@ Item {
                     objectName: "transformHandles"
                     anchors.fill: parent
                     canvas: spaceCanvas
-                    // Outils de guides : la souris va aux nœuds des guides, le cadre de
-                    // sélection serait inerte et masquerait les poignées des nœuds.
+                    showInfo: !gestureReadout.visible
+                    // Outils de guides et de satin : la souris va aux nœuds et aux barreaux, le
+                    // cadre de sélection serait inerte et masquerait leurs poignées.
                     visible: !root.digitizeController
-                             || ["guide", "break", "guided"].indexOf(root.digitizeController.mode) < 0
+                             || ["guide", "break", "guided", "satin", "rungs", "bars"].indexOf(root.digitizeController.mode) < 0
+                }
+
+                // Mesure du geste (angle et longueur d'un barreau…), près du pointeur et jamais dessous.
+                Rectangle {
+                    id: gestureReadout
+                    objectName: "gestureReadout"
+                    // [x, y] en pixels du canevas.
+                    readonly property var spot: root.digitizeController && root.digitizeController.info !== ""
+                        ? spaceCanvas.modelToScreen([root.digitizeController.infoPoint]) : [0, 0]
+                    visible: root.digitizeController !== null && root.digitizeController.info !== ""
+                    x: Math.max(4, Math.min(parent.width - width - 4, spot[0] + 16))
+                    y: Math.max(4, spot[1] - height - 12)
+                    width: readoutText.implicitWidth + 16
+                    height: readoutText.implicitHeight + 8
+                    radius: Theme.radius
+                    color: Theme.surface
+                    border.color: Theme.border
+                    Text {
+                        id: readoutText
+                        anchors.centerIn: parent
+                        text: root.digitizeController ? root.digitizeController.info : ""
+                        color: Theme.foreground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.smallSize
+                    }
                 }
 
                 Loader {
@@ -317,7 +343,11 @@ Item {
                     anchors.centerIn: parent
                     width: Math.min(400, parent.width - 64)
                     spacing: 16
+                    // Un outil de tracé en main : l'accueil recouvrait le canevas et ses boutons
+                    // prenaient les clics destinés au tracé.
+                    objectName: "pointsWelcome"
                     visible: studio.commandCount === 0 && !studio.busy
+                             && (!root.digitizeController || root.digitizeController.mode === "")
 
                     StudioBrand {
                         Layout.preferredWidth: 46

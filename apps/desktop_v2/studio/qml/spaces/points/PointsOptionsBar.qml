@@ -26,15 +26,33 @@ Rectangle {
     // Remplissage pas encore directionnel : compteurs à -1, affichés comme « aucun ».
     readonly property int fillGuideTotal: !fillGuideTool ? 0
         : Math.max(0, breakTool ? satinCtl.breakLineCount : satinCtl.guideCount)
+    // Barreaux directionnels : outil actif sur un satin (ou un remplissage à convertir).
+    readonly property bool barsTool: digitizeCtl !== null && satinCtl !== null
+        && digitizeCtl.mode === "bars" && satinCtl.isAutoSatin
+    // Résultat du dernier geste : un refus ou un défaut reste affiché jusqu'au geste suivant, un
+    // succès s'efface seul et rend la place à l'aide.
+    property string gestureMessage: ""
+    property bool gestureOk: true
+    Connections {
+        target: bar.digitizeCtl
+        ignoreUnknownSignals: true
+        function onMessageChanged() {
+            bar.gestureMessage = bar.digitizeCtl.message
+            bar.gestureOk = bar.digitizeCtl.messageOk
+            if (bar.gestureOk && bar.gestureMessage !== "") successTimer.restart()
+            else successTimer.stop()
+        }
+    }
+    Timer { id: successTimer; interval: 5000; onTriggered: bar.gestureMessage = "" }
     readonly property bool busy: typeof studio !== "undefined" && studio.busy
     // Nom lisible du geste actif (jamais l'identifiant interne « break », « rungs »…).
     function modeLabel(mode) {
         switch (mode) {
         case "points": return qsTr("Geste points")
-        case "satin": return qsTr("Geste satin")
+        case "satin": return qsTr("Colonne satin")
         case "guide": return qsTr("Guide de direction")
         case "break": return qsTr("Ligne de rupture")
-        case "rungs": return qsTr("Barreaux")
+        case "rungs": return qsTr("Nouvelle colonne satin")
         case "bars": return qsTr("Barreaux directionnels")
         case "fade": return qsTr("Fondu")
         default: return qsTr("Geste")
@@ -49,6 +67,8 @@ Rectangle {
         if (fillGuideTool)
             return breakTool ? qsTr("Maj+clic : retirer · survoler puis glisser un nœud : remodeler · tracer : ajouter une rupture")
                              : qsTr("Maj+clic : retirer · survoler puis glisser un nœud : remodeler · tracer : ajouter un guide")
+        if (barsTool && satinCtl.directionalBarCount > 0)
+            return qsTr("Extrémité : angle · milieu : déplacer · Maj+clic ou Suppr : retirer · d'un bord à l'autre : ajouter · Alt+clic : inverser · Ctrl+clic : terminal")
         if (digitizeCtl && digitizeCtl.mode !== "")
             return digitizeCtl.hint !== "" ? digitizeCtl.hint : qsTr("Geste actif : cliquez sur le canevas ; Échap pour terminer.")
         if (toolCtl && toolCtl.hint !== "")
@@ -88,8 +108,11 @@ Rectangle {
         Text {
             objectName: "pointsHint"
             Layout.fillWidth: true
-            text: bar.hintText + (bar.toolCtl && bar.toolCtl.message !== "" ? "  ·  " + bar.toolCtl.message : "")
-            color: Theme.muted
+            readonly property bool showsGesture: bar.gestureMessage !== "" && bar.digitizeCtl !== null
+                                                 && bar.digitizeCtl.mode !== ""
+            text: showsGesture ? bar.gestureMessage
+                  : bar.hintText + (bar.toolCtl && bar.toolCtl.message !== "" ? "  ·  " + bar.toolCtl.message : "")
+            color: !showsGesture ? Theme.muted : bar.gestureOk ? Theme.foreground : Theme.warning
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize
             elide: Text.ElideRight
@@ -201,6 +224,41 @@ Rectangle {
             enabled: !bar.busy && bar.fillGuideTotal > 0
             disabledReason: bar.breakTool ? qsTr("Aucune rupture à retirer.") : qsTr("Aucun guide à retirer.")
             onClicked: bar.satinCtl.clearGuides(bar.breakTool)
+        }
+
+        // Barreaux d'un satin : nombre, proposition automatique, retrait. Une étape annulable chacun.
+        Text {
+            objectName: "dirBarCount"
+            visible: bar.barsTool && !bar.compact
+            text: !bar.barsTool ? ""
+                  : bar.satinCtl.directionalBarCount === 0 ? qsTr("Aucun barreau")
+                  : bar.satinCtl.directionalBarCount === 1 ? qsTr("1 barreau")
+                  : qsTr("%1 barreaux").arg(bar.satinCtl.directionalBarCount)
+            color: Theme.foreground
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.smallSize
+            Layout.leftMargin: 8
+        }
+        StudioButton {
+            objectName: "dirBarsAuto"
+            visible: bar.barsTool
+            text: bar.barsTool && bar.satinCtl.directionalBarCount > 0 ? qsTr("Remplacer par auto") : qsTr("Barreaux auto")
+            quiet: true
+            enabled: !bar.busy
+            tooltip: bar.barsTool && bar.satinCtl.directionalBarCount > 0
+                     ? qsTr("Remplace les barreaux, même retouchés, par ceux que propose la forme (annulable)")
+                     : qsTr("Propose des barreaux d'après la forme ; glissez ensuite leurs extrémités (annulable)")
+            onClicked: bar.satinCtl.proposeDirectionalBars(true)
+        }
+        StudioButton {
+            objectName: "dirBarsClear"
+            visible: bar.barsTool
+            text: qsTr("Tout retirer")
+            quiet: true
+            enabled: !bar.busy && bar.barsTool && bar.satinCtl.directionalBarCount > 0
+            disabledReason: qsTr("Aucun barreau à retirer.")
+            tooltip: qsTr("Retire tous les barreaux ; le satin suit de nouveau sa forme (annulable)")
+            onClicked: bar.satinCtl.clearDirectionalBars()
         }
 
         StudioButton {

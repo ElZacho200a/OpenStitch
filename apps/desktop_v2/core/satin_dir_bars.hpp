@@ -7,6 +7,7 @@
 // par `project_ops::satin_dir_guides` et UNE commande annulable par geste. Sans Qt.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,11 +57,21 @@ struct DirBarIssue {
                                              std::uint64_t objectId, PointMm p, double toleranceMm);
 
 // Propose comme barreaux automatiques éditables les traversées du calcul actuel (rien si l'objet
-// a déjà des barreaux). La méthode n'est pas changée ; une étape d'annulation.
-ServiceResult proposeDirectionalBars(DocumentSession& session, std::uint64_t objectId);
+// a déjà des barreaux, sauf `replace` : ils sont alors remplacés). La méthode n'est pas changée ;
+// une étape d'annulation.
+ServiceResult proposeDirectionalBars(DocumentSession& session, std::uint64_t objectId,
+                                     bool replace = false);
+// Retire tous les barreaux en une étape (les guides en courbe restent).
+ServiceResult clearDirectionalBars(DocumentSession& session, std::uint64_t objectId);
+
+// Point où une extrémité lâchée en `p` serait posée (bord de la forme à moins de `snapMm`, sinon
+// `p`) : aperçu du geste.
+[[nodiscard]] PointMm snapDirectionalPoint(const document::Project& project, std::uint64_t objectId,
+                                           PointMm p, double snapMm = kDirBarSnapMm);
 
 // Trace un barreau de `a` à `b` ; chaque extrémité est aimantée sur le bord de la forme si elle en
-// est à moins de `snapMm`. Une étape d'annulation.
+// est à moins de `snapMm`. Un tatami ou un remplissage directionnel est converti en satin dans la
+// même étape ; un refus ne change rien.
 ServiceResult addDirectionalBar(DocumentSession& session, std::uint64_t objectId, PointMm a,
                                 PointMm b, double snapMm = kDirBarSnapMm);
 
@@ -68,6 +79,14 @@ ServiceResult addDirectionalBar(DocumentSession& session, std::uint64_t objectId
 ServiceResult moveDirectionalBarEnd(DocumentSession& session, std::uint64_t objectId,
                                     std::uint32_t barId, bool sideB, PointMm to,
                                     double snapMm = kDirBarSnapMm);
+
+// Barreau glissé en entier de `deltaMm` : même angle, extrémités reposées sur les deux bords.
+// Absent si son milieu sortirait de la forme.
+[[nodiscard]] std::optional<DirBar> movedDirectionalBar(const document::Project& project,
+                                                        std::uint64_t objectId, std::uint32_t barId,
+                                                        PointMm deltaMm);
+ServiceResult moveDirectionalBar(DocumentSession& session, std::uint64_t objectId,
+                                 std::uint32_t barId, PointMm deltaMm);
 
 ServiceResult reverseDirectionalBar(DocumentSession& session, std::uint64_t objectId,
                                     std::uint32_t barId);

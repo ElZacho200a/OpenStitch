@@ -691,7 +691,13 @@ Window {
         enabled: window.editKeys && !window.keyboardOwnedByControl &&
                  (studio.hasSelection || window.regionsSelected ||
                   (toolController !== null && toolController.selectedNodeCount > 0))
-        onActivated: window.deleteSelection()
+        onActivated: {
+            // L'outil de points ou de satin actif vise un point ou un barreau, pas l'objet entier.
+            if (!window.simpleMode && typeof digitizer !== "undefined" && digitizer !== null
+                    && digitizer.keyPress(Qt.Key_Delete))
+                return
+            window.deleteSelection()
+        }
     }
     // Maj+Suppr : retirer seulement les points, la forme reste (reconvertible).
     Shortcut {
