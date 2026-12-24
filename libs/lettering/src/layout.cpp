@@ -5,8 +5,10 @@
 #include <numbers>
 #include <optional>
 
+#include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/clean.hpp"
+#include "openstitch/lettering/embroidery_font.hpp"
 #include "openstitch/lettering/lettering.hpp"
 
 namespace openstitch::lettering {
@@ -343,6 +345,24 @@ LayoutOptions layout_options_for(const document::TextObject& text) {
 
 namespace {
 
+// Transforme les objets d'une lettre numérisée par le même code qu'au canevas (rails, barreaux,
+// angles, guides, points d'entrée...), puis recopie leurs formes dans `glyph.shapes`.
+void transform_stitches(PlacedGlyph& glyph, const commands::AffineTransform& transform) {
+    document::Project carrier;
+    carrier.vector_objects = std::move(glyph.stitches.vectors);
+    carrier.embroidery_objects = std::move(glyph.stitches.embroideries);
+    if (auto command = commands::make_transform_command(carrier, commands::all_object_ids(carrier),
+                                                        transform, {})) {
+        command->apply(carrier);
+    }
+    glyph.stitches.vectors = std::move(carrier.vector_objects);
+    glyph.stitches.embroideries = std::move(carrier.embroidery_objects);
+    glyph.shapes.clear();
+    for (const auto& vector : glyph.stitches.vectors) {
+        glyph.shapes.insert(glyph.shapes.end(), vector.paths.begin(), vector.paths.end());
+    }
+}
+
 // Édition individuelle d'une lettre (HP-TXT-008) : rotation et échelle autour du centre de
 // la boîte de la lettre, puis décalage ; couleur propre mémorisée dans le glyphe.
 void apply_glyph_edit(const document::TextObject& text, std::uint32_t index, PlacedGlyph& glyph) {
@@ -380,6 +400,19 @@ void apply_glyph_edit(const document::TextObject& text, std::uint32_t index, Pla
     const double s = edit.scale > 0.0 ? edit.scale : 1.0;
     const double co = std::cos(edit.rotation.radians);
     const double si = std::sin(edit.rotation.radians);
+    glyph.pen = Vec2um{Micrometers{glyph.pen.x.value + edit.dx.value},
+                       Micrometers{glyph.pen.y.value + edit.dy.value}};
+    if (!glyph.stitches.empty()) {
+        commands::AffineTransform t;
+        t.m00 = s * co;
+        t.m01 = -s * si;
+        t.m10 = s * si;
+        t.m11 = s * co;
+        t.pivot = Vec2um{Micrometers{round_um(cx)}, Micrometers{round_um(cy)}};
+        t.translation = Vec2um{edit.dx, edit.dy};
+        transform_stitches(glyph, t);
+        return;
+    }
     visit([&](geometry::PathNode& n) {
         const double dx = static_cast<double>(n.pos.x.value) - cx;
         const double dy = static_cast<double>(n.pos.y.value) - cy;
@@ -387,8 +420,6 @@ void apply_glyph_edit(const document::TextObject& text, std::uint32_t index, Pla
         const double ry = cy + s * (dx * si + dy * co) + static_cast<double>(edit.dy.value);
         n.pos = Vec2um{Micrometers{round_um(rx)}, Micrometers{round_um(ry)}};
     });
-    glyph.pen = Vec2um{Micrometers{glyph.pen.x.value + edit.dx.value},
-                       Micrometers{glyph.pen.y.value + edit.dy.value}};
 }
 
 } // namespace
@@ -618,11 +649,27 @@ Result<TextLayout> layout_text(const Font& font, const document::TextObject& tex
                                                     static_cast<double>(text.origin.y.value))}};
             glyph.word = word;
             any_glyph = true;
-            auto sets = geometry::union_nonzero(raw);
-            if (!sets) {
-                return std::unexpected(sets.error());
+            const EmbroideryFont* stitched = font.embroidery();
+            if (const auto* source = stitched != nullptr ? stitched->find(it.cp) : nullptr) {
+                // Similitude complète (échelle, base courbe, rotation du texte) en une seule fois :
+                // un seul arrondi au micromètre.
+                const double tx = curve.curved() ? frame.tx : 1.0;
+                const double ty = curve.curved() ? frame.ty : 0.0;
+                commands::AffineTransform t;
+                t.m00 = scale * (tx * cos_r - ty * sin_r);
+                t.m10 = scale * (tx * sin_r + ty * cos_r);
+                t.m01 = -t.m10;
+                t.m11 = t.m00;
+                t.translation = glyph.pen;
+                glyph.stitches = source->objects;
+                transform_stitches(glyph, t);
+            } else {
+                auto sets = geometry::union_nonzero(raw);
+                if (!sets) {
+                    return std::unexpected(sets.error());
+                }
+                glyph.shapes = std::move(*sets);
             }
-            glyph.shapes = std::move(*sets);
             if (!glyph.shapes.empty()) {
                 apply_glyph_edit(text, static_cast<std::uint32_t>(layout.glyphs.size()), glyph);
                 layout.glyphs.push_back(std::move(glyph));

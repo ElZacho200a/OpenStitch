@@ -11,6 +11,7 @@
 #include "openstitch/core/error.hpp"
 #include "openstitch/core/ids.hpp"
 #include "openstitch/document/embroidery_object.hpp"
+#include "openstitch/document/object_fragment.hpp"
 #include "openstitch/document/project.hpp"
 #include "openstitch/document/text_object.hpp"
 #include "openstitch/document/vector_object.hpp"
@@ -38,6 +39,9 @@ struct PlacedGlyph {
     int word{0};
     // Couleur propre à la lettre (édition individuelle, HP-TXT-008) ; vide = couleur du texte.
     std::optional<std::array<std::uint8_t, 3>> rgb;
+    // Police de broderie (HP-TXT-002) : objets numérisés de la lettre, déjà placés, tournés et mis
+    // à l'échelle ; `shapes` reprend alors leurs formes. Vide pour une police TrueType/OpenType.
+    document::ObjectFragment stitches;
 };
 
 struct TextLayout {
@@ -111,6 +115,9 @@ struct TextBuild {
 //            insuffisant) ou contour (trait trop fin), avec avertissement ;
 //   Auto   : comme Satin, sans avertissement quand le tatami est le choix normal ;
 //   Tatami / Contour : appliqués tels quels.
+// Police de broderie : les objets de la lettre (un ou plusieurs) sont repris tels quels, dans leur
+// ordre de couture ; `text.fill` et `text.max_satin_width` sont sans effet, et `text.density` règle
+// la densité en proportion (0,4 mm = densité prévue par la police).
 [[nodiscard]] Result<TextBuild> build_text_objects(const Font& font,
                                                    const document::TextObject& text,
                                                    IdGenerator<ObjectId>& ids,
@@ -129,6 +136,11 @@ struct TextBuild {
 // Avertissements ne dépendant que des réglages (taille minimale brodable) : permet
 // d'avertir dans le dialogue avant même de charger la police.
 [[nodiscard]] std::vector<TextWarning> check_text_size(const document::TextObject& text);
+
+// Avertissements propres à une police de broderie : taille hors de la plage prévue par son auteur,
+// type de remplissage sans effet. Vide pour une police TrueType/OpenType.
+[[nodiscard]] std::vector<TextWarning> embroidery_font_warnings(const Font& font,
+                                                                const document::TextObject& text);
 
 // Épaisseur moyenne de trait d'une forme (2 x aire / périmètre), en µm.
 [[nodiscard]] double mean_stroke_width_um(const std::vector<geometry::PathSet>& shapes);

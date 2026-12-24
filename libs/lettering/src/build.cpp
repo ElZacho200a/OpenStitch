@@ -6,6 +6,7 @@
 
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/geometry/boolean.hpp"
+#include "openstitch/lettering/embroidery_font.hpp"
 #include "openstitch/lettering/lettering.hpp"
 
 namespace openstitch::lettering {
@@ -197,7 +198,111 @@ bool satin_covers(const std::vector<geometry::PathSet>& shapes, Micrometers spac
     return true;
 }
 
+// Densité demandée pour le texte, rapportée à la valeur par défaut (0,4 mm) et appliquée à celle
+// que l'auteur de la police a choisie : le réglage neutre rend la police telle quelle.
+void scale_density(document::StitchParams& params, double ratio) {
+    const auto scaled = [ratio](Micrometers& spacing) {
+        spacing = Micrometers{std::clamp(
+            static_cast<std::int32_t>(std::lround(static_cast<double>(spacing.value) * ratio)), 200,
+            2'000)};
+    };
+    if (auto* satin = std::get_if<document::SatinParams>(&params)) {
+        scaled(satin->density);
+    } else if (auto* tatami = std::get_if<document::TatamiParams>(&params)) {
+        scaled(tatami->row_spacing);
+    } else if (auto* autoSatin = std::get_if<document::AutoSatinParams>(&params)) {
+        scaled(autoSatin->spacing);
+    } else if (auto* fill = std::get_if<document::DirectionalFillParams>(&params)) {
+        scaled(fill->row_spacing);
+    }
+}
+
+std::vector<TextWarning> stitched_warnings(const EmbroideryFont& font,
+                                           const document::TextObject& text) {
+    std::vector<TextWarning> out;
+    const auto lo = font.min_cap_height;
+    const auto hi = font.max_cap_height;
+    if ((lo.value > 0 && text.cap_height < lo) || (hi.value > 0 && text.cap_height > hi)) {
+        std::string range = lo.value > 0 && hi.value > 0
+                                ? "de " + mm_fr(lo.value) + " à " + mm_fr(hi.value) + " mm"
+                            : lo.value > 0 ? "à partir de " + mm_fr(lo.value) + " mm"
+                                           : "jusqu'à " + mm_fr(hi.value) + " mm";
+        out.push_back(
+            {"taille-hors-police", "La police « " + font.name + " » est prévue " + range + " ; à " +
+                                       mm_fr(text.cap_height.value) +
+                                       " mm, ses points seront trop serrés ou trop longs."});
+    }
+    if (lo.value == 0) { // l'auteur n'a rien précisé : règle générale
+        auto general = check_text_size(text);
+        out.insert(out.end(), general.begin(), general.end());
+    }
+    if (text.fill == TextFill::Tatami || text.fill == TextFill::Contour) {
+        out.push_back(
+            {"remplissage-police", "Les points viennent de la police de broderie « " + font.name +
+                                       " » : le type de remplissage choisi est sans effet."});
+    }
+    return out;
+}
+
+// Police de broderie : les objets numérisés de chaque lettre, avec de nouveaux identifiants.
+void append_stitched_letters(TextBuild& build, const document::TextObject& text,
+                             IdGenerator<ObjectId>& ids) {
+    const double ratio = static_cast<double>(text.density.value) /
+                         static_cast<double>(document::TextObject{}.density.value);
+    auto& glyphs = build.layout.glyphs;
+    for (std::size_t gi = 0; gi < glyphs.size(); ++gi) {
+        const PlacedGlyph& glyph = glyphs[gi];
+        const auto rgb = glyph.rgb.value_or(text.rgb);
+        const std::string letter = encode_utf8(glyph.code_point);
+        std::vector<std::pair<ObjectId, ObjectId>> renamed;
+        int index = 0;
+        for (const auto& source : glyph.stitches.vectors) {
+            document::VectorObject vector;
+            vector.id = ids.next();
+            // Même convention que les lettres TrueType : l'édition lettre par lettre s'y fie.
+            vector.name =
+                "Lettre " + letter + (index > 0 ? " (" + std::to_string(index + 1) + ")" : "");
+            vector.rgb = rgb;
+            vector.paths = source.paths;
+            vector.text_owner = text.id;
+            renamed.emplace_back(source.id, vector.id);
+            build.vectors.push_back(std::move(vector));
+            ++index;
+        }
+        for (const auto& source : glyph.stitches.embroideries) {
+            const auto at = std::find_if(renamed.begin(), renamed.end(), [&](const auto& r) {
+                return r.first == source.source_vector;
+            });
+            if (at == renamed.end()) {
+                continue; // exclu à la lecture de la police
+            }
+            const auto position = static_cast<std::size_t>(at - renamed.begin());
+            document::EmbroideryObject emb;
+            emb.id = ids.next();
+            emb.name = build.vectors[build.vectors.size() - renamed.size() + position].name;
+            emb.source_vector = at->second;
+            emb.rgb = rgb;
+            emb.intent = document::EmbroideryIntent::ForcedUserChoice;
+            emb.params = source.params;
+            emb.join = source.join;
+            emb.connector = source.connector;
+            scale_density(emb.params, ratio);
+            build.embroideries.push_back(std::move(emb));
+        }
+        if (gi + 1 < glyphs.size() && !build.embroideries.empty()) {
+            build.embroideries.back().connector =
+                glyphs[gi + 1].word != glyph.word ? text.word_connector : text.letter_connector;
+        }
+    }
+}
+
 } // namespace
+
+std::vector<TextWarning> embroidery_font_warnings(const Font& font,
+                                                  const document::TextObject& text) {
+    return font.embroidery() != nullptr ? stitched_warnings(*font.embroidery(), text)
+                                        : std::vector<TextWarning>{};
+}
 
 Result<TextBuild> build_text_objects(const Font& font, const document::TextObject& text,
                                      IdGenerator<ObjectId>& ids, const BuildOptions& options) {
@@ -208,6 +313,13 @@ Result<TextBuild> build_text_objects(const Font& font, const document::TextObjec
     TextBuild build;
     build.layout = std::move(*layout);
     build.warnings = build.layout.warnings;
+    if (const EmbroideryFont* stitched = font.embroidery()) {
+        for (auto& w : stitched_warnings(*stitched, text)) {
+            build.warnings.push_back(std::move(w));
+        }
+        append_stitched_letters(build, text, ids);
+        return build;
+    }
     for (auto& w : check_text_size(text)) {
         build.warnings.push_back(std::move(w));
     }

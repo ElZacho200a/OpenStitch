@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "openstitch.font_glyph/1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "openstitch.font_glyph/1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "font": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "character": {
+      "type": "string"
+    },
+    "created_font": {
+      "type": "boolean"
+    },
+    "replaced": {
+      "type": "boolean"
+    },
+    "objects": {
+      "type": "integer"
+    },
+    "glyphs": {
+      "type": "integer"
+    },
+    "advance_mm": {
+      "type": "number"
+    },
+    "dropped_overrides": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "ok",
+    "font",
+    "name",
+    "character",
+    "created_font",
+    "replaced",
+    "objects",
+    "glyphs",
+    "advance_mm",
+    "dropped_overrides"
+  ],
+  "additionalProperties": false
+}

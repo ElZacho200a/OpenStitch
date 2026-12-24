@@ -102,6 +102,10 @@ struct GlyphTarget {
 };
 [[nodiscard]] GlyphTarget glyphTargetOf(const document::Project& project,
                                         const std::vector<std::uint64_t>& objectIds);
+// Champs de `text.save_glyph` préremplis quand la sélection est une lettre d'un texte (caractère,
+// hauteur, ligne de base) ; valeurs par défaut sinon.
+[[nodiscard]] Values saveGlyphValues(const document::Project& project,
+                                     const std::vector<std::uint64_t>& objectIds);
 // Réglages actuels de la lettre (neutres si elle n'a jamais été retouchée).
 [[nodiscard]] Values glyphEditValues(const document::Project& project, const GlyphTarget& target);
 // Actions « Modifier la lettre » (champs ci-dessus) et « Rétablir la lettre » (sans champ).

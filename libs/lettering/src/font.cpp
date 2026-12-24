@@ -11,6 +11,7 @@
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
 
+#include "openstitch/lettering/embroidery_font.hpp"
 #include "openstitch/lettering/gpos.hpp"
 
 namespace openstitch::lettering {
@@ -20,7 +21,8 @@ struct Font::Impl {
     FT_Face face{nullptr};
     std::vector<std::uint8_t> bytes; // FT_New_Memory_Face ne copie pas
     double cap_units{0.0};
-    std::unique_ptr<GposKerning> gpos; // crénage GPOS (nullptr : repli sur `kern`)
+    std::unique_ptr<GposKerning> gpos;              // crénage GPOS (nullptr : repli sur `kern`)
+    std::shared_ptr<const EmbroideryFont> stitched; // police de broderie : `face` est alors nul
 
     ~Impl() {
         if (face != nullptr) {
@@ -101,10 +103,28 @@ int cubic_to(const FT_Vector* c1v, const FT_Vector* c2v, const FT_Vector* to, vo
     return 0;
 }
 
+// Premiers octets seulement : le contenu décide, pas l'extension.
+bool file_is_embroidery_font(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    char head[64]{};
+    in.read(head, sizeof head);
+    return looks_like_embroidery_font({head, static_cast<std::size_t>(in.gcount())});
+}
+
+bool is_blank(char32_t c) {
+    return c == U' ' || c == 0x00A0;
+}
+
 } // namespace
 
 std::vector<FontFaceInfo> inspect_font_file(const std::filesystem::path& path) {
     std::vector<FontFaceInfo> out;
+    if (file_is_embroidery_font(path)) {
+        if (const auto font = load_embroidery_font(path)) {
+            out.push_back({0, (*font)->name, "Broderie"});
+        }
+        return out;
+    }
     FT_Library library = nullptr;
     if (FT_Init_FreeType(&library) != 0) {
         return out;
@@ -165,6 +185,16 @@ Result<Font> Font::from_memory(std::vector<std::uint8_t> bytes, int face_index) 
         return fail(ErrorCategory::InvalidFile, "Fichier de police vide.");
     }
     auto impl = std::make_unique<Impl>();
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (looks_like_embroidery_font(text)) {
+        auto parsed = parse_embroidery_font(text);
+        if (!parsed) {
+            return std::unexpected(parsed.error());
+        }
+        impl->stitched = std::make_shared<const EmbroideryFont>(std::move(*parsed));
+        impl->cap_units = static_cast<double>(impl->stitched->cap_height.value);
+        return Font(std::move(impl));
+    }
     if (FT_Init_FreeType(&impl->library) != 0) {
         return fail(ErrorCategory::Internal, "Initialisation de FreeType impossible.");
     }
@@ -204,6 +234,16 @@ Result<Font> Font::from_memory(std::vector<std::uint8_t> bytes, int face_index) 
 }
 
 Result<Font> Font::from_file(const std::filesystem::path& path, int face_index) {
+    if (file_is_embroidery_font(path)) {
+        auto shared = load_embroidery_font(path);
+        if (!shared) {
+            return std::unexpected(shared.error());
+        }
+        auto impl = std::make_unique<Impl>();
+        impl->stitched = std::move(*shared);
+        impl->cap_units = static_cast<double>(impl->stitched->cap_height.value);
+        return Font(std::move(impl));
+    }
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return fail(ErrorCategory::InvalidFile, "Fichier de police introuvable : " + path.string());
@@ -213,12 +253,22 @@ Result<Font> Font::from_file(const std::filesystem::path& path, int face_index) 
     return from_memory(std::move(bytes), face_index);
 }
 
+const EmbroideryFont* Font::embroidery() const {
+    return impl_->stitched.get();
+}
+
 std::string Font::family_name() const {
+    if (impl_->stitched) {
+        return impl_->stitched->name;
+    }
     const char* name = impl_->face->family_name;
     return name != nullptr ? std::string(name) : std::string{};
 }
 
 double Font::units_per_em() const {
+    if (impl_->stitched) {
+        return impl_->cap_units / 0.7;
+    }
     return static_cast<double>(impl_->face->units_per_EM);
 }
 
@@ -227,11 +277,25 @@ double Font::cap_height_units() const {
 }
 
 bool Font::has_glyph(char32_t code_point) const {
+    if (impl_->stitched) {
+        return is_blank(code_point) || impl_->stitched->resolve(code_point) != 0;
+    }
     return FT_Get_Char_Index(impl_->face, static_cast<FT_ULong>(code_point)) != 0;
 }
 
 GlyphOutline Font::outline(char32_t code_point, double tolerance_units) const {
     GlyphOutline out;
+    if (impl_->stitched) {
+        if (is_blank(code_point)) {
+            out.present = true;
+            out.advance = static_cast<double>(impl_->stitched->space().value);
+        } else if (const auto* glyph = impl_->stitched->find(code_point)) {
+            // Contours laissés vides : la mise en page place les objets de la lettre eux-mêmes.
+            out.present = true;
+            out.advance = static_cast<double>(glyph->advance.value);
+        }
+        return out;
+    }
     const FT_UInt index = FT_Get_Char_Index(impl_->face, static_cast<FT_ULong>(code_point));
     if (index == 0) {
         return out;
@@ -265,6 +329,12 @@ GlyphOutline Font::outline(char32_t code_point, double tolerance_units) const {
 }
 
 double Font::kerning(char32_t left, char32_t right) const {
+    if (impl_->stitched) {
+        const auto& pairs = impl_->stitched->kerning;
+        const auto it =
+            pairs.find({impl_->stitched->resolve(left), impl_->stitched->resolve(right)});
+        return it != pairs.end() ? static_cast<double>(it->second.value) : 0.0;
+    }
     const FT_UInt l = FT_Get_Char_Index(impl_->face, static_cast<FT_ULong>(left));
     const FT_UInt r = FT_Get_Char_Index(impl_->face, static_cast<FT_ULong>(right));
     if (l == 0 || r == 0) {

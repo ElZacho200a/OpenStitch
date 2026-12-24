@@ -33,6 +33,7 @@
 #include "openstitch/project_ops/analysis.hpp"
 #include "openstitch/project_ops/applique_cut.hpp"
 #include "openstitch/project_ops/color_registration.hpp"
+#include "openstitch/project_ops/embroidery_fonts.hpp"
 #include "openstitch/project_ops/errors.hpp"
 #include "openstitch/project_ops/fabric_deformation.hpp"
 #include "openstitch/project_ops/factory.hpp"
@@ -1847,6 +1848,145 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
         } else {
             fmt::print("Contour de découpe écrit : {} ({} objet(s), {} contour(s))\n", a.out,
                        report->objects, report->paths);
+        }
+        g_exit = 0;
+    });
+
+    // font-info / font-glyph : polices de broderie (HP-TXT-002) ----------------------------
+    auto fontPath = std::make_shared<std::string>();
+    c = project->add_subcommand("font-info", "Fiche d'une police de broderie .osfont : lettres "
+                                             "disponibles, plage de tailles, licence");
+    c->add_option("police", *fontPath, "Fichier .osfont")->required();
+    c->add_flag("--json", jsonOut, "Fiche JSON sur stdout");
+    c->callback([fontPath, &jsonOut] {
+        const auto info = po::embroidery_font_info(fs::path(*fontPath));
+        if (!info) {
+            g_exit = fail_err("font-info", jsonOut, po::code::kRefused, info.error());
+            return;
+        }
+        const auto mm = [](openstitch::Micrometers v) {
+            return openstitch::to_millimeters(v).value;
+        };
+        if (jsonOut) {
+            fmt::print("{{\"schema\":\"openstitch.font_info/1\",\"ok\":true,\"font\":{},"
+                       "\"name\":{},\"author\":{},\"license\":{},\"description\":{},"
+                       "\"glyphs\":{},\"characters\":{},\"kerning_pairs\":{},"
+                       "\"cap_height_mm\":{:.3f},\"min_cap_height_mm\":{:.3f},"
+                       "\"max_cap_height_mm\":{:.3f}}}\n",
+                       po::json_quote(*fontPath), po::json_quote(info->name),
+                       po::json_quote(info->author), po::json_quote(info->license),
+                       po::json_quote(info->description), info->glyphs,
+                       po::json_quote(info->characters), info->kerning_pairs, mm(info->cap_height),
+                       mm(info->min_cap_height), mm(info->max_cap_height));
+        } else {
+            fmt::print("{} : {} lettre(s), {} paire(s) d'approche\n", info->name, info->glyphs,
+                       info->kerning_pairs);
+            if (info->min_cap_height.value > 0 || info->max_cap_height.value > 0) {
+                fmt::print("Capitales de {:g} à {:g} mm (dessinées à {:g} mm)\n",
+                           mm(info->min_cap_height), mm(info->max_cap_height),
+                           mm(info->cap_height));
+            }
+            for (const auto& [label, value] :
+                 {std::pair{"Auteur", &info->author}, std::pair{"Licence", &info->license},
+                  std::pair{"Description", &info->description}}) {
+                if (!value->empty()) {
+                    fmt::print("{} : {}\n", label, *value);
+                }
+            }
+            fmt::print("Caractères : {}\n", info->characters);
+        }
+        g_exit = 0;
+    });
+
+    struct GlyphArgs {
+        std::string osp, font, character, name, author, license;
+        std::vector<std::uint64_t> objects;
+        double cap{0};
+        std::optional<double> baseline, bearing, advance;
+    };
+    auto glyphArgs = std::make_shared<GlyphArgs>();
+    c = project->add_subcommand("font-glyph", "Enregistre des objets du projet comme une lettre "
+                                              "d'une police de broderie .osfont (créée si besoin). "
+                                              "Le projet n'est pas modifié");
+    c->add_option("osp", glyphArgs->osp, "Projet .osp où la lettre est numérisée")->required();
+    c->add_option("--font", glyphArgs->font, "Police .osfont à créer ou compléter")->required();
+    c->add_option("--char", glyphArgs->character, "Caractère enregistré (un seul)")->required();
+    c->add_option("--cap-height", glyphArgs->cap,
+                  "Hauteur en mm des capitales à l'échelle du dessin")
+        ->required();
+    c->add_option("--object", glyphArgs->objects,
+                  "Objet de la lettre (répétable ; défaut : tout le projet)");
+    c->add_option("--baseline", glyphArgs->baseline,
+                  "Ordonnée en mm de la ligne de base (défaut : bas de la lettre)");
+    c->add_option("--bearing", glyphArgs->bearing,
+                  "Blanc en mm de chaque côté (défaut : 8 % de la capitale)");
+    c->add_option("--advance", glyphArgs->advance, "Chasse en mm (défaut : largeur + deux blancs)");
+    c->add_option("--name", glyphArgs->name, "Nom de la police");
+    c->add_option("--author", glyphArgs->author, "Auteur de la police");
+    c->add_option("--license", glyphArgs->license, "Licence de la police");
+    c->add_flag("--json", jsonOut, "Rapport JSON sur stdout");
+    c->callback([glyphArgs, &jsonOut] {
+        const auto& a = *glyphArgs;
+        int rc = 0;
+        auto opened = load("font-glyph", jsonOut, a.osp, rc);
+        if (!opened) {
+            g_exit = rc;
+            return;
+        }
+        // Bornées avant la conversion en micromètres : au-delà, l'entier 32 bits déborde.
+        const auto sane = [](double mm) { return std::isfinite(mm) && std::abs(mm) <= 10'000; };
+        if (!sane(a.cap) || !sane(a.baseline.value_or(0)) || !sane(a.bearing.value_or(0)) ||
+            !sane(a.advance.value_or(0))) {
+            g_exit = fail_err("font-glyph", jsonOut, po::code::kRefused,
+                              openstitch::Error{openstitch::ErrorCategory::UserInput,
+                                                "Une mesure dépasse 10 000 mm."});
+            return;
+        }
+        const auto um = [](double mm) {
+            return openstitch::to_micrometers(openstitch::Millimeters{mm});
+        };
+        po::FontGlyphRequest request;
+        request.font = fs::path(a.font);
+        request.character = a.character;
+        for (const auto id : a.objects) {
+            request.objects.push_back(openstitch::ObjectId{id});
+        }
+        request.cap_height = um(a.cap);
+        if (a.baseline) {
+            request.baseline = um(*a.baseline);
+        }
+        if (a.bearing) {
+            request.bearing = um(*a.bearing);
+        }
+        if (a.advance) {
+            request.advance = um(*a.advance);
+        }
+        request.name = a.name;
+        request.author = a.author;
+        request.license = a.license;
+        const auto report = po::save_font_glyph(opened->project, request);
+        if (!report) {
+            g_exit = fail_err("font-glyph", jsonOut, po::code::kRefused, report.error());
+            return;
+        }
+        if (jsonOut) {
+            fmt::print("{{\"schema\":\"openstitch.font_glyph/1\",\"ok\":true,\"font\":{},"
+                       "\"name\":{},\"character\":{},\"created_font\":{},\"replaced\":{},"
+                       "\"objects\":{},\"glyphs\":{},\"advance_mm\":{:.3f},"
+                       "\"dropped_overrides\":{}}}\n",
+                       po::json_quote(a.font), po::json_quote(report->font_name),
+                       po::json_quote(a.character), report->created_font, report->replaced,
+                       report->objects, report->glyphs,
+                       openstitch::to_millimeters(report->advance).value,
+                       report->dropped_overrides);
+        } else {
+            fmt::print("Lettre « {} » {} dans {} ({} objet(s), police de {} lettre(s))\n",
+                       a.character, report->replaced ? "remplacée" : "enregistrée",
+                       report->font_name, report->objects, report->glyphs);
+            if (report->dropped_overrides > 0) {
+                fmt::print("Retouches de points non reprises : {} objet(s)\n",
+                           report->dropped_overrides);
+            }
         }
         g_exit = 0;
     });

@@ -13,6 +13,7 @@ add_executable(test_project_ops
     test_workflow.cpp
     test_params_geometry.cpp
     test_import_text.cpp
+    test_embroidery_fonts.cpp
     test_quality.cpp
     test_render.cpp
     test_analysis.cpp

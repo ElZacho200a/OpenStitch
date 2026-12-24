@@ -18,6 +18,7 @@ foreach(case IN LISTS OPENSTITCH_CLI_CASES)
                 -DCLI=$<TARGET_FILE:openstitch-cli>
                 -DVALIDATOR=$<TARGET_FILE:json_schema_check>
                 -DSCHEMAS=${PROJECT_SOURCE_DIR}/docs/schemas
+                -DFONTS=${PROJECT_SOURCE_DIR}/resources/fonts
                 -DFIXTURES=${PROJECT_SOURCE_DIR}/tests/fixtures/cli
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work_${case}
                 -DCASE=${case}
