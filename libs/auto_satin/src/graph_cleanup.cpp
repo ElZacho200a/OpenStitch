@@ -33,6 +33,49 @@ std::vector<int> degrees(const SkeletonGraph& g, const std::vector<char>& alive)
     return deg;
 }
 
+// Arêtes vivantes et droit d'en retirer une. L'élagage ne vide jamais le graphe ; en mode borné (le
+// moteur), il ne vide jamais non plus un MORCEAU connexe : une forme étranglée jusqu'au contact
+// donne deux axes séparés, et le plus petit disparaissait entier sous la règle de longueur.
+class LiveEdges {
+public:
+    LiveEdges(const SkeletonGraph& g, bool per_component)
+        : alive(g.edges.size(), 1), component_(g.edges.size(), 0), count_(1, 0) {
+        std::vector<std::size_t> root(g.nodes.size());
+        std::iota(root.begin(), root.end(), std::size_t{0});
+        const auto find = [&](std::size_t n) {
+            while (root[n] != n) {
+                root[n] = root[root[n]];
+                n = root[n];
+            }
+            return n;
+        };
+        if (per_component) {
+            for (const SkeletonEdge& e : g.edges) {
+                root[find(e.from)] = find(e.to);
+            }
+            count_.assign(g.nodes.size() + 1, 0);
+        }
+        for (std::size_t i = 0; i < g.edges.size(); ++i) {
+            component_[i] = per_component ? find(g.edges[i].from) : 0;
+            ++count_[component_[i]];
+        }
+    }
+    [[nodiscard]] bool removable(std::size_t i) const { return count_[component_[i]] > 1; }
+    [[nodiscard]] std::size_t component(std::size_t i) const { return component_[i]; }
+    [[nodiscard]] int component_count(std::size_t i) const { return count_[component_[i]]; }
+    [[nodiscard]] std::size_t component_slots() const { return count_.size(); }
+    void remove(std::size_t i) {
+        alive[i] = 0;
+        --count_[component_[i]];
+    }
+
+    std::vector<char> alive;
+
+private:
+    std::vector<std::size_t> component_;
+    std::vector<int> count_;
+};
+
 // Saillie maximale d'un coin droit ou obtus hors du disque inscrit qui touche ses deux côtés :
 // le coin est à rJ / sin(45°) du centre, soit (√2 − 1)·rJ au-delà du disque. Le rameau que le
 // squelette pousse vers un tel coin ne dépasse donc pas cette borne (mesuré : ≤ 0,42·rJ sur les
@@ -52,7 +95,8 @@ constexpr double kRightCornerProtrusionToRadius = std::numbers::sqrt2 - 1.0;
 // structurelle : ses rameaux restent retirés et l'axe du tronc est prolongé jusqu'au bord.
 // Rend vrai si une arête a été retirée.
 bool prune_short_branches(const SkeletonGraph& g, const GraphCleanupParameters& params,
-                          std::vector<char>& alive, int& aliveCount, GraphCleanupResult& result) {
+                          LiveEdges& live, GraphCleanupResult& result) {
+    const std::vector<char>& alive = live.alive;
     const std::vector<int> deg = degrees(g, alive);
     const double minLen = static_cast<double>(params.minimum_branch_length.value);
     const auto shortTerminal = [&](std::size_t i) {
@@ -83,15 +127,14 @@ bool prune_short_branches(const SkeletonGraph& g, const GraphCleanupParameters& 
     };
     bool changed = false;
     for (std::size_t i = 0; i < g.edges.size(); ++i) {
-        if (!alive[i] || !shortTerminal(i) || aliveCount <= 1) {
+        if (!alive[i] || !shortTerminal(i) || !live.removable(i)) {
             continue;
         }
         const SkeletonEdge& e = g.edges[i];
         if (salient(e)) {
             continue; // vrai bout de trait : l'élagage borné le garde, la longueur aussi
         }
-        alive[i] = 0;
-        --aliveCount;
+        live.remove(i);
         changed = true;
         result.removed.push_back({e.length_um, mean_radius(e),
                                   "branche terminale courte (longueur " +
@@ -101,23 +144,59 @@ bool prune_short_branches(const SkeletonGraph& g, const GraphCleanupParameters& 
     return changed;
 }
 
+// Retire les rayons vers les coins convexes (GraphCleanupParameters::corner_ray_slope). Tous à la
+// fois : la fourche d'un bout carré perd ses deux rameaux, le tronc garde son nœud.
+void prune_corner_rays(const SkeletonGraph& g, double slope, LiveEdges& live,
+                       GraphCleanupResult& result) {
+    const std::vector<char>& alive = live.alive;
+    const std::vector<int> deg = degrees(g, alive);
+    std::vector<std::size_t> rays;
+    std::vector<int> raysIn(live.component_slots(), 0);
+    for (std::size_t i = 0; i < g.edges.size(); ++i) {
+        const SkeletonEdge& e = g.edges[i];
+        const bool fromEnd = deg[e.from] == 1;
+        if (!alive[i] || fromEnd == (deg[e.to] == 1) || deg[fromEnd ? e.to : e.from] < 3) {
+            continue;
+        }
+        const double rE = g.nodes[fromEnd ? e.from : e.to].local_radius_um;
+        const double rJ = g.nodes[fromEnd ? e.to : e.from].local_radius_um;
+        // Un rayon va vers le contour : il finit avec un rayon petit devant celui du départ. Un
+        // rameau épais au bout est un vrai trait, jugé par sa saillie.
+        if (rE <= 0.35 * rJ && rJ - rE >= slope * e.length_um) {
+            rays.push_back(i);
+            ++raysIn[live.component(i)];
+        }
+    }
+    // Morceau compact, sans tronc : rien à privilégier, il garde ses rayons.
+    std::erase_if(
+        rays, [&](std::size_t i) { return raysIn[live.component(i)] >= live.component_count(i); });
+    for (const std::size_t i : rays) {
+        live.remove(i);
+        result.removed.push_back(
+            {g.edges[i].length_um, mean_radius(g.edges[i]), "rayon vers un coin convexe"});
+    }
+}
+
 } // namespace
 
 GraphCleanupResult prune_graph(const SkeletonGraph& graph, const GraphCleanupParameters& params) {
     GraphCleanupResult result;
-    std::vector<char> alive(graph.edges.size(), 1);
     const double minLen = static_cast<double>(params.minimum_branch_length.value);
     const double protrusionAbs = static_cast<double>(params.max_protrusion.value);
     const bool bounded = protrusionAbs > 0.0 || params.max_protrusion_to_radius > 0.0;
+    LiveEdges live(graph, bounded);
+    const std::vector<char>& alive = live.alive;
 
-    int aliveCount = static_cast<int>(graph.edges.size());
-    for (int iter = 0; bounded && iter < params.maximum_iterations && aliveCount > 1; ++iter) {
-        if (!prune_short_branches(graph, params, alive, aliveCount, result)) {
+    if (params.corner_ray_slope > 0.0) {
+        prune_corner_rays(graph, params.corner_ray_slope, live, result);
+    }
+    for (int iter = 0; bounded && iter < params.maximum_iterations; ++iter) {
+        if (!prune_short_branches(graph, params, live, result)) {
             break;
         }
     }
     // Règle historique, arête par arête (élagage borné désactivé : comportement inchangé).
-    for (int iter = 0; !bounded && iter < params.maximum_iterations && aliveCount > 1; ++iter) {
+    for (int iter = 0; !bounded && iter < params.maximum_iterations; ++iter) {
         const std::vector<int> deg = degrees(graph, alive);
         bool changed = false;
         for (std::size_t i = 0; i < graph.edges.size(); ++i) {
@@ -131,9 +210,8 @@ GraphCleanupResult prune_graph(const SkeletonGraph& graph, const GraphCleanupPar
             }
             const double r = mean_radius(e);
             const double threshold = std::max(minLen, params.minimum_length_to_radius_ratio * r);
-            if (e.length_um < threshold && aliveCount > 1) {
-                alive[i] = 0;
-                --aliveCount;
+            if (e.length_um < threshold && live.removable(i)) {
+                live.remove(i);
                 changed = true;
                 result.removed.push_back(
                     {e.length_um, r,
@@ -149,7 +227,7 @@ GraphCleanupResult prune_graph(const SkeletonGraph& graph, const GraphCleanupPar
 
     // Élagage par erreur bornée (voir GraphCleanupParameters::max_protrusion).
     if (bounded) {
-        for (int iter = 0; iter < params.maximum_iterations && aliveCount > 1; ++iter) {
+        for (int iter = 0; iter < params.maximum_iterations; ++iter) {
             const std::vector<int> deg = degrees(graph, alive);
             struct Candidate {
                 double h;
@@ -194,14 +272,13 @@ GraphCleanupResult prune_graph(const SkeletonGraph& graph, const GraphCleanupPar
                       });
             bool changed = false;
             for (const Candidate& c : candidates) {
-                if (aliveCount <= 1) {
-                    break;
+                if (!live.removable(c.edge)) {
+                    continue;
                 }
                 // Un nœud ne perd jamais plus de branches qu'il n'en garde : on ne
                 // retire pas tous les rameaux d'une jonction de degré 3 d'un coup
                 // si cela ne laisse qu'un tronçon (le degré est recalculé au tour suivant).
-                alive[c.edge] = 0;
-                --aliveCount;
+                live.remove(c.edge);
                 changed = true;
                 result.removed.push_back(
                     {graph.edges[c.edge].length_um, c.radiusEnd,
@@ -336,6 +413,112 @@ SkeletonGraph compress_continuations(const SkeletonGraph& graph) {
         SkeletonEdge e = graph.edges[i];
         e.from = keep(e.from);
         e.to = keep(e.to);
+        e.id = static_cast<std::uint32_t>(out.edges.size());
+        out.edges.push_back(std::move(e));
+    }
+    return out;
+}
+
+SkeletonGraph merge_close_junctions(const SkeletonGraph& graph, double max_length_to_radius) {
+    SkeletonGraph g = graph;
+    std::vector<char> alive(g.edges.size(), 1);
+    for (std::size_t round = 0; round < graph.edges.size(); ++round) {
+        const std::vector<int> deg = degrees(g, alive);
+        std::size_t best = g.edges.size();
+        for (std::size_t i = 0; i < g.edges.size(); ++i) {
+            const SkeletonEdge& e = g.edges[i];
+            if (!alive[i] || e.from == e.to || deg[e.from] < 3 || deg[e.to] < 3 ||
+                e.centerline.size() < 2) {
+                continue;
+            }
+            const double r =
+                std::min(g.nodes[e.from].local_radius_um, g.nodes[e.to].local_radius_um);
+            if (e.length_um > max_length_to_radius * r ||
+                (best < g.edges.size() && e.length_um >= g.edges[best].length_um)) {
+                continue;
+            }
+            bool parallel = false;
+            for (std::size_t j = 0; j < g.edges.size() && !parallel; ++j) {
+                const SkeletonEdge& o = g.edges[j];
+                parallel =
+                    j != i && alive[j] &&
+                    ((o.from == e.from && o.to == e.to) || (o.from == e.to && o.to == e.from));
+            }
+            if (!parallel) {
+                best = i;
+            }
+        }
+        if (best == g.edges.size()) {
+            break;
+        }
+        const SkeletonEdge& e = g.edges[best];
+        const std::uint32_t kept = std::min(e.from, e.to);
+        const std::uint32_t gone = std::max(e.from, e.to);
+        const std::size_t mid = e.centerline.size() / 2;
+        // Une arête de deux points n'a pas de sommet au milieu : le milieu du segment.
+        const Vec2um a = e.centerline[mid - 1];
+        const Vec2um b = e.centerline[mid];
+        const Vec2um position = e.centerline.size() % 2 == 1
+                                    ? b
+                                    : Vec2um{Micrometers{a.x.value + (b.x.value - a.x.value) / 2},
+                                             Micrometers{a.y.value + (b.y.value - a.y.value) / 2}};
+        const double radius =
+            std::max(g.nodes[kept].local_radius_um, g.nodes[gone].local_radius_um);
+        alive[best] = 0;
+        g.nodes[kept].position = position;
+        g.nodes[kept].local_radius_um = radius;
+        for (std::size_t i = 0; i < g.edges.size(); ++i) {
+            SkeletonEdge& o = g.edges[i];
+            if (!alive[i]) {
+                continue;
+            }
+            const auto extend = [&](bool front) {
+                const Vec2um end = front ? o.centerline.front() : o.centerline.back();
+                const double gap = length_um(end - position);
+                if (gap <= 0.0) {
+                    return;
+                }
+                o.centerline.insert(front ? o.centerline.begin() : o.centerline.end(), position);
+                if (!o.local_radii_um.empty()) {
+                    o.local_radii_um.insert(
+                        front ? o.local_radii_um.begin() : o.local_radii_um.end(), radius);
+                }
+                o.length_um += gap;
+            };
+            if (o.from == kept || o.from == gone) {
+                o.from = kept;
+                extend(true);
+            }
+            if (o.to == kept || o.to == gone) {
+                o.to = kept;
+                extend(false);
+            }
+        }
+    }
+    // Nœuds référencés, dans leur ordre d'origine, reclassés par degré.
+    const std::vector<int> deg = degrees(g, alive);
+    std::vector<std::uint32_t> remap(g.nodes.size(), 0xFFFFFFFF);
+    SkeletonGraph out;
+    for (std::size_t n = 0; n < g.nodes.size(); ++n) {
+        if (deg[n] == 0 && g.nodes[n].type != SkeletonNodeType::Isolated) {
+            continue;
+        }
+        remap[n] = static_cast<std::uint32_t>(out.nodes.size());
+        SkeletonNode node = g.nodes[n];
+        node.id = remap[n];
+        node.type = deg[n] == 0   ? SkeletonNodeType::Isolated
+                    : deg[n] == 1 ? SkeletonNodeType::Endpoint
+                    : deg[n] == 2 ? SkeletonNodeType::Continuation
+                                  : SkeletonNodeType::Junction;
+        out.nodes.push_back(node);
+    }
+    for (std::size_t i = 0; i < g.edges.size(); ++i) {
+        if (!alive[i]) {
+            continue;
+        }
+        SkeletonEdge e = std::move(g.edges[i]);
+        e.from = remap[e.from];
+        e.to = remap[e.to];
         e.id = static_cast<std::uint32_t>(out.edges.size());
         out.edges.push_back(std::move(e));
     }

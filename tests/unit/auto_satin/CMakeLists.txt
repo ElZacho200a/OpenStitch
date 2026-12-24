@@ -10,6 +10,7 @@ add_executable(test_auto_satin
     test_directional_satin.cpp
     test_edge_pairing.cpp
     test_medial_axis.cpp
+    test_axis_quality.cpp
     test_orientation_solver.cpp
 )
 target_link_libraries(test_auto_satin

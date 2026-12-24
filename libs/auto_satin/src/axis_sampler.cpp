@@ -309,13 +309,18 @@ SamplerResult sample_axis(const Axis& axis, const std::vector<Poly>& polys,
         return ev;
     };
 
+    std::vector<double> steps; // pas voulu après chaque traversée émise
+    std::size_t run = 0;       // première traversée de la dernière suite sans échec
     double s = out.s_begin;
     while (true) {
         const Evaluated ev = evaluate(s);
         double h = 0.25 * prm.spacing_um; // échec : petit pas, pour ne pas sauter un coude
         if (ev.ok) {
             out.samples.push_back(ev.sample);
+            steps.push_back(ev.h_next);
             h = ev.h_next;
+        } else {
+            run = out.samples.size();
         }
         if (s >= out.s_end) {
             break;
@@ -330,6 +335,46 @@ SamplerResult sample_axis(const Axis& axis, const std::vector<Poly>& polys,
             next = out.s_end;
         }
         s = next;
+    }
+
+    // Reste de fin de colonne. L'axe ne mesure pas un nombre entier de pas : le dernier intervalle
+    // valait de 0,35 à 1,35 fois le pas voulu, soit un fil doublé ou un jour visible au bout (et à
+    // la couture d'un anneau). L'écart est réparti sur les derniers intervalles, en ajoutant ou en
+    // retirant au plus une traversée.
+    constexpr std::size_t kSpread = 12;
+    const std::size_t count = out.samples.size();
+    // Ouvert : la dernière traversée est au bout. Fermé : le bout est la première, non répétée.
+    const bool anchored = closed || (count > 0 && out.samples.back().s >= out.s_end);
+    const std::size_t interior = closed ? count : count - (count > 0 ? 1 : 0); // hors ancre finale
+    if (anchored && interior >= run + 4) {
+        std::size_t lastFree = interior - 1; // dernière traversée déplaçable
+        double residual = out.s_end - out.samples[lastFree].s - steps[lastFree];
+        bool drop = false;
+        if (residual < -0.5 * steps[lastFree] && lastFree > run + 3) {
+            drop = true; // intervalle trop court : une traversée de moins
+            --lastFree;
+            residual = out.s_end - out.samples[lastFree].s - steps[lastFree];
+        }
+        const std::size_t first =
+            std::max(run, lastFree + 1 > kSpread ? lastFree + 1 - kSpread : 0);
+        const double share = residual / static_cast<double>(lastFree - first + 1);
+        const SamplerDiagnostics before = out.diagnostics; // réévaluations non comptées
+        std::vector<AxisSample> moved;
+        bool ok = std::abs(residual) > 1.0;
+        for (std::size_t i = first + 1; ok && i <= lastFree; ++i) {
+            const Evaluated ev =
+                evaluate(out.samples[i].s + share * static_cast<double>(i - first));
+            ok = ev.ok;
+            moved.push_back(ev.sample);
+        }
+        out.diagnostics = before;
+        if (ok) {
+            std::copy(moved.begin(), moved.end(),
+                      out.samples.begin() + static_cast<std::ptrdiff_t>(first + 1));
+            if (drop) {
+                out.samples.erase(out.samples.begin() + static_cast<std::ptrdiff_t>(lastFree + 1));
+            }
+        }
     }
     return out;
 }

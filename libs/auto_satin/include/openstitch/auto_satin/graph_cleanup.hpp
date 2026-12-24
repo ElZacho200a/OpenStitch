@@ -29,6 +29,13 @@ struct GraphCleanupParameters {
     // autres branches structurelles (fût du « t » au-dessus de la barre, ergot du « n »).
     Micrometers max_protrusion{0};
     double max_protrusion_to_radius{0.0};
+
+    // Rayon vers un coin convexe : branche terminale dont le rayon inscrit chute d'au moins cette
+    // fraction de sa longueur (sinus du demi-angle du coin ; 0,707 pour un coin droit). Ce n'est
+    // pas un bras : le tronc prolongé jusqu'au bord couvre le coin. L'axe médian vectoriel écarte
+    // déjà ces rayons à la source ; sur le squelette raster ils font dévier le bout de l'axe vers
+    // un coin. Sans effet si toutes les branches sont de tels rayons. 0 : désactivé.
+    double corner_ray_slope{0.0};
 };
 
 struct RemovedBranch {
@@ -60,5 +67,15 @@ struct GraphCleanupResult {
 // bout, tour après tour (fût du « t » au-dessus de la barre, 2026-12-01). Déterministe ; un cycle
 // fait seulement de continuations est recopié tel quel.
 [[nodiscard]] SkeletonGraph compress_continuations(const SkeletonGraph& graph);
+
+// Réunit deux jonctions trop proches pour être distinctes : l'arête qui les relie est plus courte
+// que `max_length_to_radius` fois le plus petit des deux rayons inscrits (leurs disques se
+// recouvrent presque entièrement). Une croix dont les bras sont décalés de 0,3 mm, ou une étoile
+// dont les branches ne se croisent pas exactement, donne sinon une colonne d'un ou deux fils entre
+// les deux nœuds. L'arête est contractée en son milieu et les branches y sont prolongées ; la plus
+// courte d'abord (égalité : indice), jusqu'à stabilité. Une arête parallèle entre les deux mêmes
+// nœuds (petite boucle autour d'un trou) interdit la fusion. Déterministe.
+[[nodiscard]] SkeletonGraph merge_close_junctions(const SkeletonGraph& graph,
+                                                  double max_length_to_radius = 0.5);
 
 } // namespace openstitch::auto_satin
