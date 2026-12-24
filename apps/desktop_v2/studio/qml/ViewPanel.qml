@@ -19,6 +19,11 @@ Item {
                                                    && canvasItem !== null && canvasItem.activeFocus
     // "", "view", "threads", "analysis", "score"
     property string openPanel: ""
+    // Encombrement de la barre Réaliste/Vue/Fils (coin haut droit) : les barres flottantes
+    // de l'espace s'en écartent au lieu de la recouvrir.
+    // (Renseignées depuis le composant chargé, où vit la barre.)
+    property real toolbarWidth: 0
+    property real toolbarHeight: 0
     readonly property bool scoreOpen: active && openPanel === "score"
     readonly property bool scoreAvailable: scoreOpen || (ready && view.scoreTracks.length > 0)
     onScoreOpenChanged: {
@@ -99,8 +104,12 @@ Item {
                 border.color: Theme.accent
             }
 
+            Binding { target: hub; property: "toolbarWidth"; value: viewToolbarLoader.item ? viewToolbarLoader.item.width : 0 }
+            Binding { target: hub; property: "toolbarHeight"; value: viewToolbarLoader.item ? viewToolbarLoader.item.height : 0 }
+
             // Compact toolbar: the canvas keeps the space, panels open on demand.
             Loader {
+              id: viewToolbarLoader
               active: hub.toolbarVisible
               anchors.top: parent.top
               anchors.right: parent.right
@@ -117,11 +126,11 @@ Item {
                 x: 6
                 y: 6
                 spacing: 4
-                StudioButton { objectName: "realisticButton2"; text: qsTr("Réaliste"); shortcutLabel: "Ctrl+Shift+T"; tooltip: qsTr("Rendu réaliste (fils en relief, ombre, tissu)"); checkable: true; checked: view.realistic; onClicked: view.toggleRealistic() }
-                StudioButton { objectName: "viewPanelButton"; text: qsTr("Vue"); checkable: true; checked: hub.openPanel === "view"; onClicked: hub.toggle("view") }
-                StudioButton { objectName: "threadsPanelButton"; text: qsTr("Fils"); checkable: true; checked: hub.openPanel === "threads"; onClicked: hub.toggle("threads") }
-                StudioButton { objectName: "analysisPanelButton"; text: qsTr("Analyse"); checkable: true; checked: hub.openPanel === "analysis"; onClicked: hub.toggle("analysis") }
-                StudioButton { objectName: "scoreButton"; text: qsTr("Partition"); shortcutLabel: "Ctrl+L"; checkable: true; checked: hub.scoreOpen; enabled: hub.scoreAvailable; onClicked: hub.toggle("score") }
+                StudioButton { objectName: "realisticButton2"; text: qsTr("Réaliste"); shortcutLabel: "Ctrl+Shift+T"; showShortcutLabel: false; tooltip: qsTr("Rendu réaliste (fils en relief, ombre, tissu)"); checkable: true; checked: view.realistic; onClicked: view.toggleRealistic() }
+                StudioButton { objectName: "viewPanelButton"; text: qsTr("Vue"); tooltip: qsTr("Vue : filtres, calques, grille, zoom"); checkable: true; checked: hub.openPanel === "view"; onClicked: hub.toggle("view") }
+                StudioButton { objectName: "threadsPanelButton"; text: qsTr("Fils"); tooltip: qsTr("Fils et ordre des couleurs"); checkable: true; checked: hub.openPanel === "threads"; onClicked: hub.toggle("threads") }
+                StudioButton { objectName: "analysisPanelButton"; text: qsTr("Analyse"); tooltip: qsTr("Analyse de la broderie"); checkable: true; checked: hub.openPanel === "analysis"; onClicked: hub.toggle("analysis") }
+                StudioButton { objectName: "scoreButton"; text: qsTr("Partition"); shortcutLabel: "Ctrl+L"; showShortcutLabel: false; tooltip: qsTr("Partition de couture : isoler un passage ou lire le motif"); checkable: true; checked: hub.scoreOpen; enabled: hub.scoreAvailable; onClicked: hub.toggle("score") }
                }
               }
             }
@@ -201,7 +210,8 @@ Item {
                             objectName: "filterIndicator"
                             Layout.fillWidth: true
                             visible: view.hiddenCount > 0
-                            text: qsTr("%1 objet(s) masqué(s) par un filtre").arg(view.hiddenCount)
+                            text: (view.hiddenCount === 1 ? qsTr("%1 objet masqué par un filtre")
+                                                          : qsTr("%1 objets masqués par un filtre")).arg(view.hiddenCount)
                             color: Theme.warning
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.smallSize

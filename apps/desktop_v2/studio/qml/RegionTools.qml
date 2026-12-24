@@ -577,6 +577,7 @@ ColumnLayout {
         spacing: 6
         Text { text: qsTr("Îlots ≤"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
         StudioSpinBox { objectName: "regionIslandPx"; from: 1; to: 100000; value: section.islandPx; editable: true; onValueModified: section.islandPx = value }
+        Text { text: qsTr("px"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.muted; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily }
         StudioButton { objectName: "regionCleanIslands"; text: qsTr("Nettoyer"); enabled: regionTools.hasSegmentation; onClicked: regionTools.cleanIslands(section.islandPx) }
     }
     Flow {
@@ -584,6 +585,7 @@ ColumnLayout {
         spacing: 6
         Text { text: qsTr("Trous ≤"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.foreground; font.pixelSize: Theme.bodySize; font.family: Theme.fontFamily }
         StudioSpinBox { objectName: "regionHolePx"; from: 1; to: 100000; value: section.holePx; editable: true; onValueModified: section.holePx = value }
+        Text { text: qsTr("px"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter; color: Theme.muted; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily }
         StudioButton { objectName: "regionFillHoles"; text: qsTr("Reboucher"); enabled: regionTools.hasSegmentation; onClicked: regionTools.fillHoles(section.holePx) }
     }
     // Réduction AUTOMATIQUE par distance de couleur : regroupe les teintes proches de la palette

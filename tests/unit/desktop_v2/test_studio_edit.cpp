@@ -177,6 +177,7 @@ private slots:
     void objectRowDeleteMatchesTheDeleteKeyOfItsSpace();
     void layerWorkflowIsSharedLockedAndScoped();
     void contextMenuAndEyedropper();
+    void contextSubmenusOpenWideEnoughToRead();
     void shortcutsReachTheEditor();
     void focusedFieldOwnsArrowKeysDeleteAndEscape();
 };
@@ -1161,7 +1162,7 @@ void StudioEditTest::layerPanelRemoveButtonSharesTheConfirmation() {
     for (auto* child : banner->findChildren<QObject*>()) {
         const auto text = child->property("text").toString();
         namesTheLayer = namesTheLayer || (text.contains(QStringLiteral("« Second »")) &&
-                                          text.contains(QStringLiteral("1 objet(s)")));
+                                          text.contains(QStringLiteral("son objet rejoindra")));
     }
     QVERIFY(namesTheLayer);
 
@@ -1242,6 +1243,46 @@ void StudioEditTest::objectRowDeleteMatchesTheDeleteKeyOfItsSpace() {
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
 }
 
+// Régression : le fond Studio n'a pas de largeur propre, les sous-menus s'ouvraient à 0 px.
+void StudioEditTest::contextSubmenusOpenWideEnoughToRead() {
+    Rig rig;
+    open(rig);
+    QTest::mouseClick(rig.window, Qt::RightButton, Qt::NoModifier, at(rig, -10, -10));
+    auto* menu = rig.window->findChild<QObject*>(QStringLiteral("canvasContextMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->property("opened").toBool());
+    int opened = 0;
+    for (int i = 0; i < menu->property("count").toInt(); ++i) {
+        QQuickItem* entry = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, entry),
+                                          Q_ARG(int, i)));
+        QVERIFY(entry);
+        auto* sub = entry->property("subMenu").value<QObject*>();
+        if (!sub || !entry->isEnabled()) {
+            continue;
+        }
+        const auto title = sub->property("title").toString();
+        const auto centre = entry->mapToScene({entry->width() / 2, entry->height() / 2}).toPoint();
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::NoModifier, centre);
+        QTRY_VERIFY2(sub->property("opened").toBool(), qPrintable(title));
+        const int rows = sub->property("count").toInt();
+        QVERIFY2(rows > 0, qPrintable(title));
+        for (int row = 0; row < rows; ++row) {
+            QQuickItem* line = nullptr;
+            QVERIFY(QMetaObject::invokeMethod(sub, "itemAt", Q_RETURN_ARG(QQuickItem*, line),
+                                              Q_ARG(int, row)));
+            QVERIFY2(line && line->width() > 0 && line->width() + 0.5 >= line->implicitWidth(),
+                     qPrintable(QStringLiteral("%1, ligne %2 : %3 px")
+                                    .arg(title)
+                                    .arg(row)
+                                    .arg(line ? line->width() : -1)));
+        }
+        ++opened;
+    }
+    QVERIFY2(opened >= 5, qPrintable(QString::number(opened)));
+    QMetaObject::invokeMethod(menu, "close");
+}
+
 void StudioEditTest::contextMenuAndEyedropper() {
     Rig rig;
     open(rig);
@@ -1281,12 +1322,12 @@ void StudioEditTest::contextMenuAndEyedropper() {
     QTRY_VERIFY(!menu->property("visible").toBool());
 
     // QA-STUDIO-001 POP-004 : clic droit sur le vide désélectionne ; le menu grise
-    // Dupliquer/Supprimer au lieu de proposer « Supprimer 0 objet(s) » activable.
+    // Dupliquer/Supprimer au lieu de proposer « Supprimer 0 objet » activable.
     settle(rig);
     QTest::mouseClick(rig.window, Qt::RightButton, Qt::NoModifier, at(rig, 0, 5));
     QTRY_COMPARE(selected(rig), (std::vector<std::uint64_t>{}));
     QTRY_VERIFY(menu->property("visible").toBool());
-    QCOMPARE(remove->property("text").toString(), QStringLiteral("Supprimer 0 objet(s)"));
+    QCOMPARE(remove->property("text").toString(), QStringLiteral("Supprimer"));
     QVERIFY(!remove->property("enabled").toBool());
     auto* duplicate = rig.window->findChild<QObject*>(QStringLiteral("contextDuplicate"));
     QVERIFY(duplicate);

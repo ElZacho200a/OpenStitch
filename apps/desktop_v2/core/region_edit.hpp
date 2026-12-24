@@ -128,7 +128,7 @@ ServiceResult paintRegionStroke(DocumentSession& session, std::uint64_t regionId
                                 const std::vector<std::pair<double, double>>& centresPx,
                                 double radiusPx, bool erase);
 // Fusionne chaque région de moins de `minPixels` dans sa voisine de couleur la plus proche.
-ServiceResult cleanSmallIslands(DocumentSession& session, std::size_t minPixels);
+ServiceResult cleanSmallIslands(DocumentSession& session, std::size_t maxPixels);
 // Rebouche uniquement les composants transparents enclavés de taille <= maxPixels.
 ServiceResult fillSmallHoles(DocumentSession& session, std::size_t maxPixels);
 

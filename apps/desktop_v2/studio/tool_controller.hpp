@@ -120,6 +120,10 @@ public:
     Q_INVOKABLE bool deleteSelectedNodes();
     Q_INVOKABLE bool setSelectedNodeKind(bool smooth);
     Q_INVOKABLE bool removeHole();
+    // Forme prête à l'emploi (mode Simple), sans outil ni tracé : « square », « circle », « star »
+    // ou « heart », inscrite dans un carré de `sizeMm` centré en (xMm, yMm), repère modèle. Une
+    // étape d'annulation ; la forme créée est sélectionnée.
+    Q_INVOKABLE bool addPresetShape(const QString& kind, double xMm, double yMm, double sizeMm);
 
     [[nodiscard]] const std::vector<ToolOverlayItem>& overlay() const { return overlay_; }
     // Diagonale (mm) de la boîte des nœuds de la forme éditée ; 0 sans nœuds visibles.

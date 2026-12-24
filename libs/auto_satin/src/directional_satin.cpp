@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "contour_ring.hpp"
 #include "coverage.hpp"
 #include "openstitch/geometry/path.hpp"
 #include "openstitch/geometry/polyline.hpp"
@@ -20,123 +21,20 @@
 namespace openstitch::auto_satin {
 namespace {
 
+using detail::kOnEdgeUm;
+using detail::leaves_ring;
+using detail::length_um;
+using detail::longest_inside;
+using detail::make_ring;
 using detail::OrientationAnchor;
 using detail::OrientationConflict;
 using detail::OrientationSolution;
 using detail::OrientationSolverParams;
+using detail::Ring;
+using detail::round_um;
 using detail::solve_orientation;
 
 constexpr double kEdgeToleranceUm = 500.0; // extrémité de barreau admise jusqu'à 0,5 mm du bord
-constexpr double kOnEdgeUm = 100.0;        // milieu de fil à moins de 0,1 mm du bord : sur le bord
-
-std::int32_t round_um(double v) {
-    constexpr double kMax = static_cast<double>(std::numeric_limits<std::int32_t>::max());
-    constexpr double kMin = static_cast<double>(std::numeric_limits<std::int32_t>::min());
-    return static_cast<std::int32_t>(std::lround(std::clamp(v, kMin, kMax)));
-}
-
-// Contour extérieur aplati, parcouru dans le sens trigonométrique (déterminisme), avec ses
-// abscisses curvilignes cumulées (`cumulative[i]` = longueur jusqu'au sommet i ; le dernier
-// élément est le périmètre, fermeture comprise).
-struct Ring {
-    std::vector<Vec2um> pts;
-    std::vector<double> cumulative;
-    [[nodiscard]] double perimeter() const { return cumulative.back(); }
-
-    [[nodiscard]] Vec2um at(double s) const {
-        const double p = perimeter();
-        s = std::fmod(s, p);
-        if (s < 0.0) {
-            s += p;
-        }
-        const auto it = std::upper_bound(cumulative.begin(), cumulative.end(), s);
-        const std::size_t i = std::min<std::size_t>(
-            static_cast<std::size_t>(std::max<std::ptrdiff_t>(it - cumulative.begin() - 1, 0)),
-            pts.size() - 1);
-        const Vec2um a = pts[i];
-        const Vec2um b = pts[(i + 1) % pts.size()];
-        const double len = cumulative[i + 1] - cumulative[i];
-        const double t = len > 0.0 ? (s - cumulative[i]) / len : 0.0;
-        return Vec2um{Micrometers{round_um(a.x.value + t * (b.x.value - a.x.value))},
-                      Micrometers{round_um(a.y.value + t * (b.y.value - a.y.value))}};
-    }
-
-    // Abscisse du point du contour le plus proche de `p`, et sa distance.
-    [[nodiscard]] std::pair<double, double> project(Vec2um p) const {
-        double bestS = 0.0;
-        double bestD = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 0; i < pts.size(); ++i) {
-            const Vec2um a = pts[i];
-            const Vec2um b = pts[(i + 1) % pts.size()];
-            const double dx = static_cast<double>(b.x.value) - a.x.value;
-            const double dy = static_cast<double>(b.y.value) - a.y.value;
-            const double len2 = dx * dx + dy * dy;
-            double t = len2 > 0.0 ? ((static_cast<double>(p.x.value) - a.x.value) * dx +
-                                     (static_cast<double>(p.y.value) - a.y.value) * dy) /
-                                        len2
-                                  : 0.0;
-            t = std::clamp(t, 0.0, 1.0);
-            const double qx = a.x.value + t * dx;
-            const double qy = a.y.value + t * dy;
-            const double d = std::hypot(p.x.value - qx, p.y.value - qy);
-            if (d < bestD) {
-                bestD = d;
-                bestS = cumulative[i] + t * std::sqrt(len2);
-            }
-        }
-        return {bestS, bestD};
-    }
-
-    [[nodiscard]] bool contains(double x, double y) const {
-        bool in = false;
-        const std::size_t n = pts.size();
-        for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-            const double xi = pts[i].x.value, yi = pts[i].y.value;
-            const double xj = pts[j].x.value, yj = pts[j].y.value;
-            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
-                in = !in;
-            }
-        }
-        return in;
-    }
-};
-
-std::optional<Ring> make_ring(const geometry::Path& outer) {
-    Ring ring;
-    for (const auto& node : outer.nodes) {
-        if (ring.pts.empty() || ring.pts.back() != node.pos) {
-            ring.pts.push_back(node.pos);
-        }
-    }
-    if (ring.pts.size() >= 2 && ring.pts.front() == ring.pts.back()) {
-        ring.pts.pop_back();
-    }
-    if (ring.pts.size() < 3) {
-        return std::nullopt;
-    }
-    double area = 0.0;
-    for (std::size_t i = 0; i < ring.pts.size(); ++i) {
-        const Vec2um a = ring.pts[i];
-        const Vec2um b = ring.pts[(i + 1) % ring.pts.size()];
-        area +=
-            static_cast<double>(a.x.value) * b.y.value - static_cast<double>(b.x.value) * a.y.value;
-    }
-    if (area < 0.0) {
-        std::reverse(ring.pts.begin(), ring.pts.end());
-    }
-    ring.cumulative.assign(1, 0.0);
-    for (std::size_t i = 0; i < ring.pts.size(); ++i) {
-        const Vec2um a = ring.pts[i];
-        const Vec2um b = ring.pts[(i + 1) % ring.pts.size()];
-        ring.cumulative.push_back(ring.cumulative.back() +
-                                  std::hypot(static_cast<double>(b.x.value) - a.x.value,
-                                             static_cast<double>(b.y.value) - a.y.value));
-    }
-    if (ring.perimeter() <= 0.0) {
-        return std::nullopt;
-    }
-    return ring;
-}
 
 // Intersection stricte de deux traversées (2 % de marge aux extrémités, comme le comparateur :
 // deux voisines qui partagent un point du bord se touchent sans se croiser).
@@ -154,37 +52,17 @@ bool crosses(const SkeletonSatinCrossing& p, const SkeletonSatinCrossing& q) {
     return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
 }
 
-double length_um(Vec2um a, Vec2um b) {
-    return std::hypot(static_cast<double>(b.x.value) - a.x.value,
-                      static_cast<double>(b.y.value) - a.y.value);
-}
-
-// Le fil coupe-t-il le contour loin de ses extrémités (il sort de la forme puis y rentre) ?
-bool leaves_ring(const Ring& ring, const SkeletonSatinCrossing& c) {
-    const double length = length_um(c.a, c.b);
-    if (length <= 2.0 * kOnEdgeUm) {
-        return false;
-    }
-    const double rx = static_cast<double>(c.b.x.value) - c.a.x.value;
-    const double ry = static_cast<double>(c.b.y.value) - c.a.y.value;
-    for (std::size_t i = 0; i < ring.pts.size(); ++i) {
-        const Vec2um p = ring.pts[i];
-        const Vec2um q = ring.pts[(i + 1) % ring.pts.size()];
-        const double sx = static_cast<double>(q.x.value) - p.x.value;
-        const double sy = static_cast<double>(q.y.value) - p.y.value;
-        const double den = rx * sy - ry * sx;
-        if (std::abs(den) < 1e-9) {
-            continue;
-        }
-        const double wx = static_cast<double>(p.x.value) - c.a.x.value;
-        const double wy = static_cast<double>(p.y.value) - c.a.y.value;
-        const double t = (wx * sy - wy * sx) / den; // le long du fil
-        const double u = (wx * ry - wy * rx) / den; // le long du segment de contour
-        if (u >= 0.0 && u <= 1.0 && t * length > kOnEdgeUm && (1.0 - t) * length > kOnEdgeUm) {
-            return true;
-        }
-    }
-    return false;
+// `c` est-il un doublon de `kept` : il le croise en restant partout à moins de `reach` de lui ?
+bool doubles(const SkeletonSatinCrossing& c, const SkeletonSatinCrossing& kept, double reach) {
+    const double dx = static_cast<double>(kept.b.x.value) - kept.a.x.value;
+    const double dy = static_cast<double>(kept.b.y.value) - kept.a.y.value;
+    const double len = std::max(std::hypot(dx, dy), 1.0);
+    const auto away = [&](Vec2um p) {
+        return std::abs((static_cast<double>(p.x.value) - kept.a.x.value) * dy -
+                        (static_cast<double>(p.y.value) - kept.a.y.value) * dx) /
+               len;
+    };
+    return away(c.a) <= reach && away(c.b) <= reach && crosses(c, kept);
 }
 
 SkeletonSatinResult refused(std::string message) {
@@ -219,6 +97,7 @@ struct Station {
     Vec2um pT{};
 };
 
+constexpr double kThreadUm = 400.0; // largeur d'un fil à broder cousu
 constexpr double kPi = 3.14159265358979323846;
 // Demi-fenêtre d'estimation de la vitesse de rotation géométrique (comme l'axe en squelette).
 constexpr double kCurvatureWindowUm = 1000.0;
@@ -493,7 +372,7 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
         // la forme ; refus nommé plutôt qu'un échec d'enchaînement incompréhensible.
         const double mx = (static_cast<double>(bar.a.x.value) + bar.b.x.value) / 2.0;
         const double my = (static_cast<double>(bar.a.y.value) + bar.b.y.value) / 2.0;
-        if (leaves_ring(*ring, SkeletonSatinCrossing{bar.a, bar.b}) || !ring->contains(mx, my)) {
+        if (leaves_ring(*ring, bar.a, bar.b) || !ring->contains(mx, my)) {
             return refused("le barreau " + std::to_string(k + 1) +
                            " traverse un vide (il sort de la forme entre ses deux extrémités)");
         }
@@ -632,8 +511,19 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
     diagnostics.orientation_partial = static_cast<int>(regularized.clamped);
 
     SkeletonSatinColumn column;
-    const auto emit = [&](const SkeletonSatinCrossing& c, bool imposed) {
+    int trimmed = 0;
+    int doubled = 0;
+    std::vector<bool> fixed; // barreau imposé, par traversée émise
+    const double reach = std::max(spacing, kThreadUm);
+    const auto emit = [&](SkeletonSatinCrossing c, bool imposed) {
         if (!imposed) {
+            // Fil qui survole un creux du contour : arrêté au bord du creux, et compté.
+            if (leaves_ring(*ring, c.a, c.b)) {
+                if (const auto part = longest_inside(*ring, c.a, c.b)) {
+                    c = {part->first, part->second};
+                    ++trimmed;
+                }
+            }
             if (length_um(c.a, c.b) < minLength) {
                 ++diagnostics.too_short;
                 return;
@@ -653,7 +543,22 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
                 return;
             }
         }
+        // Le long de la paroi d'un creux, les fils se confondent et se croisent : un doublon ne
+        // couvre rien de plus. Un barreau, lui, reste toujours.
+        while (!column.crossings.empty() && doubles(c, column.crossings.back(), reach)) {
+            if (!imposed) {
+                ++doubled;
+                return;
+            }
+            if (fixed.back()) {
+                break;
+            }
+            column.crossings.pop_back();
+            fixed.pop_back();
+            ++doubled;
+        }
         column.crossings.push_back(c);
+        fixed.push_back(imposed);
     };
     for (const Station& st : stations) {
         emit(crossing(st.pS, st.pT), st.exact);
@@ -667,7 +572,7 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
         const double my = (static_cast<double>(c.a.y.value) + c.b.y.value) / 2.0;
         const Vec2um mid{Micrometers{round_um(mx)}, Micrometers{round_um(my)}};
         if ((!ring->contains(mx, my) && ring->project(mid).second > kOnEdgeUm) ||
-            leaves_ring(*ring, c)) {
+            leaves_ring(*ring, c.a, c.b)) {
             ++diagnostics.outside_samples;
         }
         if (i > 0 && crosses(column.crossings[i - 1], c)) {
@@ -680,6 +585,14 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
             " paire(s) de traversées voisines se croisent (barreaux trop inclinés l'un vers "
             "l'autre ; ajoutez un barreau intermédiaire)");
     }
+    if (doubled > 0) {
+        diagnostics.messages.push_back("satin directionnel : " + std::to_string(doubled) +
+                                       " traversée(s) en double écartée(s) le long d'un creux");
+    }
+    if (trimmed > 0) {
+        diagnostics.messages.push_back("satin directionnel : " + std::to_string(trimmed) +
+                                       " traversée(s) arrêtée(s) au bord d'un creux de la forme");
+    }
     if (diagnostics.outside_samples > 0) {
         diagnostics.messages.push_back(
             "satin directionnel : " + std::to_string(diagnostics.outside_samples) +
@@ -687,12 +600,13 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
             "barreau)");
     }
     if (regularized.conflicts > 0) {
-        const double r = regularized.conflict_rate_deg_per_mm;
+        const double rate = regularized.conflict_rate_deg_per_mm;
         diagnostics.messages.push_back(
             "satin directionnel : " + std::to_string(regularized.conflicts) +
             " paire(s) de barreaux imposent une rotation plus rapide que la borne (jusqu'à " +
-            (std::isfinite(r) && r < 1000.0 ? std::to_string(static_cast<int>(std::lround(r)))
-                                            : std::string("plus de 1000")) +
+            (std::isfinite(rate) && rate < 1000.0
+                 ? std::to_string(static_cast<int>(std::lround(rate)))
+                 : std::string("plus de 1000")) +
             " °/mm) : rotation répartie entre ces barreaux seulement");
     }
     if (elsewhere > 0) {

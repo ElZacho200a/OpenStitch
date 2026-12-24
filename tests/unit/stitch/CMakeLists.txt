@@ -11,6 +11,7 @@ add_executable(test_stitch
     test_underlap.cpp
     test_hidden_travel_grid.cpp
     test_tatami.cpp
+    test_region_segment_tester.cpp
     test_row_mask.cpp
     test_boundary_blend.cpp
     test_directional_fill.cpp

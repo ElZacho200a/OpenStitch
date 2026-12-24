@@ -711,14 +711,23 @@ La variable d'environnement `OPENSTITCH_THREADS=1` force le calcul séquentiel (
 - **Barreaux directionnels d'un satin automatique** (Studio, espace **Points**, outil du
   rail latéral, SATIN-DIR-01) : glisser d'un bord du satin à l'autre trace un barreau
   qui impose la direction des fils à cet endroit. Chaque extrémité est **aimantée** sur
-  le bord le plus proche (1,5 mm). Glisser une extrémité la déplace ; **Maj+clic**
-  retire le barreau, **Alt+clic** inverse son sens, **Ctrl+clic** le marque terminal.
-  Barreaux manuels en trait plein, proposés par le moteur en fantôme, terminaux épaissis.
+  le bord le plus proche (1,5 mm). Glisser une extrémité change l'angle, lu en degrés près
+  du pointeur ; glisser le milieu déplace le barreau sans changer son angle. **Maj+clic**,
+  ou **Suppr** sur le barreau survolé, le retire ; **Alt+clic** inverse son sens,
+  **Ctrl+clic** le marque terminal. La barre d'options donne le nombre de barreaux,
+  **Remplacer par auto** et **Tout retirer**. Sur un tatami, le premier barreau convertit
+  l'objet en satin dans la même étape. Barreaux manuels en trait plein, proposés par le
+  moteur en fantôme, survolé en trait épais, terminaux avec une butée à chaque bout.
   Un défaut (barreaux croisés, extrémité loin du bord, barreau qui traverse un vide) est
-  marqué d'un point sur le canevas et annoncé dans la barre d'état ; le barreau est gardé
+  marqué d'un point sur le canevas et annoncé dans la barre d'options ; le barreau est gardé
   tel quel, jamais corrigé en silence. Chaque geste est une étape d'annulation. Le moteur
   du satin directionnel (lot L2) n'est pas encore livré : en attendant, les moteurs
   existants lisent un barreau comme un guide d'orientation absolu ;
+- **Colonne satin** (Studio, même rail) : glisser un nœud de rail emmène les barreaux posés
+  dessus ; l'extrémité d'un barreau glisse le long de son rail. **Alt+clic** sur un rail
+  insère un nœud, **Maj+clic** ou **Suppr** retire le barreau ou le nœud visé. **Nouvelle
+  colonne satin** pose les barreaux un à un : l'ordre et le sens du tracé sont corrigés,
+  **Retour arrière** retire le dernier, **Entrée** crée la colonne ;
 - Les **Statistiques…** (points, sauts, coupes, changements de couleur, dimensions,
   longueur de fil) sont dans le menu Analyse.
 

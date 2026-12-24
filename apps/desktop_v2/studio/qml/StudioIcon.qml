@@ -49,15 +49,28 @@ case "plus": return "M4 10 L16 10 M10 4 L10 16";
         case "thread": return "M6 3 L14 3 L14 6 L6 6 Z M6 6 L6 17 L14 17 L14 6 M6 9 L14 9 M6 12 L14 12 M6 15 L14 15";
         case "analysis": return "M3 17 L3 3 M3 17 L17 17 M6 14 L6 10 M10 14 L10 6 M14 14 L14 8";
         case "play": return "M6 3.5 L16 10 L6 16.5 Z";
+        case "pause": return "M7 4 L7 16 M13 4 L13 16";
+        case "image": return "M3 4 L17 4 L17 16 L3 16 Z M3 14 L8 9 L12 13 L14 11 L17 14 M13 7 L13.5 7";
         case "realistic": return "M10 2 L12 8 L18 10 L12 12 L10 18 L8 12 L2 10 L8 8 Z";
         case "link": return "M8 12 L12 8 M7 9 L5 11 C3.5 12.5 3.5 15 5 16 C6.5 17 8.5 16.5 9.5 15 L11 13 M13 11 L15 9 C16.5 7.5 16.5 5 15 4 C13.5 3 11.5 3.5 10.5 5 L9 7";
         case "edit": return "M3 17 L3 13 L13 3 L17 7 L7 17 Z M11 5 L15 9";
         case "tree": return "M4 3 L4 17 M4 6 L10 6 M4 11 L10 11 M4 16 L10 16 M10 4 L17 4 L17 8 L10 8 Z";
         case "list": return "M4 5 L17 5 M4 10 L17 10 M4 15 L17 15";
+        // En-tête : palette de commandes (invite « >_ » : une loupe se confondait avec le zoom),
+        // préférences (curseurs), aide (bulle « ? »).
+        case "command": return "M3 4.5 L17 4.5 L17 15.5 L3 15.5 Z M6 8 L8.5 10 L6 12 M10 12.5 L14 12.5";
+        case "settings": return "M3 5 L17 5 M3 10 L17 10 M3 15 L17 15 M7 3 L7 7 M13 8 L13 12 M9 13 L9 17";
+        case "help": return "M10 2.5 A7.5 7.5 0 1 1 9.99 2.5 M7.5 8 C7.5 5.5 12.5 5.5 12.5 8 C12.5 10 10 10 10 12 M10 14.5 L10 15";
+        // Corriger (espace Points) : clé plate, distincte du graphique de l'Analyse.
+        case "fix": return "M12.5 3 C10 3 8.5 5 9 7.5 L3 13.5 C2 14.5 3.5 17 5 16 L11 10 C13.5 10.5 16 9 16.5 6.5 L14 7.5 L12.5 6 L13.5 3.5 Z";
         // Outils de la barre latérale des espaces (CanvasToolRail).
         case "crop": return "M5 2 L5 15 L18 15 M2 5 L15 5 L15 18";
         case "transparent": return "M3 3 L17 3 L17 17 L3 17 Z M3 10 L10 10 L10 17 M10 3 L10 10 L17 10";
         case "rectangle": return "M3 5 L17 5 L17 15 L3 15 Z";
+        case "square": return "M4 4 L16 4 L16 16 L4 16 Z";
+        case "circle": return "M3.5 10 A6.5 6.5 0 1 1 16.5 10 A6.5 6.5 0 1 1 3.5 10 Z";
+        case "star": return "M10 2.5 L12.2 7.6 L17.7 8.1 L13.5 11.8 L14.8 17.2 L10 14.3 L5.2 17.2 L6.5 11.8 L2.3 8.1 L7.8 7.6 Z";
+        case "heart": return "M10 17 C4 12.5 2.5 10 2.5 7.3 A3.9 3.9 0 0 1 10 5.8 A3.9 3.9 0 0 1 17.5 7.3 C17.5 10 16 12.5 10 17 Z";
         case "ellipse": return "M2.5 10 A7.5 5.5 0 1 1 17.5 10 A7.5 5.5 0 1 1 2.5 10 Z";
         case "polygon": return "M3 15 L5 5 L12 3 L17 9 L12 17 Z";
         case "regular": return "M10 2.5 L16.5 6.25 L16.5 13.75 L10 17.5 L3.5 13.75 L3.5 6.25 Z";

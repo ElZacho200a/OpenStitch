@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
 #include <QQuickImageProvider>
@@ -95,6 +96,8 @@ class ImageController : public QObject {
     Q_PROPERTY(QString aiSummary READ aiSummary NOTIFY aiChanged)
     Q_PROPERTY(bool aiBusy READ aiBusy NOTIFY aiChanged)
     // Aperçu progressif du dessin en cours (fichier PNG temporaire), vide hors analyse.
+    // Ce qu'il faut savoir pendant une attente longue (démarrage du moteur), vide sinon.
+    Q_PROPERTY(QString aiHint READ aiHint NOTIFY aiPreviewChanged)
     Q_PROPERTY(QUrl aiPreview READ aiPreview NOTIFY aiPreviewChanged)
     // Fichier `openstitch.ai.backends/1` (vide = variable OPENSTITCH_AI_BACKENDS), mémorisé.
     Q_PROPERTY(QString aiSettingsFile READ aiSettingsFile WRITE setAiSettingsFile NOTIFY aiChanged)
@@ -163,6 +166,16 @@ public:
     [[nodiscard]] QVariantList aiBackends() const { return ai_; }
     [[nodiscard]] QString aiSummary() const { return aiSummary_; }
     [[nodiscard]] bool aiBusy() const { return aiBusy_; }
+    [[nodiscard]] QString aiHint() const;
+    // Libellé d'une analyse en cours : pourcentage quand le moteur en donne un, sinon l'étape et le
+    // temps écoulé (jamais de pourcentage inventé).
+    [[nodiscard]] static QString aiProgressLabel(const QString& stage, qint64 seconds,
+                                                 std::size_t done, std::size_t total);
+    // Importe le dessin vectoriel du backend en objets colorés et découpés, superposés à l'image,
+    // À LA PLACE des objets déjà tirés de cette image (sinon elle serait cousue deux fois). Les
+    // objets dessinés à la main ou verrouillés restent. "" si c'est fait, sinon la raison du refus
+    // (le résultat retombe alors en régions).
+    QString importAiDrawing(const AiSegmentationOutcome& outcome, double mmPerPx, int maxThreads);
     [[nodiscard]] QUrl aiPreview() const { return aiPreview_; }
     [[nodiscard]] QString aiSettingsFile() const { return aiSettingsFile_; }
     void setAiSettingsFile(const QString& path);
@@ -215,9 +228,6 @@ signals:
 
 private:
     void setMessage(const QString& text, bool error = false);
-    // Importe le dessin vectoriel du backend en objets colorés et découpés, superposés à l'image ;
-    // "" si c'est fait, sinon la raison du refus (le résultat retombe alors en régions).
-    QString importAiDrawing(const AiSegmentationOutcome& outcome, double mmPerPx, int maxThreads);
     void setBusy(bool busy, const QString& label = {});
     void scheduleRefresh();
     void refreshNow();
@@ -271,6 +281,8 @@ private:
     bool aiBusy_{false};
     QUrl aiPreview_;
     int aiPreviewCount_{0};
+    QString aiStage_;
+    QElapsedTimer aiStageClock_;
     QString aiSettingsFile_;
     TaskId refreshTask_{0};
     TaskId prepTask_{0};

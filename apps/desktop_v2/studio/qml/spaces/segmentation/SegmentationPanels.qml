@@ -11,6 +11,7 @@ Item {
     id: panel
     objectName: "segmentationPanels"
     property int tab: 0
+    signal showDrawing() // le dessin IA est prêt : l'espace hôte montre la broderie
     // Réglages courants de la segmentation (utilisés par l'action « Segmenter l'image »).
     readonly property var segmentationOptions: segSection.options
     readonly property var tabLabels: [qsTr("Segmentation"), qsTr("Régions"), qsTr("IA")]
@@ -75,7 +76,11 @@ Item {
                         // Re-segmenting must use the same live values as Preview/Apply.
                         segmentationOptions: panel.segmentationOptions
                     }
-                    AiSection { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop }
+                    AiSection {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        onShowDrawing: panel.showDrawing()
+                    }
                 }
             }
         }

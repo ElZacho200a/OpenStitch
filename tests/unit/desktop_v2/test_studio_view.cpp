@@ -22,6 +22,7 @@
 #include "file_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "inspector_controller.hpp"
+#include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/stitch_render/segments.hpp"
 #include "studio_controller.hpp"
@@ -1033,6 +1034,12 @@ void StudioViewTest::statisticsAndFidelityOfTheEmbroidery() {
     QVERIFY(stats.value("stitches").toULongLong() > 0);
     QVERIFY(stats.value("widthMm").toDouble() > 0.0);
     QVERIFY(stats.value("threadM").toDouble() > 0.0);
+    // Longueur exacte en mètres (µm / 1e6) : l'ancien calcul divisait par 1e9 et annonçait un
+    // fil mille fois trop court (0,53 m pour 256 000 points).
+    const auto expected = openstitch::stitch::compute_stats(*rig.studio.scene()->effectiveSequence);
+    QCOMPARE(stats.value("threadM").toDouble(), expected.thread_length_um / 1e6);
+    // Un fil cousu couvre au moins la largeur du motif.
+    QVERIFY(stats.value("threadM").toDouble() * 1000.0 >= stats.value("widthMm").toDouble());
     QVERIFY(stats.value("text").toString().contains(QStringLiteral("Points :")));
     QVERIFY(stats.value("text").toString().contains(QStringLiteral("Fil cousu estimé")));
 

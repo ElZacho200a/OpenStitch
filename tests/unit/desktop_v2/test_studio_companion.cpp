@@ -597,10 +597,12 @@ void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
         QCOMPARE(rig.prefs.experienceMode(), QStringLiteral("simple"));
         QTRY_VERIFY(!deepItem(rig.window->contentItem(), QStringLiteral("spaceTabs")));
         QCOMPARE(rig.window->findChildren<GpuCanvas*>().size(), 1);
-        // Les raccourcis des quatre étapes et les actions destructives techniques
-        // ne doivent pas traverser l'hôte Simple.
+        // Les raccourcis des quatre étapes et les actions techniques (retirer les points, grouper)
+        // ne doivent pas traverser l'hôte Simple. Suppr y agit comme le bouton « Supprimer » du
+        // panneau : voir test_studio_simple.
         QTest::keyClick(rig.window, Qt::Key_1, Qt::ControlModifier);
-        QTest::keyClick(rig.window, Qt::Key_Delete);
+        QTest::keyClick(rig.window, Qt::Key_Delete, Qt::ShiftModifier);
+        QTest::keyClick(rig.window, Qt::Key_G, Qt::ControlModifier);
         QCOMPARE(workspace->property("current"), expertSpace);
         QCOMPARE(rig.session.revision(), revision);
         QVERIFY(rig.session.undoNames() == undo);

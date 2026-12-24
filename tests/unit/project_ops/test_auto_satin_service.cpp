@@ -223,3 +223,27 @@ TEST_CASE("auto_satin_service : un plan accepte n'a ni raison ni suggestion",
     CHECK(plan->suggestion.empty());
     CHECK(plan->refusal.empty());
 }
+
+TEST_CASE(
+    "auto_satin_service : a couverture voisine, la note ecarte l'eventail et les fils couches",
+    "[project_ops][auto_satin]") {
+    // Valeurs relevees sur le motif de l'utilisateur (petale 70 : squelette contre balayage).
+    project_ops::AutoSatinPlan fan;
+    fan.columns = 1;
+    fan.coverage_ratio = 0.988;
+    fan.pinched_ratio = 0.26;
+    fan.slant_ratio = 0.23;
+    project_ops::AutoSatinPlan straight = fan;
+    straight.coverage_ratio = 0.983;
+    straight.pinched_ratio = 0.0;
+    straight.slant_ratio = 0.16;
+    CHECK(project_ops::auto_satin_score(straight) >= project_ops::auto_satin_score(fan) + 1.0);
+
+    // L'inclinaison normale d'une forme en coin est gratuite, des fils couches ne le sont pas.
+    project_ops::AutoSatinPlan wedge = straight;
+    wedge.slant_ratio = 0.25;
+    CHECK(project_ops::auto_satin_score(wedge) == project_ops::auto_satin_score(straight));
+    project_ops::AutoSatinPlan lying = straight;
+    lying.slant_ratio = 0.48;
+    CHECK(project_ops::auto_satin_score(lying) < project_ops::auto_satin_score(straight) - 1.0);
+}

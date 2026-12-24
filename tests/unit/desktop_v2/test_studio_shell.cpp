@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -364,9 +365,14 @@ void StudioShellTest::actionCatalogIsFullyReachable() {
     const auto all = actions.search({});
     QCOMPARE(static_cast<std::size_t>(all.size()), actionCatalog().size());
     for (const auto& def : actionCatalog()) {
-        QCOMPARE(static_cast<std::size_t>(actions.fields(QString::fromStdString(def.id)).size()),
-                 def.fields.size());
+        // Un champ interne garde sa valeur par défaut et n'est jamais demandé.
+        const auto asked = std::count_if(def.fields.begin(), def.fields.end(),
+                                         [](const auto& field) { return !field.internal; });
+        QCOMPARE(actions.fields(QString::fromStdString(def.id)).size(), asked);
     }
+    // Le moteur choisit la méthode du satin : l'utilisateur ne voit que l'écart.
+    QCOMPARE(actions.fields(QStringLiteral("satin.auto")).size(), 1);
+    QCOMPARE(defaultValues(*findAction("satin.auto")).at("strategy"), std::string("best"));
     QVERIFY(actions.search(QStringLiteral("cadre")).size() >= 1); // accent/case-insensitive filter
     QVERIFY(actions.search(QStringLiteral("zzzz-inconnu")).isEmpty());
     QVERIFY(!actions.run(QStringLiteral("nope"), {}).isEmpty());

@@ -2289,6 +2289,31 @@ std::size_t merge_small_regions(Segmentation& seg, std::size_t min_px,
     return merges;
 }
 
+SmallRegionCleanup clear_small_regions(Segmentation& seg, std::size_t min_px,
+                                       double close_delta_e) {
+    SmallRegionCleanup out;
+    out.merged =
+        merge_small_regions(seg, min_px, {}, 0.0, MergeTarget::ClosestColour, close_delta_e);
+    out.merged += merge_small_regions(seg, min_px);
+    // Ce qui reste sous le seuil n'a aucune voisine.
+    std::vector<char> drop(seg.region_slots.size() + 1, 0);
+    for (std::size_t s = 0; s < seg.region_slots.size(); ++s) {
+        if (seg.region_slots[s] && seg.region_slots[s]->pixel_count < min_px) {
+            drop[s + 1] = 1;
+            seg.region_slots[s].reset();
+            ++out.removed;
+        }
+    }
+    if (out.removed > 0) {
+        for (auto& label : seg.labels) {
+            if (drop[label] != 0) {
+                label = 0;
+            }
+        }
+    }
+    return out;
+}
+
 double cielab_lightness(std::array<std::uint8_t, 3> rgb) {
     // sRGB -> luminance relative Y (linéarisation IEC 61966-2-1), puis L*.
     const auto linear = [](std::uint8_t v) {

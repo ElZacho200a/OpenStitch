@@ -21,6 +21,7 @@ add_library(openstitch_auto_satin
     src/parallel_sweep.cpp
     src/guided_satin.cpp
     src/directional_satin.cpp
+    src/edge_pairing.cpp
     src/satin_strategy.cpp
 )
 add_library(openstitch::auto_satin ALIAS openstitch_auto_satin)

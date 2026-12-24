@@ -416,8 +416,11 @@ Item {
         objectName: "objectContextMenu"
         Controls.MenuItem {
             objectName: "objectContextDelete"
-            text: root.shapeScope ? qsTr("Supprimer %1 forme(s)	Suppr").arg(editor.selectedShapeCount)
-                                  : qsTr("Supprimer %1 objet(s)	Suppr").arg(editor.selectedCount)
+            text: root.shapeScope
+                  ? (editor.selectedShapeCount <= 1 ? qsTr("Supprimer %1 forme	Suppr")
+                                                    : qsTr("Supprimer %1 formes	Suppr")).arg(editor.selectedShapeCount)
+                  : (editor.selectedCount <= 1 ? qsTr("Supprimer %1 objet	Suppr")
+                                               : qsTr("Supprimer %1 objets	Suppr")).arg(editor.selectedCount)
             enabled: root.shapeScope ? editor.selectedShapeCount > 0 : editor.selectedCount > 0
             onTriggered: root.deleteSelectedObjects()
         }
@@ -485,8 +488,13 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: root.pendingDeleteLayer
-                      ? qsTr("Supprimer le calque « %1 » : ses %2 objet(s) rejoindront le calque voisin et l'ordre de couture changera. Ctrl+Z annule.")
-                            .arg(root.pendingDeleteLayer.name).arg(root.pendingDeleteLayer.objects)
+                      ? (root.pendingDeleteLayer.objects === 0
+                         ? qsTr("Supprimer le calque vide « %1 » ? Ctrl+Z annule.").arg(root.pendingDeleteLayer.name)
+                         : root.pendingDeleteLayer.objects === 1
+                         ? qsTr("Supprimer le calque « %1 » : son objet rejoindra le calque voisin et l'ordre de couture changera. Ctrl+Z annule.")
+                               .arg(root.pendingDeleteLayer.name)
+                         : qsTr("Supprimer le calque « %1 » : ses %2 objets rejoindront le calque voisin et l'ordre de couture changera. Ctrl+Z annule.")
+                               .arg(root.pendingDeleteLayer.name).arg(root.pendingDeleteLayer.objects))
                       : ""
                 wrapMode: Text.WordWrap
                 color: Theme.foreground

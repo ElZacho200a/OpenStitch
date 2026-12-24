@@ -74,6 +74,14 @@ void SatinController::refresh() {
             }
         }
     }
+    widestGap_ = redundantRung_ = -1;
+    if (diagnosis_.isSatin) {
+        const auto& project = studio_.session().project();
+        const auto gap = widestRungGap(project, id_);
+        const auto rung = redundantRung(project, id_);
+        widestGap_ = gap ? static_cast<int>(*gap) : -1;
+        redundantRung_ = rung ? static_cast<int>(*rung) : -1;
+    }
     if (autoStrategy_ == document::AutoSatinStrategy::Directional && dirBars_ == 0) {
         // Sans barreau le moteur directionnel ne peut rien coudre : le dire au lieu de laisser
         // un objet muet (le squelette est cousu en attendant).
@@ -93,14 +101,38 @@ QString SatinController::guidedSatinDisabledReason() const {
     if (!object) {
         return tr("Sélectionnez un seul objet de broderie.");
     }
-    if (object->locked) {
-        return tr("Déverrouillez l’objet pour modifier son satin.");
+    if (const auto reason = lockedReason(); !reason.isEmpty()) {
+        return reason;
     }
     const auto* shape = project.findObject(object->source_vector);
     if (!shape || shape->paths.empty() || document::is_open_line(*shape)) {
         return tr("Le satin guidé demande une forme fermée.");
     }
     return {};
+}
+
+QString SatinController::lockedReason() const {
+    const auto& project = studio_.session().project();
+    const auto* object = project.findEmbroidery(ObjectId{id_});
+    if (object == nullptr) {
+        return {};
+    }
+    if (object->locked) {
+        return tr("Déverrouillez l’objet pour modifier son satin.");
+    }
+    if (project.shapeLockedByCalque(object->source_vector)) {
+        return tr("Déverrouillez le calque de cet objet pour modifier son satin.");
+    }
+    return {};
+}
+
+bool SatinController::refuseLocked() {
+    const auto reason = lockedReason();
+    if (reason.isEmpty()) {
+        return false;
+    }
+    refuse(reason);
+    return true;
 }
 
 bool SatinController::useGuidedStrategy() {
@@ -203,9 +235,12 @@ bool SatinController::moveRailNode(const QString& side, int node, double xMm, do
     if (id_ == 0 || !s || node < 0) {
         return refuse(QStringLiteral("Rail ou nœud inconnu."));
     }
-    return report(moveSatinRailNode(studio_.session(), id_, *s, static_cast<std::size_t>(node),
-                                    PointMm{xMm, yMm}),
-                  QStringLiteral("Nœud du rail déplacé."));
+    if (refuseLocked()) {
+        return false;
+    }
+    return reportRail(moveSatinRailNode(studio_.session(), id_, *s, static_cast<std::size_t>(node),
+                                        PointMm{xMm, yMm}),
+                      QStringLiteral("Nœud du rail déplacé."));
 }
 
 bool SatinController::insertRailNode(const QString& side, int segment, double t) {
@@ -213,64 +248,105 @@ bool SatinController::insertRailNode(const QString& side, int segment, double t)
     if (id_ == 0 || !s || segment < 0) {
         return refuse(QStringLiteral("Rail ou segment inconnu."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(
         insertSatinRailNode(studio_.session(), id_, *s, static_cast<std::size_t>(segment), t),
         QStringLiteral("Nœud inséré sur le rail."));
+}
+
+bool SatinController::removeRailNode(const QString& side, int node) {
+    const auto s = sideOf(side);
+    if (id_ == 0 || !s || node < 0) {
+        return refuse(QStringLiteral("Rail ou nœud inconnu."));
+    }
+    if (refuseLocked()) {
+        return false;
+    }
+    return reportRail(
+        removeSatinRailNode(studio_.session(), id_, *s, static_cast<std::size_t>(node)),
+        QStringLiteral("Nœud du rail retiré."));
+}
+
+QVariantMap SatinController::railNodePosition(const QString& side, int node) const {
+    const auto s = sideOf(side);
+    if (id_ == 0 || !s || node < 0) {
+        return {};
+    }
+    const auto nodes = satinRailNodes(studio_.session().project(), id_, *s);
+    if (static_cast<std::size_t>(node) >= nodes.size()) {
+        return {};
+    }
+    const auto& p = nodes[static_cast<std::size_t>(node)];
+    return {{QStringLiteral("x"), p.x}, {QStringLiteral("y"), p.y}};
+}
+
+bool SatinController::reportRail(const ServiceResult& result, const QString& success) {
+    // La colonne modifiée est acceptée telle quelle, mais un défaut (rails ou barreaux qui se
+    // croisent, trop large) est dit tout de suite, là où il vient d'être créé.
+    if (!result.ok || diagnosis_.clean() || !diagnosis_.isSatin) {
+        return report(result, success);
+    }
+    ok_ = false;
+    message_ = success + QLatin1Char(' ') + diagnosis();
+    emit messageChanged();
+    return true;
 }
 
 bool SatinController::addRung(int index, double ax, double ay, double bx, double by) {
     if (id_ == 0 || index < 0) {
         return refuse(QStringLiteral("Sélectionnez une colonne satin."));
     }
-    return report(addSatinRung(studio_.session(), id_, static_cast<std::size_t>(index),
-                               PointMm{ax, ay}, PointMm{bx, by}),
-                  QStringLiteral("Barreau ajouté."));
+    if (refuseLocked()) {
+        return false;
+    }
+    return reportRail(addSatinRung(studio_.session(), id_, static_cast<std::size_t>(index),
+                                   PointMm{ax, ay}, PointMm{bx, by}),
+                      QStringLiteral("Barreau ajouté."));
 }
 
 bool SatinController::insertRungBetween(int index) {
     if (id_ == 0 || index < 0) {
         return refuse(QStringLiteral("Sélectionnez une colonne satin."));
     }
-    return report(insertSatinRungBetween(studio_.session(), id_, static_cast<std::size_t>(index)),
-                  QStringLiteral("Barreau inséré entre deux barreaux."));
+    if (refuseLocked()) {
+        return false;
+    }
+    return reportRail(
+        insertSatinRungBetween(studio_.session(), id_, static_cast<std::size_t>(index)),
+        QStringLiteral("Barreau inséré entre deux barreaux."));
 }
 
 bool SatinController::moveRung(int index, double ax, double ay, double bx, double by) {
     if (id_ == 0 || index < 0) {
         return refuse(QStringLiteral("Sélectionnez une colonne satin."));
     }
-    return report(moveSatinRung(studio_.session(), id_, static_cast<std::size_t>(index),
-                                PointMm{ax, ay}, PointMm{bx, by}),
-                  QStringLiteral("Barreau déplacé."));
+    if (refuseLocked()) {
+        return false;
+    }
+    return reportRail(moveSatinRung(studio_.session(), id_, static_cast<std::size_t>(index),
+                                    PointMm{ax, ay}, PointMm{bx, by}),
+                      QStringLiteral("Barreau déplacé."));
 }
 
 bool SatinController::removeRung(int index) {
     if (id_ == 0 || index < 0) {
         return refuse(QStringLiteral("Sélectionnez une colonne satin."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(removeSatinRung(studio_.session(), id_, static_cast<std::size_t>(index)),
                   QStringLiteral("Barreau supprimé."));
-}
-
-int SatinController::widestGap() const {
-    if (id_ == 0) {
-        return -1;
-    }
-    const auto gap = widestRungGap(studio_.session().project(), id_);
-    return gap ? static_cast<int>(*gap) : -1;
-}
-
-int SatinController::redundantRungIndex() const {
-    if (id_ == 0) {
-        return -1;
-    }
-    const auto rung = redundantRung(studio_.session().project(), id_);
-    return rung ? static_cast<int>(*rung) : -1;
 }
 
 bool SatinController::addGuide(const QVariantList& points, bool isBreak) {
     if (id_ == 0) {
         return refuse(QStringLiteral("Sélectionnez un remplissage."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     std::vector<PointMm> list;
     for (const auto& item : points) {
@@ -301,6 +377,9 @@ QVariantList SatinController::autoSatinGuidePaths() const {
 bool SatinController::moveAutoSatinGuidePoint(int guide, int node, double xMm, double yMm) {
     if (id_ == 0 || guide < 0 || node < 0) {
         return refuse(QStringLiteral("Sélectionnez un nœud de guide satin."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(
         desktop_v2::moveAutoSatinGuideNode(studio_.session(), id_, static_cast<std::size_t>(guide),
@@ -356,22 +435,54 @@ bool SatinController::addDirectionalBar(double ax, double ay, double bx, double 
     if (id_ == 0) {
         return refuse(QStringLiteral("Sélectionnez un satin automatique."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(
         desktop_v2::addDirectionalBar(studio_.session(), id_, PointMm{ax, ay}, PointMm{bx, by}),
         QStringLiteral("Barreau directionnel tracé."));
 }
 
-bool SatinController::proposeDirectionalBars() {
+bool SatinController::proposeDirectionalBars(bool replace) {
     if (id_ == 0 || !isAutoSatin()) {
         return refuse(QStringLiteral("Sélectionnez un satin automatique."));
     }
-    return report(desktop_v2::proposeDirectionalBars(studio_.session(), id_),
+    if (refuseLocked()) {
+        return false;
+    }
+    return report(desktop_v2::proposeDirectionalBars(studio_.session(), id_, replace),
                   tr("Barreaux proposés : glissez une extrémité pour les modifier."));
+}
+
+bool SatinController::clearDirectionalBars() {
+    if (id_ == 0 || !isAutoSatin()) {
+        return refuse(QStringLiteral("Sélectionnez un satin automatique."));
+    }
+    if (refuseLocked()) {
+        return false;
+    }
+    return report(desktop_v2::clearDirectionalBars(studio_.session(), id_),
+                  tr("Barreaux retirés : le satin suit de nouveau sa forme."));
+}
+
+bool SatinController::moveDirectionalBar(int id, double dxMm, double dyMm) {
+    if (id_ == 0 || id <= 0) {
+        return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
+    }
+    if (refuseLocked()) {
+        return false;
+    }
+    return report(desktop_v2::moveDirectionalBar(
+                      studio_.session(), id_, static_cast<std::uint32_t>(id), PointMm{dxMm, dyMm}),
+                  QStringLiteral("Barreau directionnel déplacé, même angle."));
 }
 
 bool SatinController::moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm) {
     if (id_ == 0 || id <= 0) {
         return refuse(QStringLiteral("Sélectionnez une extrémité de barreau."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(desktop_v2::moveDirectionalBarEnd(studio_.session(), id_,
                                                     static_cast<std::uint32_t>(id), sideB,
@@ -383,6 +494,9 @@ bool SatinController::reverseDirectionalBar(int id) {
     if (id_ == 0 || id <= 0) {
         return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(
         desktop_v2::reverseDirectionalBar(studio_.session(), id_, static_cast<std::uint32_t>(id)),
         QStringLiteral("Sens du barreau inversé."));
@@ -391,6 +505,9 @@ bool SatinController::reverseDirectionalBar(int id) {
 bool SatinController::toggleDirectionalBarTerminal(int id) {
     if (id_ == 0 || id <= 0) {
         return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(desktop_v2::toggleDirectionalBarTerminal(studio_.session(), id_,
                                                            static_cast<std::uint32_t>(id)),
@@ -401,6 +518,9 @@ bool SatinController::removeDirectionalBar(int id) {
     if (id_ == 0 || id <= 0) {
         return refuse(QStringLiteral("Aucun barreau sous le pointeur."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(
         desktop_v2::removeDirectionalBar(studio_.session(), id_, static_cast<std::uint32_t>(id)),
         QStringLiteral("Barreau directionnel retiré."));
@@ -409,6 +529,9 @@ bool SatinController::removeDirectionalBar(int id) {
 bool SatinController::clearGuides(bool breakLines) {
     if (id_ == 0) {
         return refuse(QStringLiteral("Sélectionnez un remplissage."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(clearDirectionGuides(studio_.session(), id_, breakLines),
                   breakLines ? QStringLiteral("Lignes de rupture effacées.")
@@ -452,6 +575,9 @@ bool SatinController::moveFillGuidePoint(bool breakLines, int guide, int node, d
     if (id_ == 0 || guide < 0 || node < 0) {
         return refuse(QStringLiteral("Sélectionnez un nœud de guide."));
     }
+    if (refuseLocked()) {
+        return false;
+    }
     return report(desktop_v2::moveFillGuideNode(studio_.session(), id_, breakLines,
                                                 static_cast<std::size_t>(guide),
                                                 static_cast<std::size_t>(node), PointMm{xMm, yMm}),
@@ -462,6 +588,9 @@ bool SatinController::moveFillGuidePoint(bool breakLines, int guide, int node, d
 bool SatinController::removeFillGuide(bool breakLines, int guide) {
     if (id_ == 0 || guide < 0) {
         return refuse(QStringLiteral("Désignez un guide à retirer."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(desktop_v2::removeFillGuide(studio_.session(), id_, breakLines,
                                               static_cast<std::size_t>(guide)),
@@ -481,6 +610,9 @@ bool SatinController::removeLastFillGuide(bool breakLines) {
 bool SatinController::autoFillGuides() {
     if (id_ == 0) {
         return refuse(QStringLiteral("Sélectionnez un remplissage."));
+    }
+    if (refuseLocked()) {
+        return false;
     }
     return report(desktop_v2::autoDirectionGuides(studio_.session(), id_),
                   QStringLiteral("Guides proposés d'après la forme : glissez leurs nœuds pour "

@@ -23,11 +23,13 @@
 #include "file_controller.hpp"
 #include "gpu_canvas.hpp"
 #include "inspector_controller.hpp"
+#include "inspector_model.hpp"
 #include "openstitch/formats/dst.hpp"
 #include "openstitch/project_ops/factory.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "point_edit_controller.hpp"
 #include "pull_controller.hpp"
+#include "satin_column.hpp"
 #include "satin_controller.hpp"
 #include "shape_batch.hpp"
 #include "studio_controller.hpp"
@@ -130,6 +132,54 @@ private:
         return -1;
     }
 
+    // Colonne à trois barreaux (rail A : y = 0, 1, 0 ; rail B : 4 mm plus haut), outil Satin actif.
+    void openColumn(Rig& rig, double height = 4.0) {
+        open(rig, false);
+        const auto rung = [height](double x, double y) {
+            return QVariantMap{{"ax", x}, {"ay", y}, {"bx", x}, {"by", y + height}};
+        };
+        const auto id = rig.satin.createFromRungs({rung(-10, 0), rung(0, 1), rung(10, 0)});
+        QVERIFY(!id.isEmpty());
+        rig.id = id.toULongLong();
+        settle(rig);
+        QTRY_VERIFY(rig.satin.isSatin());
+        rig.digitizer.setMode(QStringLiteral("satin"));
+    }
+    // Bande de 40 x 6 mm en satin automatique, avec les barreaux verticaux demandés.
+    void openBand(Rig& rig, const std::vector<double>& bars) {
+        open(rig, false);
+        QVERIFY(rig.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande").committed);
+        rig.id = rig.session.project().embroidery_objects.front().id.value;
+        rig.studio.selectObject(QString::number(rig.id));
+        QCOMPARE(rig.actions.run(QStringLiteral("satin.auto"),
+                                 {{"spacing_mm", "0.4"}, {"strategy", "parallel_sweep"}}),
+                 QString());
+        QTRY_VERIFY(rig.satin.isAutoSatin());
+        for (const double x : bars) {
+            QVERIFY(rig.satin.addDirectionalBar(x, -3, x, 3));
+        }
+        settle(rig);
+        if (!bars.empty()) {
+            rig.digitizer.setMode(QStringLiteral("bars"));
+        }
+    }
+    void settle(Rig& rig) {
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.studio.busy() && rig.studio.scene() &&
+                                     rig.studio.scene()->revision == rig.session.revision(),
+                                 15'000);
+        rig.canvas->fitDesign();
+        rig.canvas->forceActiveFocus();
+    }
+    [[nodiscard]] QVariantMap bar(Rig& rig, int index) {
+        return rig.satin.directionalBars().at(index).toMap();
+    }
+    [[nodiscard]] static double coord(const QVariantMap& bar, const char* end, const char* axis) {
+        return bar.value(QString::fromLatin1(end))
+            .toMap()
+            .value(QString::fromLatin1(axis))
+            .toDouble();
+    }
+
 private slots:
     void initTestCase();
     void pointGesturesByMouse();
@@ -143,6 +193,31 @@ private slots:
     void pullAndCalibration();
     void appliqueConvertAndCut();
     void overlayIsGroupedAndNonMutating();
+    // Audit de l'édition des satins (docs/desktop-v2/42-audit-edition-satin.md).
+    void satinAuditMessagesAreVisible();
+    void satinAuditShiftClickRemovesTheRung();
+    void satinAuditRailNodeCarriesItsRungs();
+    void satinAuditRungEndStaysOnItsRail();
+    void satinAuditInsertedRungLandsOnTheRails();
+    void satinAuditRungsInAnyDirection();
+    void satinAuditRungsInAnyOrder();
+    void satinAuditBackspaceRemovesLastPendingRung();
+    void satinAuditLockedColumnRefusesEdits();
+    void satinAuditLockedBarsRefuseEdits();
+    void satinAuditFirstBarOnFillIsOneStep();
+    void satinAuditRefusedBarKeepsTheFill();
+    void satinAuditBarBodyDragKeepsItsAngle();
+    void satinAuditDeleteRemovesHoveredBar();
+    void satinAuditBarDragShowsItsAngle();
+    void satinAuditLastBarRemovedLeavesNoEmptyMethod();
+    void satinAuditSameRailPositionAddsNoStep();
+    void satinAuditAltClickPicksTheNearestRail();
+    void satinAuditPanelShowsTheNodePosition();
+    void satinAuditBarsHaveTheirOptions();
+    void satinAuditPanelRungButtonsWork();
+    void satinAuditRailNodeCanBeRemoved();
+    void satinAuditDeleteRemovesRungOrNode();
+    void satinAuditWelcomeLeavesTheCanvas();
 };
 
 void StudioDigitize2Test::initTestCase() {
@@ -252,6 +327,8 @@ void StudioDigitize2Test::pointGesturesByMouse() {
     const auto depth2 = rig.steps();
     QTest::keyClick(rig.window, Qt::Key_Delete);
     QCOMPARE(rig.steps(), depth2 + 1);
+    // Les points choisis, pas l'objet entier (le raccourci Suppr passe avant le canevas).
+    QVERIFY(rig.session.project().findEmbroidery(ObjectId{rig.id}) != nullptr);
     QVERIFY(dstBytes(rig.session) != baseDst);
     QVERIFY(rig.session.undo());
     QVERIFY(dstBytes(rig.session) == baseDst);
@@ -484,7 +561,9 @@ void StudioDigitize2Test::directionalBarsByMouse() {
     // Les barreaux et leurs extrémités sont dessinés dans la surcouche statique.
     bool drawn = false;
     for (const auto& item : rig.digitizer.staticItems()) {
-        drawn = drawn || item.kind == HandleItem::Kind::Guide;
+        // en trait épais (GuideHover) quand le pointeur est encore dessus
+        drawn = drawn || item.kind == HandleItem::Kind::Guide ||
+                item.kind == HandleItem::Kind::GuideHover;
     }
     QVERIFY(drawn);
 
@@ -602,7 +681,13 @@ void StudioDigitize2Test::guidedSatinStartsFromPanelAndTracesOnCanvas() {
     };
     auto* satinPanel = button("satinPanelButton");
     QVERIFY(satinPanel && satinPanel->isVisible());
-    QCOMPARE(satinPanel->property("text").toString(), QStringLiteral("Satin"));
+    // Libellé seulement quand la barre est large (les réglages par type de point, moins utilisés
+    // que Vue, Fils et Analyse, passent en icônes les premiers) ; l'infobulle nomme toujours le
+    // bouton, pour la souris comme pour les lecteurs d'écran.
+    const auto satinText = satinPanel->property("text").toString();
+    QVERIFY2(satinText.isEmpty() || satinText == QStringLiteral("Satin"), qPrintable(satinText));
+    QCOMPARE(satinPanel->property("iconName").toString(), QStringLiteral("satin"));
+    QCOMPARE(satinPanel->property("tooltip").toString(), QStringLiteral("Réglages du satin"));
     rig.canvas->setPanMode(true);
     click(satinPanel);
     auto* startGuide = button("guidedSatinTraceButton");
@@ -758,6 +843,355 @@ void StudioDigitize2Test::overlayIsGroupedAndNonMutating() {
     QVERIFY(overlayItem);
     rig.digitizer.setMode(QString());
     QVERIFY(rig.canvas->handlesOverlay().isEmpty());
+}
+
+// --- Audit de l'édition des satins -------------------------------------------------------------
+// Un test par défaut constaté : docs/desktop-v2/42-audit-edition-satin.md.
+
+void StudioDigitize2Test::satinAuditMessagesAreVisible() {
+    Rig rig;
+    openBand(rig, {0});
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 12, 0));
+    QVERIFY(!rig.digitizer.message().isEmpty());
+    auto* hint = findVisual(rig.window->contentItem(), QStringLiteral("pointsHint"));
+    QVERIFY(hint && hint->isVisible());
+    QTRY_VERIFY2(hint->property("text").toString().contains(rig.digitizer.message()),
+                 qPrintable(hint->property("text").toString()));
+}
+
+void StudioDigitize2Test::satinAuditShiftClickRemovesTheRung() {
+    Rig rig;
+    openColumn(rig);
+    const auto depth = rig.steps();
+    // Au milieu du barreau, puis (après annulation) à son extrémité, couverte par le nœud du rail.
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 0, 3));
+    QCOMPARE(rig.satin.rungCount(), 2);
+    QCOMPARE(rig.steps(), depth + 1);
+    QVERIFY(rig.session.undo());
+    QTRY_COMPARE(rig.satin.rungCount(), 3);
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 0, 1));
+    QCOMPARE(rig.satin.rungCount(), 2);
+    QCOMPARE(rig.satin.railNodesA(), 3);
+}
+
+void StudioDigitize2Test::satinAuditRailNodeCarriesItsRungs() {
+    Rig rig;
+    openColumn(rig);
+    const auto depth = rig.steps();
+    drag(rig, at(rig, 0, 1), at(rig, 0, -1.5));
+    QCOMPARE(rig.steps(), depth + 1);
+    const auto nodes = satinRailNodes(rig.session.project(), rig.id, RailSide::A);
+    const auto rung = satinRungs(rig.session.project(), rig.id).at(1);
+    QVERIFY(std::abs(nodes[1].y + 1.5) < 0.2);
+    QVERIFY2(std::abs(rung.first.y - nodes[1].y) < 0.01,
+             qPrintable(QStringLiteral("nœud %1, barreau %2").arg(nodes[1].y).arg(rung.first.y)));
+    QVERIFY(rig.session.undo());
+    QVERIFY(std::abs(satinRungs(rig.session.project(), rig.id).at(1).first.y - 1.0) < 1e-6);
+}
+
+void StudioDigitize2Test::satinAuditRungEndStaysOnItsRail() {
+    Rig rig;
+    openColumn(rig);
+    QVERIFY(rig.satin.insertRungBetween(0)); // (-5 ; 0,5) -> (-5 ; 4,5)
+    drag(rig, at(rig, -5, 4.5), at(rig, -3, 6.0));
+    const auto end = satinRungs(rig.session.project(), rig.id).at(1).second;
+    const double railY = 4.0 + (end.x + 10.0) / 10.0; // rail B : (-10 ; 4) -> (0 ; 5)
+    QVERIFY2(std::abs(end.x + 3.0) < 0.5 && std::abs(end.y - railY) < 0.02,
+             qPrintable(QStringLiteral("extrémité %1 ; %2").arg(end.x).arg(end.y)));
+}
+
+void StudioDigitize2Test::satinAuditInsertedRungLandsOnTheRails() {
+    Rig rig;
+    openColumn(rig);
+    QVERIFY(rig.satin.removeRung(1)); // les rails gardent leur sommet à x = 0
+    QVERIFY(rig.satin.insertRungBetween(0));
+    const auto rung = satinRungs(rig.session.project(), rig.id).at(1);
+    QVERIFY2(std::abs(rung.first.y - 1.0) < 0.05 && std::abs(rung.second.y - 5.0) < 0.05,
+             qPrintable(QStringLiteral("barreau %1 -> %2").arg(rung.first.y).arg(rung.second.y)));
+}
+
+void StudioDigitize2Test::satinAuditRungsInAnyDirection() {
+    Rig rig;
+    open(rig, false);
+    rig.digitizer.setMode(QStringLiteral("rungs"));
+    drag(rig, at(rig, -10, 0), at(rig, -10, 4));
+    drag(rig, at(rig, 0, 5), at(rig, 0, 1)); // tracé dans l'autre sens
+    drag(rig, at(rig, 10, 0), at(rig, 10, 4));
+    QTest::keyClick(rig.window, Qt::Key_Return);
+    QTRY_VERIFY(rig.satin.isSatin());
+    QVERIFY2(rig.satin.clean(), qPrintable(rig.satin.diagnosis()));
+}
+
+void StudioDigitize2Test::satinAuditRungsInAnyOrder() {
+    Rig rig;
+    open(rig, false);
+    rig.digitizer.setMode(QStringLiteral("rungs"));
+    drag(rig, at(rig, -10, 0), at(rig, -10, 4));
+    drag(rig, at(rig, 10, 0), at(rig, 10, 4));
+    drag(rig, at(rig, 0, 0.5), at(rig, 0, 4.5)); // barreau oublié, ajouté après coup
+    QTest::keyClick(rig.window, Qt::Key_Return);
+    QTRY_VERIFY(rig.satin.isSatin());
+    const auto nodes =
+        satinRailNodes(rig.session.project(), rig.satin.objectId().toULongLong(), RailSide::A);
+    QCOMPARE(nodes.size(), std::size_t{3});
+    QVERIFY2(
+        nodes[0].x < nodes[1].x && nodes[1].x < nodes[2].x,
+        qPrintable(QStringLiteral("%1 ; %2 ; %3").arg(nodes[0].x).arg(nodes[1].x).arg(nodes[2].x)));
+}
+
+void StudioDigitize2Test::satinAuditBackspaceRemovesLastPendingRung() {
+    Rig rig;
+    open(rig, false);
+    rig.digitizer.setMode(QStringLiteral("rungs"));
+    drag(rig, at(rig, -10, 0), at(rig, -10, 4));
+    drag(rig, at(rig, 0, 1), at(rig, 0, 5));
+    QCOMPARE(rig.digitizer.pendingRungs(), 2);
+    QTest::keyClick(rig.window, Qt::Key_Backspace);
+    QCOMPARE(rig.digitizer.pendingRungs(), 1);
+}
+
+void StudioDigitize2Test::satinAuditLockedColumnRefusesEdits() {
+    Rig rig;
+    openColumn(rig);
+    QVERIFY(rig.session.applyBatch(batchSetLocked({rig.id}, true), "Verrouiller").committed);
+    const auto depth = rig.steps();
+    drag(rig, at(rig, 0, 1), at(rig, 0, -1));
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::AltModifier, at(rig, -5, 0.5));
+    QVERIFY(!rig.satin.removeRung(1));
+    QCOMPARE(rig.steps(), depth);
+}
+
+void StudioDigitize2Test::satinAuditLockedBarsRefuseEdits() {
+    Rig rig;
+    openBand(rig, {-10, 10});
+    QVERIFY(rig.session.applyBatch(batchSetLocked({rig.id}, true), "Verrouiller").committed);
+    const auto depth = rig.steps();
+    drag(rig, at(rig, 0, -3), at(rig, 0, 3));
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 10, 0));
+    QCOMPARE(rig.steps(), depth);
+    QCOMPARE(rig.satin.directionalBarCount(), 2);
+}
+
+void StudioDigitize2Test::satinAuditFirstBarOnFillIsOneStep() {
+    Rig rig;
+    open(rig, false);
+    QVERIFY(rig.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande").committed);
+    rig.id = rig.session.project().embroidery_objects.front().id.value;
+    rig.studio.selectObject(QString::number(rig.id));
+    settle(rig);
+    const auto tatami = dstBytes(rig.session);
+    rig.digitizer.setMode(QStringLiteral("bars"));
+    const auto depth = rig.steps();
+    drag(rig, at(rig, 5, -2.8), at(rig, 5, 2.8));
+    QTRY_COMPARE(rig.satin.directionalBarCount(), 1);
+    QCOMPARE(rig.steps(), depth + 1); // un geste = un Ctrl+Z
+    QVERIFY(rig.session.undo());
+    QVERIFY(dstBytes(rig.session) == tatami);
+}
+
+void StudioDigitize2Test::satinAuditRefusedBarKeepsTheFill() {
+    Rig rig;
+    open(rig, false);
+    QVERIFY(rig.session.applyBatch(batchAddRect({0, 0}, 40, 6), "Bande").committed);
+    rig.id = rig.session.project().embroidery_objects.front().id.value;
+    rig.studio.selectObject(QString::number(rig.id));
+    settle(rig);
+    const auto depth = rig.steps();
+    QVERIFY(!rig.satin.addDirectionalBar(5, -3, 5, -2.95)); // trop court : refusé
+    QCOMPARE(rig.steps(), depth);
+    QVERIFY(!rig.session.project().findEmbroidery(ObjectId{rig.id})->is_auto_satin());
+}
+
+void StudioDigitize2Test::satinAuditBarBodyDragKeepsItsAngle() {
+    Rig rig;
+    openBand(rig, {-10});
+    const auto depth = rig.steps();
+    drag(rig, at(rig, -10, 0), at(rig, 4, 0.5));
+    QCOMPARE(rig.satin.directionalBarCount(), 1); // pas un second barreau en travers
+    QCOMPARE(rig.steps(), depth + 1);
+    const auto moved = bar(rig, 0);
+    QVERIFY(std::abs(coord(moved, "a", "x") - 4.0) < 0.3);
+    QVERIFY(std::abs(coord(moved, "a", "x") - coord(moved, "b", "x")) < 0.01); // toujours vertical
+    QVERIFY(std::abs(coord(moved, "a", "y") + 3.0) < 0.01);
+    QVERIFY(std::abs(coord(moved, "b", "y") - 3.0) < 0.01);
+}
+
+void StudioDigitize2Test::satinAuditDeleteRemovesHoveredBar() {
+    Rig rig;
+    openBand(rig, {-10, 10});
+    const auto depth = rig.steps();
+    QTest::mouseMove(rig.window, at(rig, 9, 1));
+    QTest::mouseMove(rig.window, at(rig, 10, 0));
+    QCoreApplication::processEvents();
+    QTest::keyClick(rig.window, Qt::Key_Delete);
+    QCOMPARE(rig.satin.directionalBarCount(), 1);
+    QVERIFY(std::abs(coord(bar(rig, 0), "a", "x") + 10.0) < 0.01);
+    QCOMPARE(rig.steps(), depth + 1);
+    QVERIFY(rig.session.project().findEmbroidery(ObjectId{rig.id}) != nullptr);
+}
+
+void StudioDigitize2Test::satinAuditBarDragShowsItsAngle() {
+    Rig rig;
+    openBand(rig, {-10});
+    drag(rig, at(rig, -10, 3), at(rig, -4, 3), {}, false);
+    const auto info = rig.canvas->gestureInfo();
+    const auto degrees = info.section(QChar(0x00B0), 0, 0).toDouble(); // au pixel près
+    QVERIFY2(info.contains(QChar(0x00B0)) && std::abs(degrees - 45.0) < 1.0, qPrintable(info));
+    // La mesure se LIT : étiquette visible, près du pointeur.
+    auto* readout = findVisual(rig.window->contentItem(), QStringLiteral("gestureReadout"));
+    QVERIFY(readout && readout->isVisible());
+    const auto gap = readout->mapToScene(QPointF(0, readout->height())) - QPointF(at(rig, -4, 3));
+    QVERIFY2(std::hypot(gap.x(), gap.y()) < 40.0,
+             qPrintable(QStringLiteral("%1 ; %2").arg(gap.x()).arg(gap.y())));
+    QTest::mouseRelease(rig.window, Qt::LeftButton, {}, at(rig, -4, 3));
+}
+
+void StudioDigitize2Test::satinAuditLastBarRemovedLeavesNoEmptyMethod() {
+    Rig rig;
+    openBand(rig, {0});
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, 0, 0));
+    QCOMPARE(rig.satin.directionalBarCount(), 0);
+    const auto& params = std::get<document::AutoSatinParams>(
+        rig.session.project().findEmbroidery(ObjectId{rig.id})->params);
+    QVERIFY(params.strategy != document::AutoSatinStrategy::Directional);
+}
+
+void StudioDigitize2Test::satinAuditSameRailPositionAddsNoStep() {
+    Rig rig;
+    openColumn(rig);
+    const auto depth = rig.steps();
+    rig.satin.moveRailNode(QStringLiteral("A"), 1, 0.0, 1.0);
+    QCOMPARE(rig.steps(), depth);
+}
+
+void StudioDigitize2Test::satinAuditAltClickPicksTheNearestRail() {
+    Rig rig;
+    openColumn(rig, 0.5); // colonne étroite : les deux rails sont sous le pointeur
+    const double scale = rig.canvas->camera().scale();
+    QVERIFY2(0.5 * scale < 14.0, qPrintable(QString::number(scale)));
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::AltModifier, at(rig, -5, 1.05));
+    QCOMPARE(rig.satin.railNodesA(), 3);
+    QCOMPARE(rig.satin.railNodesB(), 4);
+}
+
+void StudioDigitize2Test::satinAuditPanelShowsTheNodePosition() {
+    Rig rig;
+    openColumn(rig);
+    auto* button = findVisual(rig.window->contentItem(), QStringLiteral("satinPanelButton"));
+    QVERIFY(button && button->isVisible());
+    QTest::mouseClick(
+        rig.window, Qt::LeftButton, {},
+        button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+    auto* node = findVisual(rig.window->contentItem(), QStringLiteral("satinNode"));
+    auto* x = findVisual(rig.window->contentItem(), QStringLiteral("satinNodeX"));
+    auto* y = findVisual(rig.window->contentItem(), QStringLiteral("satinNodeY"));
+    QVERIFY(node && x && y);
+    QTRY_COMPARE(x->property("text").toString(), QStringLiteral("-10.00"));
+    node->setProperty("value", 1); // « 2 sur 3 » : le sommet du rail A
+    QTRY_COMPARE(y->property("text").toString(), QStringLiteral("1.00"));
+}
+
+void StudioDigitize2Test::satinAuditBarsHaveTheirOptions() {
+    Rig rig;
+    openBand(rig, {-10, 10});
+    const auto button = [&](const char* name) {
+        return findVisual(rig.window->contentItem(), QString::fromLatin1(name));
+    };
+    const auto click = [&](QQuickItem* item) {
+        QTest::mouseClick(
+            rig.window, Qt::LeftButton, {},
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    };
+    auto* count = button("dirBarCount");
+    QVERIFY(count && count->isVisible());
+    QCOMPARE(count->property("text").toString(), QStringLiteral("2 barreaux"));
+    const auto depth = rig.steps();
+    click(button("dirBarsClear"));
+    QTRY_COMPARE(rig.satin.directionalBarCount(), 0);
+    QCOMPARE(rig.steps(), depth + 1);
+    QTRY_VERIFY(button("dirBarsAuto")->isEnabled()); // grisé pendant le recalcul
+    click(button("dirBarsAuto"));
+    QTRY_VERIFY(rig.satin.directionalBarCount() >= 2);
+    QCOMPARE(rig.steps(), depth + 2);
+    QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+}
+
+void StudioDigitize2Test::satinAuditPanelRungButtonsWork() {
+    Rig rig;
+    openColumn(rig);
+    const auto button = [&](const char* name) {
+        return findVisual(rig.window->contentItem(), QString::fromLatin1(name));
+    };
+    const auto click = [&](QQuickItem* item) {
+        QTest::mouseClick(
+            rig.window, Qt::LeftButton, {},
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    };
+    click(button("satinPanelButton"));
+    auto* redundant = button("satinRemoveRedundant");
+    auto* insert = button("satinInsertRung");
+    QVERIFY(redundant && insert);
+    QTRY_VERIFY(redundant->isVisible());
+    QVERIFY(redundant->isEnabled()); // trois barreaux : celui du milieu est retirable
+    // Un barreau de plus à gauche : le plus grand vide est alors à droite (entre 0 et 10).
+    QVERIFY(rig.satin.insertRungBetween(0));
+    click(insert);
+    QTRY_COMPARE(rig.satin.rungCount(), 5);
+    QVERIFY(std::abs(satinRungs(rig.session.project(), rig.id).at(3).first.x - 5.0) < 0.05);
+    click(redundant);
+    QTRY_COMPARE(rig.satin.rungCount(), 4);
+    QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+}
+
+void StudioDigitize2Test::satinAuditRailNodeCanBeRemoved() {
+    Rig rig;
+    openColumn(rig);
+    QVERIFY(rig.satin.insertRailNode(QStringLiteral("A"), 0, 0.5)); // (-5 ; 0,5), sans barreau
+    const auto depth = rig.steps();
+    QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ShiftModifier, at(rig, -5, 0.5));
+    QCOMPARE(rig.satin.railNodesA(), 3);
+    QCOMPARE(rig.satin.rungCount(), 3);
+    QCOMPARE(rig.steps(), depth + 1);
+    QVERIFY(rig.session.undo());
+    QTRY_COMPARE(rig.satin.railNodesA(), 4);
+}
+
+void StudioDigitize2Test::satinAuditDeleteRemovesRungOrNode() {
+    Rig rig;
+    openColumn(rig);
+    QVERIFY(rig.satin.insertRailNode(QStringLiteral("A"), 0, 0.5)); // (-5 ; 0,5), sans barreau
+    settle(rig);
+    const auto hover = [&](double x, double y) {
+        QTest::mouseMove(rig.window, at(rig, x + 1, y));
+        QTest::mouseMove(rig.window, at(rig, x, y));
+        QCoreApplication::processEvents();
+    };
+    hover(-5, 0.5);
+    QTest::keyClick(rig.window, Qt::Key_Delete);
+    QCOMPARE(rig.satin.railNodesA(), 3);
+    QCOMPARE(rig.satin.rungCount(), 3);
+    settle(rig);
+    hover(0, 3); // milieu du barreau central
+    QTest::keyClick(rig.window, Qt::Key_Delete);
+    QCOMPARE(rig.satin.rungCount(), 2);
+    settle(rig);
+    const auto depth = rig.steps();
+    hover(15, -10); // rien dessous : l'objet reste
+    QTest::keyClick(rig.window, Qt::Key_Delete);
+    QCOMPARE(rig.steps(), depth);
+    QVERIFY(rig.session.project().findEmbroidery(ObjectId{rig.id}) != nullptr);
+    QVERIFY(!rig.digitizer.messageOk());
+}
+
+void StudioDigitize2Test::satinAuditWelcomeLeavesTheCanvas() {
+    Rig rig;
+    open(rig, false);
+    auto* welcome = findVisual(rig.window->contentItem(), QStringLiteral("pointsWelcome"));
+    QVERIFY(welcome && welcome->isVisible());
+    rig.digitizer.setMode(QStringLiteral("rungs"));
+    QVERIFY(!welcome->isVisible());
+    rig.digitizer.setMode(QString());
+    QVERIFY(welcome->isVisible());
 }
 
 QTEST_MAIN(StudioDigitize2Test)

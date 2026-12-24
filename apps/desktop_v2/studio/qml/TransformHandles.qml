@@ -15,6 +15,8 @@ Item {
     readonly property string liveInfo: canvas ? canvas.gestureInfo : ""
     readonly property bool resizing: liveInfo.indexOf("× ") === 0
     readonly property bool rotating: liveInfo.length > 0 && liveInfo.endsWith("°")
+    // Faux quand l'espace montre lui-même la mesure du geste, près du pointeur.
+    property bool showInfo: true
     property bool selectionPulse: false
     onHasBoxChanged: {
         if (hasBox && !Theme.reducedMotion) {
@@ -183,7 +185,7 @@ Item {
     }
 
     Rectangle {
-        visible: canvas && canvas.gestureInfo.length > 0
+        visible: root.showInfo && canvas && canvas.gestureInfo.length > 0
         x: canvas ? Math.min(canvas.width - width - 4, Math.max(4, canvas.ghostRect.x + 6)) : 0
         y: canvas ? Math.max(4, canvas.ghostRect.y - height - 4) : 0
         width: infoText.implicitWidth + 12

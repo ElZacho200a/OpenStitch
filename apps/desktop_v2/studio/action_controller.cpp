@@ -335,6 +335,9 @@ QVariantList ActionController::fields(const QString& id) const {
         }
     }
     for (const auto& field : def->fields) {
+        if (field.internal) {
+            continue;
+        }
         QVariantList choices;
         for (const auto& choice : field.choices) {
             choices.push_back(QVariantMap{{QStringLiteral("value"), qs(choice.value)},
@@ -427,6 +430,20 @@ QVariantList ActionController::textFonts() const {
     }
     textFonts_ = std::move(fonts);
     return *textFonts_;
+}
+
+QString ActionController::selectedTextVector() const {
+    const auto& project = studio_.session().project();
+    const auto owner = selectedTextOwner(project, context().ids);
+    if (!owner) {
+        return {};
+    }
+    for (const auto& shape : project.vector_objects) {
+        if (shape.text_owner && shape.text_owner->value == *owner) {
+            return QString::number(shape.id.value);
+        }
+    }
+    return {};
 }
 
 QVariantMap ActionController::textDraft(const QString& vectorId) const {

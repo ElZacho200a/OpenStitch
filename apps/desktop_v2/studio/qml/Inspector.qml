@@ -89,7 +89,8 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                SectionLabel { text: qsTr("RÉGLAGES DE POINTS") }
+                // Titre sur une ligne : c'est le compteur à droite qui s'abrège.
+                SectionLabel { text: qsTr("RÉGLAGES DE POINTS"); wrapLabel: false }
                 // Elide au lieu d'élargir la colonne : un sous-titre long ne doit pas pousser
                 // les champs sous la barre de défilement.
                 Text {
@@ -98,7 +99,8 @@ Item {
                     Layout.minimumWidth: 0
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideRight
-                    text: root.ctl ? qsTr("%1 objet(s) · %2").arg(root.ctl.count).arg(root.ctl.typeLabel) : ""
+                    text: root.ctl ? (root.ctl.count <= 1 ? qsTr("%1 objet · %2") : qsTr("%1 objets · %2"))
+                                     .arg(root.ctl.count).arg(root.ctl.typeLabel) : ""
                     color: Theme.faint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.captionSize
@@ -126,6 +128,10 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.bodySize
                 Accessible.name: qsTr("Type de points")
+                // Trois points courants d'abord, les effets à part.
+                sectionIndex: root.ctl ? root.ctl.types.findIndex(t => !t.common) : -1
+                sectionText: qsTr("Effets et points spéciaux")
+                maxPopupHeight: 480
                 onActivated: index => {
                     const type = root.ctl.types[index].id
                     root.ctl.setStitchType(type)
@@ -149,8 +155,8 @@ Item {
                 objectName: "bestSatin"
                 Layout.fillWidth: true
                 visible: root.ctl !== null && root.ctl.canBestSatin
-                text: qsTr("Meilleure méthode de satin")
-                tooltip: qsTr("Essaie toutes les méthodes et garde la mieux couverte ; les autres réglages ne changent pas")
+                text: qsTr("Optimiser ce satin")
+                tooltip: qsTr("Recalcule les fils au mieux pour cette forme ; les autres réglages ne changent pas")
                 onClicked: root.ctl.bestSatin()
             }
 

@@ -169,3 +169,86 @@ TEST_CASE("the satin diagnosis finds bow-ties, crossing rails and over-wide rung
 
     CHECK_FALSE(diagnoseSatin(s.project(), 777).isSatin);
 }
+
+// --- Audit 42 : les barreaux restent sur leurs rails ----------------------------------------
+
+TEST_CASE("satin audit: rungs follow the rail node they sit on, in one undo step",
+          "[desktop_v2][satin][audit]") {
+    auto s = newSession();
+    const auto r = createSatinColumn(s, ladder());
+    REQUIRE(r.ok);
+    const auto depth = s.undoNames().size();
+    REQUIRE(moveSatinRailNode(s, r.objectId, RailSide::A, 1, {1, -2}).ok);
+    CHECK(s.undoNames().size() == depth + 1);
+    auto rungs = satinRungs(s.project(), r.objectId);
+    CHECK(rungs[1].first.x == Catch::Approx(1.0));
+    CHECK(rungs[1].first.y == Catch::Approx(-2.0));
+    CHECK(rungs[1].second.y == Catch::Approx(5.0)); // l'autre rail n'a pas bougé
+    CHECK(rungs[0].first.x == Catch::Approx(-10.0));
+    // Même position : refusé, sans étape fantôme.
+    CHECK_FALSE(moveSatinRailNode(s, r.objectId, RailSide::A, 1, {1, -2}).ok);
+    CHECK(s.undoNames().size() == depth + 1);
+    REQUIRE(s.undo());
+    rungs = satinRungs(s.project(), r.objectId);
+    CHECK(rungs[1].first.y == Catch::Approx(1.0));
+}
+
+TEST_CASE("satin audit: a rung deliberately off its rail is left alone",
+          "[desktop_v2][satin][audit]") {
+    auto s = newSession();
+    const auto r = createSatinColumn(s, ladder());
+    REQUIRE(r.ok);
+    REQUIRE(moveSatinRung(s, r.objectId, 1, {0, 2}, {0, 5}).ok); // 1 mm au-dessus du rail A
+    REQUIRE(moveSatinRailNode(s, r.objectId, RailSide::A, 1, {0, -3}).ok);
+    CHECK(satinRungs(s.project(), r.objectId)[1].first.y == Catch::Approx(2.0));
+}
+
+TEST_CASE("satin audit: an inserted rung lies on both rails", "[desktop_v2][satin][audit]") {
+    auto s = newSession();
+    // Virage : le milieu de la corde (0 ; 0) est à 5 mm du rail A.
+    const auto r = createSatinColumn(
+        s, {{{-10, 0}, {-10, 4}}, {{-5, 5}, {-5, 9}}, {{5, 5}, {5, 9}}, {{10, 0}, {10, 4}}});
+    REQUIRE(r.ok);
+    REQUIRE(removeSatinRung(s, r.objectId, 2).ok);
+    REQUIRE(removeSatinRung(s, r.objectId, 1).ok);
+    REQUIRE(insertSatinRungBetween(s, r.objectId, 0).ok);
+    const auto rung = satinRungs(s.project(), r.objectId)[1];
+    CHECK(rung.first.x == Catch::Approx(0.0).margin(0.01));
+    CHECK(rung.first.y == Catch::Approx(5.0).margin(0.01));
+    CHECK(rung.second.y == Catch::Approx(9.0).margin(0.01));
+}
+
+TEST_CASE("satin audit: an inner rail node is removable, an end is not",
+          "[desktop_v2][satin][audit]") {
+    auto s = newSession();
+    const auto r = createSatinColumn(s, ladder());
+    REQUIRE(r.ok);
+    const auto depth = s.undoNames().size();
+    CHECK_FALSE(removeSatinRailNode(s, r.objectId, RailSide::A, 0).ok);
+    CHECK_FALSE(removeSatinRailNode(s, r.objectId, RailSide::A, 2).ok);
+    CHECK_FALSE(removeSatinRailNode(s, r.objectId, RailSide::A, 9).ok);
+    CHECK(s.undoNames().size() == depth);
+    REQUIRE(removeSatinRailNode(s, r.objectId, RailSide::A, 1).ok);
+    CHECK(railNodeCount(s.project(), r.objectId, RailSide::A) == 2);
+    // Le barreau central est reposé sur le rail devenu droit.
+    CHECK(satinRungs(s.project(), r.objectId)[1].first.y == Catch::Approx(0.0).margin(0.01));
+    REQUIRE(s.undo());
+    CHECK(railNodeCount(s.project(), r.objectId, RailSide::A) == 3);
+    CHECK(satinRungs(s.project(), r.objectId)[1].first.y == Catch::Approx(1.0));
+}
+
+TEST_CASE("satin audit: a drawn rung is ordered and oriented like its neighbours",
+          "[desktop_v2][satin][audit]") {
+    std::vector<std::pair<PointMm, PointMm>> rungs;
+    CHECK(placeDrawnRung(rungs, {0, 0}, {0, 4}) == 0);
+    CHECK(placeDrawnRung(rungs, {20, 4}, {20, 0}) == 1); // tracé à l'envers
+    CHECK(rungs[1].first.y == Catch::Approx(0.0));
+    CHECK(placeDrawnRung(rungs, {10, 0}, {10, 4}) == 1); // oublié entre les deux
+    CHECK(rungs[1].first.x == Catch::Approx(10.0));
+    // Colonne en U tracée dans l'ordre : on continue par le bout.
+    std::vector<std::pair<PointMm, PointMm>> u;
+    CHECK(placeDrawnRung(u, {0, 10}, {4, 10}) == 0);
+    CHECK(placeDrawnRung(u, {0, 0}, {4, 3}) == 1);
+    CHECK(placeDrawnRung(u, {20, 0}, {16, 3}) == 2);
+    CHECK(placeDrawnRung(u, {20, 10}, {16, 10}) == 3);
+}

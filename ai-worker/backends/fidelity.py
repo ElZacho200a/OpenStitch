@@ -28,6 +28,26 @@ def _lab(rgb):
                     axis=-1)
 
 
+def border_color(source) -> tuple[int, int, int]:
+    """Couleur dominante du bord de l'image (mediane par canal) : son fond, s'il est uni."""
+    import numpy as np
+
+    a = np.asarray(source.convert("RGB"))
+    edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    return tuple(int(v) for v in np.median(edge, axis=0))  # type: ignore[return-value]
+
+
+def on_background(drawing, color: tuple[int, int, int]):
+    """Dessin pose sur un fond uni. Le modele laisse souvent le fond transparent ; converti tel quel
+    en RGB, ce fond devient NOIR et un bon dessin passe pour rate."""
+    from PIL import Image
+
+    rgba = drawing.convert("RGBA")
+    flat = Image.new("RGB", rgba.size, color)
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    return flat
+
+
 def fidelity(source, drawing) -> dict:
     """`source`, `drawing` : images PIL RGB de meme taille. Rend {mean_delta_e, bad_fraction}."""
     import numpy as np

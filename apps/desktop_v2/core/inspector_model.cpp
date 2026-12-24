@@ -75,6 +75,10 @@ bool settableTypeFollowsPath(std::string_view id) {
     return id == "running" || id == "motif_run" || id == "blanket";
 }
 
+bool settableTypeIsCommon(std::string_view id) {
+    return id == "running" || id == "tatami" || id == "auto_satin";
+}
+
 std::string settableIdOf(std::string_view objectTypeId) {
     // `stitchTypeId` (étiquettes de l'objet) et les identifiants de `set_stitch_type` diffèrent
     // pour trois remplissages : la liste déroulante doit retrouver le bon type courant.
@@ -88,6 +92,19 @@ std::string settableIdOf(std::string_view objectTypeId) {
         return "crosshatch_fill";
     }
     return std::string(objectTypeId);
+}
+
+std::string_view stitchTypeLabel(std::string_view objectTypeId) {
+    const std::string settable = settableIdOf(objectTypeId);
+    for (const auto& t : settableStitchTypes()) {
+        if (t.id == settable) {
+            return t.label;
+        }
+    }
+    if (objectTypeId == "satin") {
+        return "Satin (colonnes)";
+    }
+    return objectTypeId;
 }
 
 // `batchOf` remplace le marqueur « # » de `opTail` par l'identifiant : le marqueur n'apparaît dans

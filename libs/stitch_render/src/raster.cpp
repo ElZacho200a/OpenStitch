@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "openstitch/core/parallel.hpp"
+#include "openstitch/stitch_render/packing.hpp"
 
 namespace openstitch::stitch_render {
 
@@ -158,8 +159,11 @@ float wobble(const std::array<float, kSinLut>& table, const Prepared& p, float s
 
 // Prépare un brin : géométrie en pixels, tables d'ombrage cylindrique, boîtes
 // englobantes (fil et ombre) bornées à la fenêtre. Faux si hors fenêtre.
+// `packing` : part du fil cachée par le suivant ; `stacked` : part de ce fil qui dépasse du fil
+// précédent (1 = rien dessous), qui borne la hauteur de l'ombre portée sur lui.
 bool prepare(const ThreadSegment& seg, std::size_t index, const RenderParams& params,
-             const RasterView& view, bool high, Prepared& out) {
+             const RasterView& view, bool high, const ThreadPacking& packing, float stacked,
+             Prepared& out) {
     const double ppm = view.px_per_mm;
     const float ax = static_cast<float>((static_cast<double>(seg.ax) - view.rect.x0) * ppm);
     const float ay = static_cast<float>((static_cast<double>(seg.ay) - view.rect.y0) * ppm);
@@ -171,9 +175,10 @@ bool prepare(const ThreadSegment& seg, std::size_t index, const RenderParams& pa
     const float len = std::sqrt(vx * vx + vy * vy);
 
     const float soft = 0.5F + 0.5F * half;
-    const float shadow_dist = high && params.shadow > 0.0
-                                  ? half * (0.45F + 0.9F * static_cast<float>(params.shadow))
-                                  : 0.0F;
+    const float shadow_dist =
+        high && params.shadow > 0.0
+            ? half * (0.45F + 0.9F * static_cast<float>(params.shadow)) * stacked
+            : 0.0F;
     const float sdx = 0.6F * shadow_dist;
     const float sdy = 0.8F * shadow_dist;
 
@@ -224,12 +229,12 @@ bool prepare(const ThreadSegment& seg, std::size_t index, const RenderParams& pa
     out.shadow_dy = sdy;
     out.soft = soft;
     // Pénombre large + liseré de contact serré au pied du fil.
-    out.shadow_alpha = 0.45F * static_cast<float>(params.shadow);
+    out.shadow_alpha = 0.45F * static_cast<float>(params.shadow) * stacked;
     const float contact_dist = 0.3F * shadow_dist;
     out.contact_dx = 0.6F * contact_dist;
     out.contact_dy = 0.8F * contact_dist;
     out.contact_soft = 0.35F + 0.15F * half;
-    out.contact_alpha = 0.40F * static_cast<float>(params.shadow);
+    out.contact_alpha = 0.40F * static_cast<float>(params.shadow) * stacked;
 
     // Variation d'un brin à l'autre (déterministe, fonction de l'indice) : sans
     // elle, un satin dense paraît artificiellement uniforme.
@@ -295,7 +300,8 @@ bool prepare(const ThreadSegment& seg, std::size_t index, const RenderParams& pa
     hx /= hn;
     hz /= hn;
     for (int k = 0; k <= kLut; ++k) {
-        const float u = -1.0F + 2.0F * static_cast<float>(k) / static_cast<float>(kLut);
+        const float u = packed_profile(
+            -1.0F + 2.0F * static_cast<float>(k) / static_cast<float>(kLut), packing);
         const float nz = std::sqrt(std::max(0.0F, 1.0F - u * u));
         const float diffuse = std::max(0.0F, u * lp + nz * lz) / lnorm;
         const float ratio = diffuse / (lz / lnorm);
@@ -597,11 +603,19 @@ RasterImage render_threads(const std::vector<ThreadSegment>& segments, const Ren
 
     std::vector<Prepared> prepared;
     prepared.reserve(segments.size());
+    ThreadPacking below; // tassement du fil précédent sous le fil courant
     for (std::size_t i = 0; i < segments.size(); ++i) {
+        const ThreadPacking packing =
+            i + 1 < segments.size()
+                ? thread_packing(segments[i], segments[i + 1], params.thread_width_mm)
+                : ThreadPacking{};
+        // Fils tassés : presque à la même hauteur, l'ombre de l'un sur l'autre est courte.
+        const float stacked = std::min(packing.visible, below.visible);
         Prepared p;
-        if (prepare(segments[i], i, params, view, high, p)) {
+        if (prepare(segments[i], i, params, view, high, packing, stacked, p)) {
             prepared.push_back(p);
         }
+        below = packing;
     }
 
     // Bandes de lignes fines et indépendantes, distribuées dynamiquement par `parallel_for` :

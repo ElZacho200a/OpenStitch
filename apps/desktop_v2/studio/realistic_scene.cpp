@@ -94,11 +94,26 @@ int twistClass(double quadLengthMm, double threadWidthMm) {
     return static_cast<int>(std::clamp<long long>(periods, 1, kTwistClasses) - 1);
 }
 
+int packClass(const stitch_render::ThreadPacking& packing) {
+    if (packing.hidden_side == 0) {
+        return 0;
+    }
+    const int level = packing.visible > (kPackedVisible[0] + kPackedVisible[1]) * 0.5F ? 0 : 1;
+    return (packing.hidden_side > 0 ? 1 : 3) + level;
+}
+
+stitch_render::ThreadPacking packingOfClass(int packClass) {
+    if (packClass <= 0) {
+        return {};
+    }
+    return {kPackedVisible[static_cast<std::size_t>((packClass - 1) % 2)], packClass < 3 ? 1 : -1};
+}
+
 std::size_t writeThreadQuads(std::span<const StudioSegment> segments, const RealisticStyle& style,
                              RealisticVertex* out) {
     const float halfW = static_cast<float>(style.threadWidthMm) * 0.5F;
     const float step = 1.0F / static_cast<float>(kOrientationBins);
-    const float rowStep = 1.0F / static_cast<float>(kTwistClasses);
+    const float rowStep = 1.0F / static_cast<float>(kSpriteRows);
     constexpr float kRowInset = 0.5F / 32.0F; // demi-texel d'une rangée de 32 pixels
     constexpr float kSideInset = 0.999F;
     for (std::size_t i = 0; i < segments.size(); ++i) {
@@ -115,7 +130,11 @@ std::size_t writeThreadQuads(std::span<const StudioSegment> segments, const Real
         }
         const float u0 = static_cast<float>(orientationBin(dx, dy)) * step;
         // Rangée de torsion (demi-texel d'écart pour ne pas déborder sur la rangée voisine).
-        const int row = twistClass(len + 2.0F * halfW, style.threadWidthMm);
+        const int pack = i + 1 < segments.size()
+                             ? packClass(stitch_render::thread_packing(t, segments[i + 1].thread,
+                                                                       style.threadWidthMm))
+                             : 0;
+        const int row = pack * kTwistClasses + twistClass(len + 2.0F * halfW, style.threadWidthMm);
         const float v0 = (static_cast<float>(row) + kRowInset) * rowStep;
         const float v1 = (static_cast<float>(row + 1) - kRowInset) * rowStep;
         // u1 légèrement rentré dans la cellule : le shader de fil distingue ainsi les deux côtés.
@@ -149,10 +168,12 @@ std::size_t writeInterleavedShadowThreadQuads(std::span<const StudioSegment> seg
     const auto off = shadowOffset(style.threadWidthMm);
     const float halfW = static_cast<float>(style.threadWidthMm) * 0.5F;
     const float shadowHalfW = halfW * kShadowWidthScale;
+    std::vector<RealisticVertex> threads(segments.size() * kVerticesPerSegment);
+    writeThreadQuads(segments, style, threads.data());
     for (std::size_t i = 0; i < segments.size(); ++i) {
         RealisticVertex* shadow = out + i * kInterleavedVerticesPerSegment;
         RealisticVertex* thread = shadow + kVerticesPerSegment;
-        writeThreadQuads(segments.subspan(i, 1), style, thread);
+        std::copy_n(threads.data() + i * kVerticesPerSegment, kVerticesPerSegment, thread);
         // Ombre : mêmes (u, v) que le fil (orientation, rangée), décalée et élargie.
         const auto& t = segments[i].thread;
         const float u0 = thread[0].u + kShadowUOffset;

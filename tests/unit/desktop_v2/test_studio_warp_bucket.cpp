@@ -104,7 +104,13 @@ struct Rig {
         // milieu du geste suivant.
         QCoreApplication::sendPostedEvents();
         QCoreApplication::processEvents();
-        canvas = window->findChild<GpuCanvas*>("studioCanvas");
+        // Le canevas de l'espace Vecteurs, où le pinceau et le pot agissent. « studioCanvas » est
+        // celui de l'espace Points : sa caméra ne convertit les coordonnées du geste que par
+        // coïncidence de géométrie (cassé au retrait du bandeau « FORMES VECTORIELLES »).
+        if (!QTest::qWaitFor([this] { return window->findChild<GpuCanvas*>("vectorCanvas"); },
+                             5000))
+            return false;
+        canvas = window->findChild<GpuCanvas*>("vectorCanvas");
         tools.setSnapVertices(false);
         if (!canvas || !settle())
             return false;

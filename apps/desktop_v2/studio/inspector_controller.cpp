@@ -38,16 +38,7 @@ QString u8(std::string_view text) {
 }
 
 QString typeLabelOf(std::string_view typeId) {
-    const std::string settable = settableIdOf(typeId);
-    for (const auto& t : settableStitchTypes()) {
-        if (t.id == settable) {
-            return u8(t.label);
-        }
-    }
-    if (typeId == "satin") {
-        return QStringLiteral("Satin (colonnes)");
-    }
-    return u8(typeId);
+    return u8(stitchTypeLabel(typeId));
 }
 
 std::vector<std::uint64_t>
@@ -69,30 +60,14 @@ struct WaitCursor {
     WaitCursor& operator=(const WaitCursor&) = delete;
 };
 
-QString strategyLabel(const QString& id) {
-    if (id == QLatin1String("parallel_sweep")) {
-        return QStringLiteral("balayage parallèle");
-    }
-    if (id == QLatin1String("medial_axis")) {
-        return QStringLiteral("axe médian");
-    }
-    if (id == QLatin1String("guided_satin")) {
-        return QStringLiteral("satin guidé");
-    }
-    if (id == QLatin1String("directional_satin")) {
-        return QStringLiteral("satin directionnel");
-    }
-    return QStringLiteral("squelette");
-}
-
-// Ce que « meilleur satin » a obtenu : méthode (une forme) ou nombre de formes, la couverture la
-// plus faible et le point le plus long.
+// Ce que « meilleur satin » a obtenu : nombre de formes, la couverture la plus faible et le point
+// le plus long. La méthode retenue n'est pas dite : elle se lit dans les réglages « Expert ».
 QString satinSummary(const project_ops::BatchReport& report) {
     int count = 0;
     double coverage = 1.0;
     bool measured = false;
     double longest = 0.0;
-    QString strategy;
+    int pieces = 0; // morceaux de la forme la plus découpée
     for (const auto& outcome : report.outcomes) {
         const auto result =
             QJsonDocument::fromJson(QByteArray::fromStdString(outcome.result_json)).object();
@@ -100,26 +75,34 @@ QString satinSummary(const project_ops::BatchReport& report) {
             continue;
         }
         ++count;
-        strategy = strategyLabel(result.value(QStringLiteral("strategy")).toString());
         if (result.contains(QStringLiteral("coverage_ratio"))) {
             measured = true;
             coverage =
                 std::min(coverage, result.value(QStringLiteral("coverage_ratio")).toDouble());
         }
         longest = std::max(longest, result.value(QStringLiteral("max_crossing_mm")).toDouble());
+        pieces = std::max(pieces, result.value(QStringLiteral("columns")).toInt());
     }
     if (count == 0) {
         return {};
     }
-    QString text = count == 1 ? QStringLiteral("Satin « %1 »").arg(strategy)
-                              : QStringLiteral("%1 satins").arg(count);
+    QString text = count == 1 ? QStringLiteral("Satin") : QStringLiteral("%1 satins").arg(count);
     if (measured) {
         text += (count == 1 ? QStringLiteral(" · couverture %1 %")
                             : QStringLiteral(" · couverture au moins %1 %"))
                     .arg(static_cast<int>(std::floor(coverage * 100.0)));
     }
-    return text + QStringLiteral(" · point le plus long %1 mm")
-                      .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
+    text += QStringLiteral(" · point le plus long %1 mm")
+                .arg(QString::number(longest, 'f', 1).replace(u'.', u','));
+    // Au-delà, les changements de direction se voient plus que le brillant du satin.
+    constexpr int kManyPieces = 6;
+    if (pieces >= kManyPieces) {
+        text += (count == 1 ? QStringLiteral(" — forme découpée en %1 morceaux")
+                            : QStringLiteral(" — une forme est découpée en %1 morceaux"))
+                    .arg(pieces) +
+                QStringLiteral(" : un tatami y serait plus régulier");
+    }
+    return text;
 }
 
 // Parameters of a freshly created object of this type: the "default" of the reset button.
@@ -483,6 +466,7 @@ QVariantList InspectorController::types() const {
         }
         out.push_back(QVariantMap{{QStringLiteral("id"), u8(t.id)},
                                   {QStringLiteral("label"), u8(t.label)},
+                                  {QStringLiteral("common"), settableTypeIsCommon(t.id)},
                                   {QStringLiteral("current"), !s.typeMixed && t.id == current}});
     }
     return out;

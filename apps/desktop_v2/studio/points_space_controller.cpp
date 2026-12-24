@@ -81,8 +81,13 @@ void PointsSpaceController::refresh() {
                       .arg(orphans);
     } else {
         state = QStringLiteral("upToDate");
-        summary = QStringLiteral("Points à jour (recalculés depuis les formes) : %1 objet(s), %2 "
-                                 "relié(s) à une forme.")
+        summary =
+            count == linked
+                ? QStringLiteral("Points à jour, recalculés depuis les formes (%1 objets).")
+                      .arg(count)
+                : QStringLiteral(
+                      "Points à jour, recalculés depuis les formes : %1 objets dont %2 reliés à "
+                      "une forme.")
                       .arg(count)
                       .arg(linked);
     }

@@ -56,7 +56,12 @@ class DigitizeGestures : public QObject {
     Q_PROPERTY(bool capturesMouse READ capturesMouse NOTIFY modeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY overlayChanged)
     Q_PROPERTY(QString hint READ hint NOTIFY modeChanged)
+    // Résultat du dernier geste (vide dès le suivant) ; `messageOk` faux : refus ou défaut.
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(bool messageOk READ messageOk NOTIFY messageChanged)
+    // Mesure du geste en cours (angle, longueur…) et point du modèle (mm) auprès duquel la lire.
+    Q_PROPERTY(QString info READ info NOTIFY overlayChanged)
+    Q_PROPERTY(QVariantMap infoPoint READ infoPoint NOTIFY overlayChanged)
     Q_PROPERTY(int pendingRungs READ pendingRungs NOTIFY overlayChanged)
 public:
     DigitizeGestures(StudioController& studio, PointEditController& points, FadeController& fade,
@@ -68,14 +73,17 @@ public:
     [[nodiscard]] bool busy() const { return drag_ != Drag::None; }
     [[nodiscard]] QString hint() const;
     [[nodiscard]] QString message() const { return message_; }
+    [[nodiscard]] bool messageOk() const { return messageOk_; }
     [[nodiscard]] int pendingRungs() const { return static_cast<int>(rungs_.size()); }
 
     // --- Événements du canevas (mm scène, échelle en px/mm) --------------------------------------
     bool press(double x, double y, double pxPerMm, Qt::KeyboardModifiers mods);
     void move(double x, double y, Qt::KeyboardModifiers mods);
     void release(double x, double y, Qt::KeyboardModifiers mods);
-    // Entrée valide les barreaux en attente, Suppr efface les points choisis, Échap annule.
-    bool keyPress(int key);
+    // Entrée valide les barreaux en attente, Suppr efface les points choisis ou le barreau visé,
+    // Échap annule. Vrai si l'outil a pris la touche : le raccourci Suppr de la fenêtre passe
+    // avant le canevas et doit donc demander ici d'abord.
+    Q_INVOKABLE bool keyPress(int key);
     // Survol sans bouton (outils de guides) : montre les nœuds du guide sous le pointeur.
     void hover(double x, double y, double pxPerMm);
     // Annule le geste en cours (ou les barreaux en attente) sans rien muter ; faux si rien à
@@ -89,6 +97,9 @@ public:
     [[nodiscard]] const std::vector<HandleItem>& staticItems() const { return static_; }
     [[nodiscard]] const std::vector<HandleItem>& dynamicItems() const { return dynamic_; }
     [[nodiscard]] QString info() const { return info_; }
+    [[nodiscard]] QVariantMap infoPoint() const {
+        return {{QStringLiteral("x"), current_.x}, {QStringLiteral("y"), current_.y}};
+    }
 
 signals:
     void modeChanged();
@@ -107,10 +118,11 @@ private:
         Stroke,
         NewRung,
         BarEnd,
+        BarMove,
         NewBar
     };
     struct Grip {
-        enum class Type { RailNode, RungEnd, GuideNode, FillGuideNode, BarEnd };
+        enum class Type { RailNode, RungEnd, GuideNode, FillGuideNode, BarEnd, BarBody };
         Type type{Type::RailNode};
         int side{0}; // rail: 0=A, 1=B ; guide: indice de la courbe ; barreau directionnel: 0=A, 1=B
         int index{0}; // nœud ou barreau (barreau directionnel : son identifiant)
@@ -131,6 +143,12 @@ private:
     [[nodiscard]] int fadeStopAt(PointMm p) const;
     [[nodiscard]] bool nearFadeLine(const QVariantMap& axis, PointMm p) const;
     bool insertRailNodeAt(PointMm p);
+    // Maj+clic de l'outil satin : retire le barreau, ou le nœud de rail nu, sous le pointeur.
+    bool removeSatinPartAt(PointMm p);
+    void notePendingRungs();
+    [[nodiscard]] PointMm onRail(int side, PointMm p) const;
+    // Aperçu d'un barreau pendant le geste, avec sa direction et sa longueur.
+    void showBarPreview(PointMm a, PointMm b, PointMm active);
     void rebuildStatic();
     void rebuildDynamic();
     void note(const QString& text, bool ok = true);
@@ -158,7 +176,10 @@ private:
     int fadeHandle_{-1};
     std::optional<Grip> grip_;
     // Objet et révision du document à l'appui : un glisser de poignée périmé est abandonné.
-    int hoverGuide_{-1}; // guide (ou rupture) dont les nœuds sont montrés et saisissables
+    int hoverBar_{0};      // barreau directionnel sous le pointeur (son identifiant), 0 si aucun
+    PointMm hoverPoint_{}; // dernier survol : ce que vise Suppr
+    int hoverRung_{-1};    // barreau de colonne sous le pointeur
+    int hoverGuide_{-1};   // guide (ou rupture) dont les nœuds sont montrés et saisissables
     std::uint64_t pressObject_{0};
     std::uint64_t pressRevision_{0};
     std::vector<PointMm> stroke_;
@@ -170,6 +191,7 @@ private:
     std::vector<HandleItem> static_;
     std::vector<HandleItem> dynamic_;
     QString message_;
+    bool messageOk_{true};
     QString info_;
 };
 

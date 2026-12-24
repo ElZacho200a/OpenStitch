@@ -284,6 +284,7 @@ ServiceResult moveNodes(DocumentSession& session, std::uint64_t objectId,
         }
         const auto& rail = railOf(*satin, nodes.front().set);
         const Vec2um shift = toUm(deltaMm);
+        geometry::Path moved = rail;
         auto composite = std::make_unique<commands::CompositeCommand>(
             nodes.size() == 1 ? "Déplacer un nœud de rail satin" : "Déplacer des nœuds de rail");
         for (const auto& n : nodes) {
@@ -295,7 +296,11 @@ ServiceResult moveNodes(DocumentSession& session, std::uint64_t objectId,
                             Micrometers{from.y.value + shift.y.value}};
             composite->add(std::make_unique<commands::MoveSatinRailNodeCommand>(
                 ObjectId{objectId}, sideOf(nodes.front().set), n.node, from, to));
+            moved.nodes[n.node].pos = to;
         }
+        composite->add(rungsFollowingRail(session.project(), objectId,
+                                          nodes.front().set == 0 ? RailSide::A : RailSide::B,
+                                          moved));
         session.execute(std::move(composite));
         return {true, {}};
     }
@@ -549,6 +554,11 @@ ServiceResult moveTangent(DocumentSession& session, std::uint64_t objectId, cons
             composite->add(std::make_unique<commands::MoveSatinRailHandleCommand>(
                 ObjectId{objectId}, sideOf(node.set), node.node, true, n.tan_out, h.out));
         }
+        geometry::Path bent = railOf(*satin, node.set);
+        bent.nodes[node.node].tan_in = h.in;
+        bent.nodes[node.node].tan_out = h.out;
+        composite->add(rungsFollowingRail(session.project(), objectId,
+                                          node.set == 0 ? RailSide::A : RailSide::B, bent));
     } else {
         const auto* vector = sourceOf(session.project(), objectId);
         if (vector == nullptr || node.set >= vector->paths.size()) {

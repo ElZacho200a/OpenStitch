@@ -16,6 +16,16 @@ ColumnLayout {
     property bool refine: true
     property int maxColors: 8
     property int minRegionPx: 16
+    // Le dessin vient d'entrer en objets : l'espace Segmentation ne montre que l'image, un bouton
+    // mène au résultat.
+    property bool drawingReady: false
+    signal showDrawing()
+
+    Connections {
+        target: imageTools
+        function onMessageChanged() { section.drawingReady = false }
+        function onAiDrawingImported(objects) { section.drawingReady = true }
+    }
 
     readonly property var engines: {
         const list = [
@@ -128,6 +138,17 @@ ColumnLayout {
         }
     }
 
+    Text {
+        objectName: "aiHint"
+        Layout.fillWidth: true
+        Layout.preferredWidth: 0
+        visible: imageTools.aiBusy && imageTools.aiHint.length > 0
+        text: imageTools.aiHint
+        wrapMode: Text.WordWrap
+        color: Theme.muted
+        font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+    }
+
     // Aperçu progressif (backend qui dessine, ex. Unlimited-SVG) : le dessin se construit du fond
     // vers le dessus ; une dérive se voit tôt et s'annule sans attendre la fin.
     Image {
@@ -154,6 +175,14 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         color: imageTools.messageIsError ? Theme.error : Theme.success
         font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
+    }
+
+    StudioButton {
+        objectName: "aiShowDrawing"
+        Layout.fillWidth: true
+        visible: section.drawingReady && !imageTools.aiBusy
+        text: qsTr("Voir la broderie")
+        onClicked: section.showDrawing()
     }
 
     SectionLabel { text: qsTr("BACKENDS IA") }

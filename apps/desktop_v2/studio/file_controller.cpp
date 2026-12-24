@@ -1744,6 +1744,16 @@ QString FileController::designHoopWarning() const {
             }
         }
     };
+    if (project.imported_design) {
+        // Broderie machine : aucun tracé, et elle seule est cousue. L'emprise est celle des points.
+        geometry::Path stitched;
+        for (const auto& command : project.imported_design->sequence.commands) {
+            if (command.type == stitch::CommandType::Stitch) {
+                stitched.nodes.push_back({.pos = command.pos});
+            }
+        }
+        consider(stitched);
+    }
     for (const auto& shape : project.vector_objects) {
         for (const auto& set : shape.paths) {
             consider(set.outer);
@@ -1762,8 +1772,13 @@ QString FileController::designHoopWarning() const {
     if (widthMm <= hoopW + 0.5 && heightMm <= hoopH + 0.5) {
         return {};
     }
-    return QStringLiteral("Le motif (%1 × %2 mm) dépasse le cadre (%3 × %4 mm) : agrandissez le "
-                          "cadre ou réduisez le motif.")
+    // Les points d'un fichier machine ne se redimensionnent pas : seul le cadre peut changer.
+    return (project.imported_design
+                ? QStringLiteral("Le motif (%1 × %2 mm) dépasse le cadre (%3 × %4 mm) : choisissez "
+                                 "un cadre plus grand.")
+                : QStringLiteral(
+                      "Le motif (%1 × %2 mm) dépasse le cadre (%3 × %4 mm) : agrandissez "
+                      "le cadre ou réduisez le motif."))
         .arg(widthMm, 0, 'f', 0)
         .arg(heightMm, 0, 'f', 0)
         .arg(hoopW, 0, 'f', 0)

@@ -23,8 +23,9 @@ ColumnLayout {
         Layout.fillWidth: true
         text: !root.guided ? qsTr("Indisponible avec les zones de fondu ; les épingles sont conservées.")
               : root.pinned.length === 0 ? qsTr("Toutes les couleurs sont automatiques. Prélevez ou épinglez celles à garder.")
-              : qsTr("%1 épinglée(s) · %2 automatique(s) au plus").arg(root.pinned.length)
+              : qsTr("%1 épinglée%2 · %3 automatique%4 au plus").arg(root.pinned.length).arg(root.pinned.length > 1 ? "s" : "")
                     .arg(imageTools.paletteMaxColors - root.pinned.length)
+                    .arg(imageTools.paletteMaxColors - root.pinned.length > 1 ? "s" : "")
         wrapMode: Text.WordWrap
         color: Theme.muted; font.pixelSize: Theme.smallSize; font.family: Theme.fontFamily
     }
@@ -46,13 +47,18 @@ ColumnLayout {
                 tooltip: qsTr("Libérer %1 : la couleur redevient automatique").arg(modelData.rgb)
                 Accessible.name: qsTr("Couleur épinglée %1, libérer").arg(modelData.rgb)
                 onClicked: imageTools.removeReference(pinnedChip.modelData.id)
+                // Pastille de la couleur elle-même, à gauche du code : un trait de 5 px sous le
+                // texte se lisait mal, surtout pour les teintes proches.
+                leftPadding: 30
                 Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 5
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 14
+                    height: 14
+                    radius: 7
                     color: pinnedChip.modelData.rgb
-                    border.color: Theme.divider
+                    border.color: Theme.outline
+                    border.width: 1
                 }
             }
         }
@@ -70,13 +76,18 @@ ColumnLayout {
                 Accessible.name: qsTr("Couleur automatique %1, épingler").arg(modelData)
                 enabled: root.pinned.length < imageTools.paletteMaxColors
                 onClicked: imageTools.pinColor(autoChip.modelData)
+                // Pastille de la couleur elle-même, à gauche du code : un trait de 5 px sous le
+                // texte se lisait mal, surtout pour les teintes proches.
+                leftPadding: 30
                 Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 5
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 14
+                    height: 14
+                    radius: 7
                     color: autoChip.modelData
-                    border.color: Theme.divider
+                    border.color: Theme.outline
+                    border.width: 1
                 }
             }
         }

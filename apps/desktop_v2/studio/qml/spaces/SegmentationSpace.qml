@@ -194,20 +194,21 @@ Item {
 
     // Barre latérale commune : outils modaux du canevas (pinceau et gomme de frontière). Les actions
     // ponctuelles (fusionner, nettoyer, recolorer…) restent dans le panneau.
-    StudioCard {
+    ToolRailCard {
         id: segRailCard
         objectName: "segmentationRailCard"
+        scrollObjectName: "segmentationRailScroll"
         visible: root.hasTools
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.margins: Theme.gap
-        width: Theme.controlHeight + 16
-        height: Math.min(segRail.implicitHeight + 16, root.height - 2 * Theme.gap)
+        width: implicitWidth
+        height: implicitHeight
+        availableHeight: root.height - 2 * Theme.gap
         CanvasToolRail {
             id: segRail
-            anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.topMargin: 8
+            spacing: root.height < 620 ? 2 : 6
             canvas: spaceCanvas
             workspaceActive: root.active
             toolPrefix: "regionTool_"
@@ -922,6 +923,10 @@ Item {
             active: root.seg !== null
             sourceComponent: RegionLayerControls {
                 seg: root.seg
+                // Repliée d'office sous 900 px de haut : dépliée, elle couvrait un bon quart de
+                // l'image en 1366x768 et 1440x900, pour un usage régulier sans plus (note 3 du
+                // check-up V1, seg.affichage). Le chevron la déplie.
+                lowSpace: root.height < 900
                 showSource: root.showSource
                 onShowSourceChanged: root.showSource = showSource
                 showRegions: root.showRegions
@@ -970,7 +975,9 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: root.hasTools
-            sourceComponent: SegmentationPanels {}
+            sourceComponent: SegmentationPanels {
+                onShowDrawing: root.workspace.setCurrent("points")
+            }
         }
     }
 

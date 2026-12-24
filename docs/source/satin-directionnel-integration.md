@@ -64,12 +64,12 @@ pinceau, insérer un nœud, retirer un trou), `MoveNodeCommand`, `SetNodeHandleC
 | Diagnostics | intégré | Refus et défauts nommés du moteur ; validation localisée des barreaux ; avertissement de contour modifié. | `test_directional_satin`, `test_satin_dir_guides` |
 | Export DST | intégré | Octets reproductibles ; relecture : mêmes points et coupes. | `test_satin_dir_integration` « DST export… » |
 | Sauvegarde `.osp` | intégré | Clés hors défaut, relues à l'identique (L1). | `test_auto_satin_strategy_persistence`, `test_satin_dir_guides` |
-| Parcours novice : barreaux proposés automatiquement | restant | N'existe pas encore (propositions de barreaux par l'auto-satin, reste de L3). | — |
+| Parcours novice : barreaux proposés automatiquement | intégré | Proposés à la prise de l'outil sur un satin sans barreau, puis par **Barreaux auto** ou **Remplacer par auto** ; une étape annulable. | `directionalBarsByMouse`, `satinAuditBarsHaveTheirOptions` |
 | Auto-numérisation (comparateur AUTO-SATIN-01) | non applicable | Le directionnel exige des barreaux posés par l'utilisateur ; une région neuve n'en a aucun, donc il n'est jamais candidat (commentaire dans `best_satin_candidate`). L'auto-numérisation crée des objets neufs : elle n'écrase jamais des barreaux existants. Une re-vectorisation les recolle (règle commune). | — |
 | CLI / MCP | intégré | `auto_satin`, `set_params`, `inspect`, `set_geometry`, `merge`, `remove_holes`, `duplicate_object`. Le serveur MCP passe par `apply_batch` (`libs/mcp/src/tools.cpp`), donc par les mêmes opérations. Parité : satin créé par les opérations et satin créé comme dans Studio (un barreau par geste) donnent les mêmes barreaux et le même DST. | `test_satin_dir_integration` « operations and Studio commands… », `test_geometry_ops` |
 
-**Bilan** : 30 lignes ; 24 intégrées (dont la simulation, intégrée par construction mais sans
-QTest dédié), 5 non applicables avec motif, 1 restante (barreaux proposés automatiquement). Restent
+**Bilan** : 30 lignes ; 25 intégrées (dont la simulation, intégrée par construction mais sans
+QTest dédié), 5 non applicables avec motif. Restent
 aussi à prouver : un test de bout en bout de la re-vectorisation depuis l'image, un QTest de
 simulation, et l'exécution des QTest Studio par la CI Windows.
 

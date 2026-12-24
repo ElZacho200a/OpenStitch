@@ -146,6 +146,40 @@ TEST_CASE("a click gives the backend candidates, smallest first, best confidence
     CHECK(out->width == 60);
 }
 
+TEST_CASE("an approximate drawing is shown when asked for, never turned into regions",
+          "[desktop_v2][ai]") {
+    AiSegmentationRequest request;
+    request.settings_file =
+        test_support::writeFakePointSettings(std::filesystem::temp_directory_path());
+    request.engine = "fake";
+    request.max_colors = 3;
+    const auto run = [&](const char* bad) {
+        auto out = segmentWithAi(threeBands(), request, TaskContext{},
+                                 test_support::fakeDrawingBackend(bad));
+        REQUIRE(out.has_value());
+        INFO("notice: " << out->notice);
+        return *out;
+    };
+    // Régions demandées : repli sur les couleurs, avec la mesure.
+    const auto regions = run("0.26");
+    CHECK_FALSE(regions.used_backend);
+    CHECK(has(regions.notice, "26 %"));
+    // Dessin demandé (« Vecteurs ») : rendu, avec l'écart annoncé.
+    // Les étapes du moteur parviennent à l'interface, dans l'ordre (démarrage long compris).
+    std::vector<std::string> stages;
+    request.on_stage = [&](std::string stage) { stages.push_back(std::move(stage)); };
+    request.keep_poor_drawing = true;
+    const auto drawing = run("0.26");
+    CHECK(stages == std::vector<std::string>{"starting_server", "generating_svg"});
+    request.on_stage = nullptr;
+    CHECK(drawing.used_backend);
+    CHECK(drawing.approximate);
+    CHECK(drawing.svg_layers == "<svg/>");
+    CHECK(has(drawing.notice, "Dessin approximatif : 26 %"));
+    // Dessin fidèle : aucun avertissement.
+    CHECK_FALSE(has(run("0.02").notice, "approximatif"));
+}
+
 TEST_CASE("a click without a declared AI model is refused with what to install",
           "[desktop_v2][ai][layers]") {
     ObjectPickRequest request;

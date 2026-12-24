@@ -23,9 +23,6 @@ StudioMenu {
     property bool scriptAvailable: false
     signal scriptRequested()
     function openAt(x, y) { atX = x; atY = y; popup(x, y) }
-    // Largeur = entrée la plus large : sans cela le style Basic tronque les libellés longs
-    // (« Séparer en formes indépendantes », raccourcis) au lieu d'élargir le menu.
-    width: { var w = 0; for (var i = 0; i < count; ++i) w = Math.max(w, itemAt(i).implicitWidth); return Math.max(w, implicitWidth) }
 
     StudioMenu {
         title: qsTr("Sélection")
@@ -42,7 +39,7 @@ StudioMenu {
             model: editor.stitchTypes
             StudioMenuItem {
                 required property string modelData
-                text: modelData
+                text: editor.stitchTypeName(modelData)
                 onTriggered: editor.selectByType(modelData)
             }
             onObjectAdded: function(index, object) { typeMenu.insertItem(index, object) }
@@ -61,8 +58,14 @@ StudioMenu {
     }
     StudioMenuItem {
         objectName: "contextDelete"
-        text: menu.shapeScope ? qsTr("Supprimer %1 forme(s)").arg(editor.selectedShapeCount)
-                              : qsTr("Supprimer %1 objet(s)").arg(editor.selectedCount)
+        // 0 : libellé neutre (l'entrée est grisée) ; sinon accord du nombre.
+        text: menu.shapeScope
+              ? (editor.selectedShapeCount === 0 ? qsTr("Supprimer")
+                 : editor.selectedShapeCount === 1 ? qsTr("Supprimer 1 forme")
+                 : qsTr("Supprimer %1 formes").arg(editor.selectedShapeCount))
+              : (editor.selectedCount === 0 ? qsTr("Supprimer")
+                 : editor.selectedCount === 1 ? qsTr("Supprimer 1 objet")
+                 : qsTr("Supprimer %1 objets").arg(editor.selectedCount))
         enabled: menu.shapeScope ? editor.selectedShapeCount > 0 : menu.hasSelection
         onTriggered: menu.shapeScope ? editor.deleteShapes() : editor.deleteSelection()
     }

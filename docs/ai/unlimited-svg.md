@@ -19,12 +19,18 @@ image ─► worker unlimited-svg (vLLM) ─► SVG en calques ─► fidélité
 - **Courbes exactes** : les formes du modèle ne repassent pas par des pixels.
 - **Fil de la couleur de chaque forme** : un dégradé donne sa moyenne ; les nuances d'un même
   aplat (écart CIEDE2000 inférieur à 3) deviennent un fil ; « Fils au plus » vaut 12 par défaut.
-- **Noms** : le groupe du modèle (`<g id="ears">`) donne le nom de l'objet (« Unlimited-SVG 12 (ears) »).
+- **Noms** : « Dessin IA 12 (ears) », le groupe du modèle (`<g id="ears">`) entre parenthèses.
+- **Remplacement** : le dessin prend la place des objets déjà tirés de cette image et du dessin IA
+  précédent, sinon le motif serait cousu deux fois. Les objets dessinés à la main, verrouillés ou
+  renommés restent. « Voir la broderie » mène ensuite au résultat.
+- **Formes posées par erreur** : voir « Correction des formes qui cachent » plus bas.
+- **Attente** : au premier lancement, le bouton annonce « démarrage du moteur » et le temps écoulé.
 - **Fond** : la forme du fond, sous tout le reste, est le tissu ; elle n'est pas brodée.
 - **Aperçu progressif** : le dessin se construit sous le bouton pendant la génération ; une
   dérive se voit tôt et s'annule.
-- **Garde-fou** : un dessin peu fidèle (plus de 12 % de l'image mal redessinée) n'entre jamais
-  dans le document ; le Studio retombe sur la segmentation couleur et dit pourquoi.
+- **Garde-fou** : un dessin peu fidèle (plus de 12 % de l'image mal redessinée) est importé avec
+  son écart annoncé (« Dessin approximatif : 26 % de l'image diffère »). Il ne devient jamais des
+  régions : avec « Résultat : Régions », le Studio retombe sur la segmentation couleur.
 - « Résultat : Régions » garde l'ancien chemin (un masque par forme visible, puis segmentation).
 
 ## Comment les masques sont obtenus
@@ -167,6 +173,27 @@ l'image dont l'écart CIELAB au rendu dépasse 25 (seuil de refus : 12 %).
   après coup**, qui sépare nettement les dessins réussis (0 à 11 %) des ratés (15 à 38 %).
 - Limite de la mesure : un dessin très simplifié (08 et 09, 4 à 5 formes) passe s'il reste
   proche en couleur. La fidélité détecte un dessin faux, pas un dessin pauvre.
+
+## Correction des formes qui cachent (2026-12-24)
+
+Le modèle dessine parfois la bonne forme, puis la recouvre d'une autre : une lune jaune juste, sous
+un croissant sombre de même taille. `hiding_shapes.py` essaie de retirer chaque forme, du dessus vers
+le dessous, et ne la retire que si au moins 0,5 % de l'image devient juste et que l'écart moyen baisse.
+Rien n'est redessiné ni déplacé. `unlimited_svg.svg` reste la sortie brute du modèle.
+
+14 premières images de `Broderies50`, mêmes SVG avant et après :
+
+| Image | Mal redessinée avant | après | Formes retirées |
+|---|---|---|---|
+| 04 lune | 15,2 % | 2,8 % | 1 |
+| 06 diable | 10,9 % | 3,6 % | 1 |
+| 05 saphic | 38,2 % | 28,6 % | 1 |
+| 07 bouc | 33,3 % | 31,7 % | 1 |
+| 01 grenouilles | 8,1 % | 7,2 % | 1 |
+| les 9 autres | 0,1 à 13,9 % | inchangé | 0 |
+
+Coût : 1 à 5 s par image. Une forme que le modèle n'a pas dessinée (le soleil orange de 05) manque
+toujours. Le tableau du banc ci-dessus date d'avant cette correction.
 
 ## Limites connues
 

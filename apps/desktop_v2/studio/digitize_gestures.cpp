@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include "satin_column.hpp"
+#include "satin_dir_bars.hpp"
 
 namespace openstitch::desktop_v2::studio {
 namespace {
@@ -16,6 +18,20 @@ double dist2(PointMm a, PointMm b) {
     const double dx = a.x - b.x;
     const double dy = a.y - b.y;
     return dx * dx + dy * dy;
+}
+
+// Direction (0 à 180°, 0 = horizontal) et longueur d'un barreau, pendant le geste.
+QString barInfo(PointMm a, PointMm b) {
+    double degrees = std::atan2(b.y - a.y, b.x - a.x) * 180.0 / std::numbers::pi;
+    if (degrees < 0.0) {
+        degrees += 180.0;
+    }
+    if (degrees > 179.95) {
+        degrees = 0.0;
+    }
+    return QStringLiteral("%1° · %2 mm")
+        .arg(degrees, 0, 'f', 1)
+        .arg(std::hypot(b.x - a.x, b.y - a.y), 0, 'f', 1);
 }
 
 PointMm mapPoint(const QVariantMap& m) {
@@ -57,14 +73,19 @@ DigitizeGestures::DigitizeGestures(StudioController& studio, PointEditController
     });
 }
 
-// Outil des barreaux actif sur un satin sans barreau : montrer ceux que le calcul utilise déjà
-// (automatiques, modifiables) plutôt qu'un canevas vide. Une fois par objet.
+// Outil des barreaux pris sur un satin sans barreau : montrer ceux que le calcul utilise déjà
+// (automatiques, modifiables) plutôt qu'un canevas vide. Décidé UNE fois par objet, quand l'outil
+// le découvre : ni au milieu d'un geste (le premier barreau d'un tatami en faisait naître
+// quatorze autres), ni après que l'utilisateur a retiré le dernier.
 void DigitizeGestures::proposeBarsIfNeeded() {
-    if (mode_ != QLatin1String("bars") || !satin_.isAutoSatin() ||
-        satin_.directionalBarCount() > 0 || satinId() == 0 || barsProposedFor_ == satinId()) {
+    if (mode_ != QLatin1String("bars") || satinId() == 0 || barsProposedFor_ == satinId()) {
         return;
     }
     barsProposedFor_ = satinId();
+    if (!satin_.isAutoSatin() || satin_.directionalBarCount() > 0 ||
+        !satin_.lockedReason().isEmpty()) {
+        return;
+    }
     if (satin_.proposeDirectionalBars()) {
         note(satin_.message(), true);
     }
@@ -94,6 +115,9 @@ void DigitizeGestures::setMode(const QString& mode) {
     mode_ = mode;
     barsProposedFor_ = 0;
     hoverGuide_ = -1;
+    hoverBar_ = 0;
+    hoverRung_ = -1;
+    note({}, true);
     guidedTarget_ = mode_ == QLatin1String("guided") ? satinId() : 0;
     if (mode_ == QLatin1String("points") && !points_.active()) {
         points_.setActive(true);
@@ -114,7 +138,28 @@ bool DigitizeGestures::isFillGuideMode() const {
 }
 
 void DigitizeGestures::hover(double x, double y, double pxPerMm) {
-    if (drag_ != Drag::None || !isFillGuideMode()) {
+    if (drag_ != Drag::None) {
+        return;
+    }
+    // Barreau sous le pointeur : trait épais, celui que visent glisser, Maj+clic et Suppr.
+    if (mode_ == QLatin1String("bars") || mode_ == QLatin1String("satin")) {
+        scale_ = std::max(pxPerMm, 1e-6);
+        const auto p = toModel(x, y);
+        hoverPoint_ = p;
+        const double tolerance = kGripPx / scale_;
+        const int bar =
+            mode_ == QLatin1String("bars") ? satin_.directionalBarAt(p.x, p.y, tolerance) : 0;
+        const int rung = mode_ == QLatin1String("satin")
+                             ? satinRungAt(studio_.session().project(), satinId(), p, tolerance)
+                             : -1;
+        if (bar != hoverBar_ || rung != hoverRung_) {
+            hoverBar_ = bar;
+            hoverRung_ = rung;
+            rebuildStatic();
+        }
+        return;
+    }
+    if (!isFillGuideMode()) {
         return;
     }
     const double scale = std::max(pxPerMm, 1e-6);
@@ -144,8 +189,8 @@ QString DigitizeGestures::hint() const {
                   "(Maj : symétrique).");
     }
     if (mode_ == QLatin1String("satin")) {
-        return tr("Glissez un nœud de rail ou une extrémité de barreau ; Alt+clic sur un rail : "
-                  "insérer un nœud ; Maj+clic sur un barreau : le retirer.");
+        return tr("Glissez un nœud de rail ou une extrémité de barreau · Alt+clic sur un rail : "
+                  "insérer un nœud · Maj+clic ou Suppr : retirer un barreau ou un nœud");
     }
     if (mode_ == QLatin1String("guide")) {
         if (satin_.isAutoSatin()) {
@@ -163,12 +208,14 @@ QString DigitizeGestures::hint() const {
                   "pour voir ses nœuds, glissez-en un pour la remodeler ; Maj+clic : la retirer.");
     }
     if (mode_ == QLatin1String("rungs")) {
-        return tr("Glissez de rail en rail pour poser chaque barreau, Entrée crée la colonne.");
+        return tr(
+            "Glissez d'un bord à l'autre pour poser chaque barreau · Retour arrière : retirer "
+            "le dernier · Entrée : créer la colonne");
     }
     if (mode_ == QLatin1String("bars")) {
-        return tr("Glissez d'un bord du satin à l'autre pour tracer un barreau directionnel ; "
-                  "glissez une extrémité pour la déplacer ; Maj+clic : retirer ; Alt+clic : "
-                  "inverser le sens ; Ctrl+clic : barreau terminal.");
+        return tr("Glissez d'un bord à l'autre : nouveau barreau · extrémité : changer l'angle · "
+                  "milieu : déplacer · Maj+clic ou Suppr : retirer · Alt+clic : inverser · "
+                  "Ctrl+clic : terminal");
     }
     return {};
 }
@@ -181,16 +228,24 @@ void DigitizeGestures::noteBarResult(bool ok) {
         note(satin_.message(), ok);
         return;
     }
-    note(tr("%1 %2 défaut(s) : %3")
-             .arg(satin_.message())
-             .arg(issues.size())
-             .arg(issues.front().toMap().value(QStringLiteral("message")).toString()),
+    auto first = issues.front().toMap().value(QStringLiteral("message")).toString();
+    if (!first.isEmpty()) {
+        first[0] = first[0].toLower(); // suite de phrase, après « : »
+    }
+    note(issues.size() == 1 ? tr("%1 À revoir : %2").arg(satin_.message(), first)
+                            : tr("%1 %2 défauts à revoir, dont : %3")
+                                  .arg(satin_.message())
+                                  .arg(issues.size())
+                                  .arg(first),
          false);
 }
 
 void DigitizeGestures::note(const QString& text, bool ok) {
-    Q_UNUSED(ok)
+    if (message_.isEmpty() && text.isEmpty()) {
+        return;
+    }
     message_ = text;
+    messageOk_ = ok;
     emit messageChanged();
 }
 
@@ -333,35 +388,57 @@ int DigitizeGestures::fadeStopAt(PointMm p) const {
 }
 
 bool DigitizeGestures::insertRailNodeAt(PointMm p) {
-    const auto id = satinId();
-    if (id == 0) {
+    // Le rail le PLUS PROCHE des deux, courbes comprises : sur une colonne étroite, le premier à
+    // portée était toujours le rail A.
+    const auto hit = satinRailAt(studio_.session().project(), satinId(), p, kGripPx / scale_);
+    if (!hit) {
+        note(tr("Aucun rail sous le pointeur."), false);
         return false;
     }
-    const double tol = kGripPx / scale_;
-    for (int side = 0; side < 2; ++side) {
-        const auto nodes =
-            satinRailNodes(studio_.session().project(), id, side == 0 ? RailSide::A : RailSide::B);
-        for (std::size_t i = 0; i + 1 < nodes.size(); ++i) {
-            const double vx = nodes[i + 1].x - nodes[i].x;
-            const double vy = nodes[i + 1].y - nodes[i].y;
-            const double len2 = vx * vx + vy * vy;
-            if (len2 <= 0.0) {
-                continue;
-            }
-            const double t = ((p.x - nodes[i].x) * vx + (p.y - nodes[i].y) * vy) / len2;
-            if (t <= 0.02 || t >= 0.98) {
-                continue;
-            }
-            const PointMm foot{nodes[i].x + t * vx, nodes[i].y + t * vy};
-            if (dist2(foot, p) <= tol * tol) {
-                const bool ok = satin_.insertRailNode(
-                    side == 0 ? QStringLiteral("A") : QStringLiteral("B"), static_cast<int>(i), t);
-                note(satin_.message(), ok);
-                return ok;
-            }
+    if (hit->t <= 0.02 || hit->t >= 0.98) {
+        note(tr("Il y a déjà un nœud ici : glissez-le."), false);
+        return false;
+    }
+    const bool ok =
+        satin_.insertRailNode(hit->side == RailSide::A ? QStringLiteral("A") : QStringLiteral("B"),
+                              static_cast<int>(hit->segment), hit->t);
+    note(satin_.message(), ok && satin_.lastOk());
+    return ok;
+}
+
+bool DigitizeGestures::removeSatinPartAt(PointMm p) {
+    const auto& project = studio_.session().project();
+    const auto grip = gripAt(p);
+    const int rung = satinRungAt(project, satinId(), p, kGripPx / scale_);
+    // Nœud de rail nu sous le pointeur : le nœud. Sinon le barreau, sur toute sa longueur, même
+    // quand un nœud de rail recouvre son extrémité (cas de toute colonne tracée à la main).
+    if (grip && grip->type == Grip::Type::RailNode) {
+        const auto rungs = satinRungs(project, satinId());
+        const bool carriesRung = std::any_of(rungs.begin(), rungs.end(), [&](const auto& r) {
+            return dist2(grip->side == 0 ? r.first : r.second, grip->pos) < 1e-4;
+        });
+        if (!carriesRung) {
+            const bool ok = satin_.removeRailNode(
+                grip->side == 0 ? QStringLiteral("A") : QStringLiteral("B"), grip->index);
+            note(satin_.message(), ok && satin_.lastOk());
+            return ok;
         }
     }
-    return false;
+    if (rung < 0) {
+        note(tr("Aucun barreau ni nœud sous le pointeur."), false);
+        return false;
+    }
+    const bool ok = satin_.removeRung(rung);
+    note(satin_.message(), ok);
+    return ok;
+}
+
+void DigitizeGestures::notePendingRungs() {
+    const auto count = rungs_.size();
+    note(count == 0   ? QString()
+         : count == 1 ? tr("1 barreau posé : il en faut au moins deux.")
+                      : tr("%1 barreaux posés : Entrée crée la colonne.").arg(count),
+         true);
 }
 
 // --- Événements -------------------------------------------------------------------------------
@@ -380,6 +457,7 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
     hitIndex_ = -1;
     pressObject_ = satinId();
     pressRevision_ = studio_.session().revision();
+    note({}, true); // le message du geste précédent ne décrit plus celui-ci
 
     if (mode_ == QLatin1String("points")) {
         if (points_.objectId().isEmpty()) {
@@ -440,21 +518,27 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
         drag_ = Drag::Fade;
     } else if (mode_ == QLatin1String("satin")) {
         if (!satin_.isSatin()) {
-            note(tr("Sélectionnez une colonne satin à rails."), false);
+            note(satin_.isAutoSatin()
+                     ? tr("Ce satin suit sa forme, il n'a pas de rails : prenez l'outil Barreaux "
+                          "directionnels.")
+                     : tr("Sélectionnez une colonne satin à rails."),
+                 false);
+            return false;
+        }
+        if (const auto reason = satin_.lockedReason(); !reason.isEmpty()) {
+            note(reason, false);
             return false;
         }
         if (mods.testFlag(Qt::AltModifier)) {
             insertRailNodeAt(anchor_);
             return false;
         }
-        grip_ = gripAt(anchor_);
-        if (!grip_) {
+        if (mods.testFlag(Qt::ShiftModifier)) {
+            removeSatinPartAt(anchor_);
             return false;
         }
-        if (mods.testFlag(Qt::ShiftModifier) && grip_->type == Grip::Type::RungEnd) {
-            const bool ok = satin_.removeRung(grip_->index);
-            note(satin_.message(), ok);
-            grip_.reset();
+        grip_ = gripAt(anchor_);
+        if (!grip_) {
             return false;
         }
         drag_ = grip_->type == Grip::Type::RailNode ? Drag::RailNode : Drag::RungEnd;
@@ -508,7 +592,14 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
     } else if (mode_ == QLatin1String("bars")) {
         // Un remplissage est converti en satin automatique au premier barreau.
         if (!satin_.isAutoSatin() && !satin_.canGuideFill()) {
-            note(tr("Sélectionnez un satin automatique ou un remplissage."), false);
+            note(satin_.isSatin() ? tr("Cette colonne a déjà ses rails et ses barreaux : prenez "
+                                       "l'outil Colonne satin.")
+                                  : tr("Sélectionnez un satin automatique ou un remplissage."),
+                 false);
+            return false;
+        }
+        if (const auto reason = satin_.lockedReason(); !reason.isEmpty()) {
+            note(reason, false);
             return false;
         }
         // Clic modifié sur un barreau : action immédiate, sans glisser.
@@ -527,9 +618,17 @@ bool DigitizeGestures::press(double x, double y, double pxPerMm, Qt::KeyboardMod
             return false;
         }
         grip_ = gripAt(anchor_);
-        drag_ = grip_ && grip_->type == Grip::Type::BarEnd ? Drag::BarEnd : Drag::NewBar;
-        if (drag_ == Drag::NewBar) {
+        if (grip_ && grip_->type == Grip::Type::BarEnd) {
+            drag_ = Drag::BarEnd;
+        } else if (const int bar = satin_.directionalBarAt(anchor_.x, anchor_.y, kGripPx / scale_);
+                   bar > 0) {
+            // Le corps d'un barreau : le déplacer. Un nouveau barreau part toujours d'un bord ; ici
+            // il croiserait celui-ci à coup sûr.
+            grip_ = Grip{Grip::Type::BarBody, 0, bar, anchor_};
+            drag_ = Drag::BarMove;
+        } else {
             grip_.reset();
+            drag_ = Drag::NewBar;
         }
     } else {
         return false;
@@ -619,7 +718,7 @@ void DigitizeGestures::release(double x, double y, Qt::KeyboardModifiers mods) {
         if (travelled && grip) {
             ok = satin_.moveRailNode(grip->side == 0 ? QStringLiteral("A") : QStringLiteral("B"),
                                      grip->index, current.x, current.y);
-            note(satin_.message(), ok);
+            note(satin_.message(), ok && satin_.lastOk());
         }
         break;
     case Drag::RungEnd:
@@ -628,9 +727,9 @@ void DigitizeGestures::release(double x, double y, Qt::KeyboardModifiers mods) {
             if (grip->index >= 0 && static_cast<std::size_t>(grip->index) < rungs.size()) {
                 auto a = rungs[static_cast<std::size_t>(grip->index)].first;
                 auto b = rungs[static_cast<std::size_t>(grip->index)].second;
-                (grip->side == 0 ? a : b) = current;
+                (grip->side == 0 ? a : b) = onRail(grip->side, current);
                 ok = satin_.moveRung(grip->index, a.x, a.y, b.x, b.y);
-                note(satin_.message(), ok);
+                note(satin_.message(), ok && satin_.lastOk());
             }
         }
         break;
@@ -656,12 +755,19 @@ void DigitizeGestures::release(double x, double y, Qt::KeyboardModifiers mods) {
         break;
     case Drag::NewRung:
         if (travelled) {
-            rungs_.emplace_back(anchor, current);
+            placeDrawnRung(rungs_, anchor, current);
+            notePendingRungs();
         }
         break;
     case Drag::BarEnd:
         if (travelled && grip) {
             ok = satin_.moveDirectionalBarEnd(grip->index, grip->side == 1, current.x, current.y);
+            noteBarResult(ok);
+        }
+        break;
+    case Drag::BarMove:
+        if (travelled && grip) {
+            ok = satin_.moveDirectionalBar(grip->index, current.x - anchor.x, current.y - anchor.y);
             noteBarResult(ok);
         }
         break;
@@ -689,10 +795,45 @@ bool DigitizeGestures::keyPress(int key) {
     if ((key == Qt::Key_Return || key == Qt::Key_Enter) && mode_ == QLatin1String("rungs")) {
         return finishRungs();
     }
-    if ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && mode_ == QLatin1String("points") &&
-        drag_ == Drag::None) {
+    if (key != Qt::Key_Delete && key != Qt::Key_Backspace) {
+        return false;
+    }
+    if (drag_ != Drag::None) {
+        return true; // bouton maintenu : ne rien supprimer sous le geste
+    }
+    if (mode_ == QLatin1String("points")) {
         const bool ok = points_.deleteSelected();
         note(points_.message(), ok);
+        return true;
+    }
+    // Outils de satin : Suppr vise le barreau montré. La touche est TOUJOURS prise ici : laissée
+    // passer, elle supprimait l'objet entier au lieu du barreau.
+    if (mode_ == QLatin1String("rungs")) {
+        if (!rungs_.empty()) {
+            rungs_.pop_back();
+            rebuildDynamic();
+        }
+        notePendingRungs();
+        return true;
+    }
+    if (mode_ == QLatin1String("satin")) {
+        hoverRung_ = -1;
+        if (satin_.isSatin()) {
+            removeSatinPartAt(hoverPoint_); // comme Maj+clic : barreau, ou nœud de rail nu
+        }
+        return true;
+    }
+    if (mode_ == QLatin1String("bars")) {
+        const int bar = hoverBar_;
+        if (bar <= 0) {
+            note(tr("Survolez un barreau pour le supprimer. Pour supprimer l'objet, revenez à "
+                    "l'outil Sélection."),
+                 false);
+            return true;
+        }
+        hoverBar_ = 0;
+        const bool ok = satin_.removeDirectionalBar(bar);
+        note(satin_.message(), ok);
         return true;
     }
     return false;
@@ -709,10 +850,17 @@ bool DigitizeGestures::cancel() {
     }
     if (!rungs_.empty()) {
         rungs_.clear();
+        note({}, true);
         rebuildDynamic();
         return true;
     }
     return false;
+}
+
+PointMm DigitizeGestures::onRail(int side, PointMm p) const {
+    return projectOnSatinRail(studio_.session().project(), satinId(),
+                              side == 0 ? RailSide::A : RailSide::B, p)
+        .value_or(p);
 }
 
 bool DigitizeGestures::finishRungs() {
@@ -820,18 +968,30 @@ void DigitizeGestures::rebuildStatic() {
         }
         static_.push_back(std::move(handles));
     } else if (mode_ == QLatin1String("bars") && satin_.isAutoSatin()) {
-        // Barreaux : manuels en trait de guide, automatiques en fantôme, terminaux épaissis ;
-        // extrémités saisissables ; défauts localisés en points actifs.
+        // Barreaux : manuels en trait de guide, automatiques en fantôme, celui que vise le pointeur
+        // en trait épais ; un terminal porte une butée à chaque bout ; extrémités saisissables ;
+        // défauts localisés en points actifs.
         HandleItem ends{HandleItem::Kind::Handle, {}};
         for (const auto& raw : satin_.directionalBars()) {
             const auto bar = raw.toMap();
             const auto a = mapPoint(bar.value(QStringLiteral("a")).toMap());
             const auto b = mapPoint(bar.value(QStringLiteral("b")).toMap());
-            const auto kind =
-                bar.value(QStringLiteral("terminal")).toBool()    ? HandleItem::Kind::GuideHover
-                : bar.value(QStringLiteral("automatic")).toBool() ? HandleItem::Kind::Ghost
-                                                                  : HandleItem::Kind::Guide;
+            const bool hovered = bar.value(QStringLiteral("id")).toInt() == hoverBar_;
+            const auto kind = hovered ? HandleItem::Kind::GuideHover
+                              : bar.value(QStringLiteral("automatic")).toBool()
+                                  ? HandleItem::Kind::Ghost
+                                  : HandleItem::Kind::Guide;
             static_.push_back({kind, {toScene(a), toScene(b)}});
+            if (const double length = std::sqrt(dist2(a, b));
+                bar.value(QStringLiteral("terminal")).toBool() && length > 0.0) {
+                const double half = kGripPx / scale_;
+                const PointMm n{-(b.y - a.y) / length * half, (b.x - a.x) / length * half};
+                for (const auto& end : {a, b}) {
+                    static_.push_back({HandleItem::Kind::Guide,
+                                       {toScene({end.x - n.x, end.y - n.y}),
+                                        toScene({end.x + n.x, end.y + n.y})}});
+                }
+            }
             ends.points.push_back(toScene(a));
             ends.points.push_back(toScene(b));
         }
@@ -857,8 +1017,13 @@ void DigitizeGestures::rebuildStatic() {
             }
             static_.push_back(std::move(rail));
         }
+        int index = 0;
         for (const auto& [a, b] : satinRungs(project, id)) {
-            static_.push_back({HandleItem::Kind::Ghost, {toScene(a), toScene(b)}});
+            static_.push_back(
+                {index++ == hoverRung_ ? HandleItem::Kind::GuideHover : HandleItem::Kind::Ghost,
+                 {toScene(a), toScene(b)}});
+            nodes.points.push_back(toScene(a)); // extrémités saisissables, donc montrées
+            nodes.points.push_back(toScene(b));
         }
         static_.push_back(std::move(nodes));
     }
@@ -867,8 +1032,20 @@ void DigitizeGestures::rebuildStatic() {
 
 void DigitizeGestures::rebuildDynamic() {
     dynamic_.clear();
-    for (const auto& [a, b] : rungs_) {
-        dynamic_.push_back({HandleItem::Kind::Line, {toScene(a), toScene(b)}});
+    if (!rungs_.empty()) {
+        // Barreaux en attente et les deux rails qu'ils donneraient : la colonne se voit avant
+        // Entrée.
+        HandleItem railA{HandleItem::Kind::Line, {}};
+        HandleItem railB{HandleItem::Kind::Line, {}};
+        for (const auto& [a, b] : rungs_) {
+            dynamic_.push_back({HandleItem::Kind::Guide, {toScene(a), toScene(b)}});
+            railA.points.push_back(toScene(a));
+            railB.points.push_back(toScene(b));
+        }
+        if (rungs_.size() >= 2) {
+            dynamic_.push_back(std::move(railA));
+            dynamic_.push_back(std::move(railB));
+        }
     }
     if (drag_ == Drag::Points) {
         const double dx = current_.x - anchor_.x;
@@ -890,8 +1067,16 @@ void DigitizeGestures::rebuildDynamic() {
             {HandleItem::Kind::Ghost,
              {toScene(fadeHandlePos(fadePreview_, 0)), toScene(fadeHandlePos(fadePreview_, 1))}});
         dynamic_.push_back({HandleItem::Kind::Active, {toScene(current_)}});
-    } else if ((drag_ == Drag::RailNode || drag_ == Drag::RungEnd || drag_ == Drag::GuideNode) &&
-               grip_) {
+    } else if (drag_ == Drag::RungEnd && grip_) {
+        // Le barreau entier, là où il sera posé : l'extrémité glisse le long de son rail.
+        const auto rungs = satinRungs(studio_.session().project(), satinId());
+        if (grip_->index >= 0 && static_cast<std::size_t>(grip_->index) < rungs.size()) {
+            const auto& rung = rungs[static_cast<std::size_t>(grip_->index)];
+            const auto end = onRail(grip_->side, current_);
+            const auto fixed = grip_->side == 0 ? rung.second : rung.first;
+            showBarPreview(grip_->side == 0 ? end : fixed, grip_->side == 0 ? fixed : end, end);
+        }
+    } else if ((drag_ == Drag::RailNode || drag_ == Drag::GuideNode) && grip_) {
         dynamic_.push_back({HandleItem::Kind::Active, {toScene(current_)}});
         dynamic_.push_back({HandleItem::Kind::Ghost, {toScene(grip_->pos), toScene(current_)}});
     } else if (drag_ == Drag::Stroke) {
@@ -900,8 +1085,20 @@ void DigitizeGestures::rebuildDynamic() {
             line.points.push_back(toScene(p));
         }
         dynamic_.push_back(std::move(line));
-    } else if (drag_ == Drag::NewRung || drag_ == Drag::NewBar) {
-        dynamic_.push_back({HandleItem::Kind::Ghost, {toScene(anchor_), toScene(current_)}});
+    } else if (drag_ == Drag::NewRung) {
+        showBarPreview(anchor_, current_, current_);
+    } else if (drag_ == Drag::NewBar) {
+        const auto& project = studio_.session().project();
+        const auto end = snapDirectionalPoint(project, satinId(), current_);
+        showBarPreview(snapDirectionalPoint(project, satinId(), anchor_), end, end);
+    } else if (drag_ == Drag::BarMove && grip_) {
+        if (const auto moved = movedDirectionalBar(
+                studio_.session().project(), satinId(), static_cast<std::uint32_t>(grip_->index),
+                {current_.x - anchor_.x, current_.y - anchor_.y})) {
+            showBarPreview(moved->a, moved->b, current_);
+        } else {
+            info_ = tr("hors de la forme");
+        }
     } else if (drag_ == Drag::BarEnd && grip_) {
         // Aperçu du barreau entier : l'extrémité fixe vers le pointeur.
         PointMm fixed = grip_->pos;
@@ -913,10 +1110,18 @@ void DigitizeGestures::rebuildDynamic() {
                                  .toMap());
             }
         }
-        dynamic_.push_back({HandleItem::Kind::Active, {toScene(current_)}});
-        dynamic_.push_back({HandleItem::Kind::Ghost, {toScene(fixed), toScene(current_)}});
+        const auto end = snapDirectionalPoint(studio_.session().project(), satinId(), current_);
+        showBarPreview(grip_->side == 0 ? end : fixed, grip_->side == 0 ? fixed : end, end);
     }
     emit overlayChanged();
+}
+
+void DigitizeGestures::showBarPreview(PointMm a, PointMm b, PointMm active) {
+    dynamic_.push_back({HandleItem::Kind::Ghost, {toScene(a), toScene(b)}});
+    dynamic_.push_back({HandleItem::Kind::Active, {toScene(active)}});
+    if (travelled_) {
+        info_ = barInfo(a, b);
+    }
 }
 
 } // namespace openstitch::desktop_v2::studio

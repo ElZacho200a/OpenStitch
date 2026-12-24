@@ -8,6 +8,9 @@ import "."
 // calculé et muté par le cœur (une commande annulable par bouton). Coordonnées en mm modèle.
 Rectangle {
     id: panel
+    // Hauteur souhaitée par le tiroir de DigitizeHub : le contenu et ses marges (le tiroir
+    // se plafonne à l'espace disponible ; au-delà, le contenu défile).
+    readonly property real preferredHeight: column.implicitHeight + 20
     objectName: "pointEditPanel"
     property var controller
     readonly property bool ready: controller !== undefined && controller !== null
@@ -70,15 +73,18 @@ Rectangle {
             }
             SectionLabel { text: qsTr("DÉPLACER LA SÉLECTION (mm)") }
             RowLayout {
+                // Étiquettes visibles : le texte d'exemple disparaît dès qu'une valeur est saisie.
+                Text { text: "X"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.captionSize }
                 StudioTextField {
                     id: dx
                     objectName: "pointMoveDx"
-                    text: "0.5"
+                    text: "0,5"
                     placeholderText: qsTr("ΔX (mm)")
                     invalid: !panel.validOffset(text)
                     Layout.preferredWidth: 85
                     inputMethodHints: Qt.ImhFormattedNumbersOnly
                 }
+                Text { text: "Y"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: Theme.captionSize }
                 StudioTextField {
                     id: dy
                     objectName: "pointMoveDy"

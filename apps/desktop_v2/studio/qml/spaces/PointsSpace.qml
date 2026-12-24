@@ -150,17 +150,18 @@ Item {
         anchors.margins: Theme.gap
         spacing: Theme.gap
 
-        StudioCard {
+        ToolRailCard {
             objectName: "pointsRailCard"
+            scrollObjectName: "pointsRailScroll"
             Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: Theme.controlHeight + 16
-            Layout.preferredHeight: Math.min(pointsRail.implicitHeight + 16, root.height - 2 * Theme.gap)
+            Layout.preferredWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
+            availableHeight: root.height - 2 * Theme.gap
             PointsToolRail {
                 id: pointsRail
                 workspaceActive: root.active
-                anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.topMargin: 8
+                spacing: root.height < 620 ? 2 : 6
                 canvas: spaceCanvas
             }
         }
@@ -255,10 +256,36 @@ Item {
                     objectName: "transformHandles"
                     anchors.fill: parent
                     canvas: spaceCanvas
-                    // Outils de guides : la souris va aux nœuds des guides, le cadre de
-                    // sélection serait inerte et masquerait les poignées des nœuds.
+                    showInfo: !gestureReadout.visible
+                    // Outils de guides et de satin : la souris va aux nœuds et aux barreaux, le
+                    // cadre de sélection serait inerte et masquerait leurs poignées.
                     visible: !root.digitizeController
-                             || ["guide", "break", "guided"].indexOf(root.digitizeController.mode) < 0
+                             || ["guide", "break", "guided", "satin", "rungs", "bars"].indexOf(root.digitizeController.mode) < 0
+                }
+
+                // Mesure du geste (angle et longueur d'un barreau…), près du pointeur et jamais dessous.
+                Rectangle {
+                    id: gestureReadout
+                    objectName: "gestureReadout"
+                    // [x, y] en pixels du canevas.
+                    readonly property var spot: root.digitizeController && root.digitizeController.info !== ""
+                        ? spaceCanvas.modelToScreen([root.digitizeController.infoPoint]) : [0, 0]
+                    visible: root.digitizeController !== null && root.digitizeController.info !== ""
+                    x: Math.max(4, Math.min(parent.width - width - 4, spot[0] + 16))
+                    y: Math.max(4, spot[1] - height - 12)
+                    width: readoutText.implicitWidth + 16
+                    height: readoutText.implicitHeight + 8
+                    radius: Theme.radius
+                    color: Theme.surface
+                    border.color: Theme.border
+                    Text {
+                        id: readoutText
+                        anchors.centerIn: parent
+                        text: root.digitizeController ? root.digitizeController.info : ""
+                        color: Theme.foreground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.smallSize
+                    }
                 }
 
                 Loader {
@@ -316,7 +343,11 @@ Item {
                     anchors.centerIn: parent
                     width: Math.min(400, parent.width - 64)
                     spacing: 16
+                    // Un outil de tracé en main : l'accueil recouvrait le canevas et ses boutons
+                    // prenaient les clics destinés au tracé.
+                    objectName: "pointsWelcome"
                     visible: studio.commandCount === 0 && !studio.busy
+                             && (!root.digitizeController || root.digitizeController.mode === "")
 
                     StudioBrand {
                         Layout.preferredWidth: 46
@@ -533,7 +564,14 @@ Item {
                         }
                     }
 
-                    Controls.ScrollBar.horizontal: StudioScrollBar {}
+                    // Sous les bobines, dans la marge basse : attachée à la liste, elle les barrait.
+                    Controls.ScrollBar.horizontal: StudioScrollBar {
+                        thickness: 4
+                        parent: swatches.parent
+                        x: swatches.x
+                        y: swatches.y + swatches.height + 3
+                        width: swatches.width
+                    }
                     delegate: Rectangle {
                         id: swatch
                         required property var modelData
@@ -550,7 +588,8 @@ Item {
                                     : swatch.selected || activeFocus ? Theme.foreground : Theme.border
                         activeFocusOnTab: true
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Fil %1 · %2 objet(s)").arg(modelData.label).arg(modelData.objectCount)
+                        Accessible.name: (modelData.objectCount <= 1 ? qsTr("Fil %1 · %2 objet") : qsTr("Fil %1 · %2 objets"))
+                                             .arg(modelData.label).arg(modelData.objectCount)
                         Accessible.onPressAction: root.threadController.selectThreadObjects(modelData.index)
                         Keys.onSpacePressed: root.threadController.selectThreadObjects(modelData.index)
 
@@ -616,7 +655,8 @@ Item {
                         text: {
                             const entry = stripMouse.hoveredIndex >= 0
                                         ? swatches.model[stripMouse.hoveredIndex] : null
-                            return entry ? qsTr("%1 · %2 objet(s)\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer")
+                            return entry ? (entry && entry.objectCount <= 1 ? qsTr("%1 · %2 objet\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer")
+                                                                           : qsTr("%1 · %2 objets\nCliquer pour sélectionner · Glisser pour réordonner · Clic droit pour recolorer"))
                                            .arg(entry.label).arg(entry.objectCount) : ""
                         }
                     }

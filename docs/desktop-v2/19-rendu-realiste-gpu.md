@@ -180,3 +180,29 @@ est un prereglage qui remplit brillance, largeur du reflet, part mate et brins :
 Bornes appliquees par le controleur et par le script. Test QTest : bornage de `--thread-plies`,
 `--relief`, `--light` transmis au moteur factice.
 Non fait : duvet (fibres libres) et variation de teinte entre brins ; reglages a l'oeil.
+
+### Teinte des satins denses (22/12/2026)
+
+Defaut signale : deux moities de feuille du meme vert, l'une claire, l'autre presque noire. Chaque
+fil etait ombre comme un cylindre entier, mais dans un satin dense le fil suivant en recouvre plus
+de la moitie : seul un flanc restait visible, eclaire ou noir selon le SENS DE COUTURE.
+
+`stitch_render::thread_packing` (packing.hpp) mesure la part visible d'un fil sous le suivant, et
+`packed_profile` ramene le profil complet sur cette bande. La silhouette des fils ne change pas :
+la couverture montree reste la meme.
+
+- Rendu CPU : valeur exacte par fil ; l'ombre entre fils tasses est raccourcie d'autant.
+- Studio (sprites et shader de fil) : 5 classes de tassement dans l'atlas (`kPackClasses` : isole,
+  puis 0,5 et 0,31 visible de chaque cote). Un atlas pese environ 2 Mo par couleur au lieu de 0,4.
+
+Teinte d'un meme satin cousu dans un sens / dans l'autre (pire des 4 angles, ecart 0,25 mm) :
+
+| Rendu | Avant | Apres |
+|---|---|---|
+| CPU, luminance | 28 / 111 | 75 / 81 |
+| Studio, vert, angle 0 | 67 / 145 | 95 / 111 |
+
+Limites : seul le fil cousu juste apres compte. Les rangees voisines d'un tatami serre et les
+satins fractionnes (fils de plus de 7 mm) ne sont pas traites.
+Le shader de fil (opt-in) garde une partie du defaut : il applique le profil tasse, mais ses ombres
+entre fils assombrissent encore un satin selon son sens de couture (constate sur capture).

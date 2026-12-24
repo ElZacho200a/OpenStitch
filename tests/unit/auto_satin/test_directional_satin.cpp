@@ -189,6 +189,29 @@ TEST_CASE("directional satin: terminal bars bound the column and are announced",
     CHECK(told);
 }
 
+TEST_CASE("directional satin: a thread over a notch stops at its edge", "[directional_satin]") {
+    // Bande de 4 mm au bord haut creusé d'une encoche de 2 mm entre deux barreaux obliques : les
+    // fils interpolés la survolaient.
+    geometry::PathSet s;
+    s.outer = ring({{0, 0},
+                    {20'000, 0},
+                    {20'000, 4'000},
+                    {12'000, 4'000},
+                    {12'000, 2'000},
+                    {8'000, 2'000},
+                    {8'000, 4'000},
+                    {0, 4'000}});
+    const auto r = generate_directional_satin(
+        s, with({{pt(3'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(18'000, 4'000)}}));
+    REQUIRE(r);
+    REQUIRE(r->columns.size() == 1);
+    CHECK(r->diagnostics.outside_samples == 0);
+    CHECK(std::any_of(r->diagnostics.messages.begin(), r->diagnostics.messages.end(),
+                      [](const std::string& m) { return m.find("creux") != std::string::npos; }));
+    CHECK(has_crossing(*r, pt(3'000, 0), pt(6'000, 4'000))); // les barreaux restent entiers
+    CHECK(has_crossing(*r, pt(16'000, 0), pt(18'000, 4'000)));
+}
+
 TEST_CASE("directional satin: inadmissible inputs are refused by name", "[directional_satin]") {
     const auto refusedWith = [](const geometry::PathSet& region, std::vector<DirectionalBar> bars) {
         const auto r = generate_directional_satin(region, with(std::move(bars)));

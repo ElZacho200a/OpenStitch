@@ -337,13 +337,27 @@ public:
         : minPx_(min_px), excluded_(excluded), maxDeltaE_(max_delta_e),
           boundaryWeight_(boundary_weight) {}
 
+    // Nettoyage sans reste (`segmentation::clear_small_regions`) : `close_delta_e` ne fait que
+    // préférer une teinte proche, et une région sans voisine est supprimée.
+    [[nodiscard]] static std::unique_ptr<CleanIslandsCommand> all(std::size_t min_px,
+                                                                  double close_delta_e) {
+        auto command = std::make_unique<CleanIslandsCommand>(min_px, std::nullopt, close_delta_e);
+        command->all_ = true;
+        return command;
+    }
+
     void apply(document::Project& project) override {
         auto& seg = *project.imageSource().segmentation;
         const std::vector<std::uint32_t> before = seg.labels;
         slots_ = seg.region_slots;
-        merges_ =
-            segmentation::merge_small_regions(seg, minPx_, excluded_, boundaryWeight_,
-                                              segmentation::MergeTarget::ClosestColour, maxDeltaE_);
+        if (all_) {
+            const auto done = segmentation::clear_small_regions(seg, minPx_, maxDeltaE_);
+            merges_ = done.merged + done.removed;
+        } else {
+            merges_ = segmentation::merge_small_regions(seg, minPx_, excluded_, boundaryWeight_,
+                                                        segmentation::MergeTarget::ClosestColour,
+                                                        maxDeltaE_);
+        }
         changed_.clear();
         oldLabels_.clear();
         for (std::size_t i = 0; i < before.size(); ++i) {
@@ -362,10 +376,11 @@ public:
     }
     [[nodiscard]] std::string name() const override { return "Nettoyer les îlots"; }
     [[nodiscard]] bool affectsEmbroidery() const override { return false; }
-    // Nombre de régions fusionnées par le dernier `apply`.
+    // Nombre de régions fusionnées (ou supprimées, voir `all`) par le dernier `apply`.
     [[nodiscard]] std::size_t merges() const { return merges_; }
 
 private:
+    bool all_{false};
     std::size_t minPx_;
     std::optional<std::array<std::uint8_t, 3>> excluded_;
     double maxDeltaE_;
