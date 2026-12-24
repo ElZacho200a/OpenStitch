@@ -40,6 +40,7 @@ add_library(openstitch_project_ops
     src/settings_profile.cpp
     src/applique_cut.cpp
     src/embroidery_fonts.cpp
+    src/font_import.cpp
     src/satin_dir_guides.cpp
 )
 add_library(openstitch::project_ops ALIAS openstitch_project_ops)

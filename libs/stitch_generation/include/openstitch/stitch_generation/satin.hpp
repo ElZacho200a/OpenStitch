@@ -73,6 +73,8 @@ struct SatinConfig {
     // Vrai : le pas entre traversées dépend de la largeur locale (colonnes étroites plus lâches,
     // larges plus serrées), `density` valant pour une largeur de 4 mm. Faux = inchangé.
     bool auto_spacing{false};
+    // Rails et barreaux d'auteur : jamais de saut dans la colonne (cf. `SatinParams::continuous`).
+    bool continuous{false};
     // The sweep already samples physical rows. Do not remove/reinterpolate
     // them based on the centreline's apparent curvature or width changes.
     bool preserve_sweep_rows{false};
@@ -184,10 +186,12 @@ struct SatinStation {
 // Même contrat de repli que `fill_satin_columns` : moins de 2 barreaux
 // utilisables après fusion (ou rails trop courts/dégénérés) -> liste vide,
 // l'appelant retombe alors sur `fill_satin`/`default_rungs` selon son besoin.
+// `continuous` : aucun saut entre barreaux et rails pris dans le sens donné.
 [[nodiscard]] std::vector<SatinStation> satin_stations(const geometry::Path& rail_a,
                                                        const geometry::Path& rail_b,
                                                        const std::vector<SatinRungSeg>& rungs,
-                                                       Micrometers density);
+                                                       Micrometers density,
+                                                       bool continuous = false);
 
 // Génère les points d'une colonne satin à partir de deux rails (polylignes
 // ouvertes, censées être orientées dans le même sens : bout 0 <-> bout 0,

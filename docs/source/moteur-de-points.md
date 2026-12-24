@@ -437,6 +437,12 @@ intermédiaire sur cet intervalle et marque le barreau d'arrivée
 précis plutôt que d'enchaîner un `Stitch` continu — le fil est levé, pas
 forcé à traverser la forme en diagonale.
 
+**Exception, `SatinParams::continuous`** (« Colonne d'un seul tenant », faux par
+défaut) : le garde-fou n'est pas appliqué et le fil n'est jamais levé entre deux
+barreaux. Il sert aux colonnes dont les rails et les barreaux ont été dessinés à
+la main : un bout arrondi ou une boucle serrée y est voulu, et le garde-fou le
+coupait. L'import de polices l'active ; l'auto-satin ne l'utilise pas.
+
 **Réorientation et `jump_before`** : quand `generate_satin` inverse la
 colonne (§6.6, entrée/sortie), les indices de `jump_before` doivent être
 recalculés — un index `i` dans la séquence d'origine correspond à `n - i`

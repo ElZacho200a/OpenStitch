@@ -78,6 +78,43 @@ bool path_fits(const geometry::Path& path, std::int64_t limit) {
     });
 }
 
+// Tout sauf les lettres et le crénage.
+Result<void> read_header(const json& root, EmbroideryFont& font) {
+    const int version = root.value("version", 0);
+    if (version < 1) {
+        return fail(ErrorCategory::InvalidFile, "Police de broderie : version absente.");
+    }
+    if (version > kVersion) {
+        return fail(ErrorCategory::UnsupportedFormat,
+                    "Cette police de broderie vient d'une version plus récente d'OpenStitch.");
+    }
+    font.name = root.value("name", std::string());
+    font.author = root.value("author", std::string());
+    font.license = root.value("license", std::string());
+    font.description = root.value("description", std::string());
+    if (font.name.empty()) {
+        return fail(ErrorCategory::InvalidFile, "Police de broderie : nom absent.");
+    }
+    auto cap = read_length(root, "capHeight", 0, kMinCap, kMaxCap);
+    if (!cap || cap->value == 0) {
+        return fail(ErrorCategory::InvalidFile,
+                    "Police de broderie : « capHeight » absent ou invalide.");
+    }
+    font.cap_height = *cap;
+    auto lo = read_length(root, "minCapHeight", 0, 0, kMaxCap);
+    auto hi = read_length(root, "maxCapHeight", 0, 0, kMaxCap);
+    auto space = read_length(root, "spaceAdvance", 0, 0, 20 * cap->value);
+    for (const auto* r : {&lo, &hi, &space}) {
+        if (!*r) {
+            return std::unexpected(r->error());
+        }
+    }
+    font.min_cap_height = *lo;
+    font.max_cap_height = *hi;
+    font.space_advance = *space;
+    return {};
+}
+
 // `blank` : fragment vide au schéma courant, dont les deux listes d'objets sont remplacées.
 Result<EmbroideryGlyph> read_glyph(const std::string& letter, const json& gj, std::int32_t cap,
                                    const json& blank) {
@@ -166,40 +203,11 @@ Result<EmbroideryFont> parse_embroidery_font(std::string_view text) {
             return fail(ErrorCategory::InvalidFile,
                         "Ce fichier n'est pas une police de broderie OpenStitch (.osfont).");
         }
-        const int version = root.value("version", 0);
-        if (version < 1) {
-            return fail(ErrorCategory::InvalidFile, "Police de broderie : version absente.");
-        }
-        if (version > kVersion) {
-            return fail(ErrorCategory::UnsupportedFormat,
-                        "Cette police de broderie vient d'une version plus récente d'OpenStitch.");
-        }
         EmbroideryFont font;
-        font.name = root.value("name", std::string());
-        font.author = root.value("author", std::string());
-        font.license = root.value("license", std::string());
-        font.description = root.value("description", std::string());
-        if (font.name.empty()) {
-            return fail(ErrorCategory::InvalidFile, "Police de broderie : nom absent.");
+        if (const auto header = read_header(root, font); !header) {
+            return std::unexpected(header.error());
         }
-        auto cap = read_length(root, "capHeight", 0, kMinCap, kMaxCap);
-        if (!cap || cap->value == 0) {
-            return fail(ErrorCategory::InvalidFile,
-                        "Police de broderie : « capHeight » absent ou invalide.");
-        }
-        font.cap_height = *cap;
-        auto lo = read_length(root, "minCapHeight", 0, 0, kMaxCap);
-        auto hi = read_length(root, "maxCapHeight", 0, 0, kMaxCap);
-        auto space = read_length(root, "spaceAdvance", 0, 0, 20 * cap->value);
-        for (const auto* r : {&lo, &hi, &space}) {
-            if (!*r) {
-                return std::unexpected(r->error());
-            }
-        }
-        font.min_cap_height = *lo;
-        font.max_cap_height = *hi;
-        font.space_advance = *space;
-
+        const auto cap = font.cap_height;
         if (!root.contains("glyphs") || !root.at("glyphs").is_object() ||
             root.at("glyphs").empty()) {
             return fail(ErrorCategory::InvalidFile, "Police de broderie sans aucune lettre.");
@@ -214,7 +222,7 @@ Result<EmbroideryFont> parse_embroidery_font(std::string_view text) {
                 return fail(ErrorCategory::InvalidFile,
                             "Police de broderie : « " + key + " » n'est pas un caractère.");
             }
-            auto glyph = read_glyph(key, gj, font.cap_height.value, blank);
+            auto glyph = read_glyph(key, gj, cap.value, blank);
             if (!glyph) {
                 return std::unexpected(glyph.error());
             }
@@ -224,7 +232,7 @@ Result<EmbroideryFont> parse_embroidery_font(std::string_view text) {
             for (const auto& [key, value] : root.at("kerning").items()) {
                 const auto pair = decode_utf8(key);
                 const double v = value.is_number() ? value.get<double>() : NAN;
-                if (pair.size() != 2 || !(std::abs(v) <= 5.0 * font.cap_height.value)) {
+                if (pair.size() != 2 || !(std::abs(v) <= 5.0 * cap.value)) {
                     return fail(ErrorCategory::InvalidFile,
                                 "Police de broderie : crénage « " + key + " » invalide.");
                 }
@@ -255,12 +263,18 @@ std::string embroidery_font_to_json(const EmbroideryFont& font) {
     if (font.space_advance.value > 0) {
         root["spaceAdvance"] = font.space_advance.value;
     }
+    // La fiche vient en tête du fichier, lettres et crénage à la fin : cf.
+    // `read_embroidery_font_header`.
+    const auto text = [](const json& j) {
+        return j.dump(-1, ' ', false, json::error_handler_t::replace);
+    };
+    std::string tail;
     if (!font.kerning.empty()) {
         json pairs = json::object();
         for (const auto& [pair, adjust] : font.kerning) {
             pairs[encode_utf8(pair.first) + encode_utf8(pair.second)] = adjust.value;
         }
-        root["kerning"] = std::move(pairs);
+        tail += ",\"kerning\":" + text(pairs);
     }
     json glyphs = json::object();
     for (const auto& [cp, glyph] : font.glyphs) {
@@ -271,8 +285,10 @@ std::string embroidery_font_to_json(const EmbroideryFont& font) {
                                    {"vectorObjects", std::move(doc.at("vectorObjects"))},
                                    {"embroideryObjects", std::move(doc.at("embroideryObjects"))}};
     }
-    root["glyphs"] = std::move(glyphs);
-    return root.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
+    tail += ",\"glyphs\":" + text(glyphs);
+    std::string out = text(root);
+    out.pop_back(); // « } » final, remis après les lettres
+    return out + tail + "}\n";
 }
 
 namespace {
@@ -319,6 +335,35 @@ load_embroidery_font(const std::filesystem::path& path) {
     }
     g_cache[path] = {stamp, size, shared};
     return shared;
+}
+
+Result<EmbroideryFont> read_embroidery_font_header(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::string head(16'384, '\0');
+    in.read(head.data(), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(in.gcount()));
+    // Un guillemet est toujours échappé dans une chaîne JSON : ces clés ne peuvent pas être du
+    // texte.
+    const auto end = std::min(head.find(",\"kerning\":{"), head.find(",\"glyphs\":{"));
+    if (end != std::string::npos) {
+        try {
+            const json root = json::parse(head.substr(0, end) + "}", nullptr, false);
+            EmbroideryFont font;
+            if (root.is_object() && root.value("format", std::string()) == "openstitch-font" &&
+                read_header(root, font)) {
+                return font;
+            }
+        } catch (const std::exception&) { // fiche inattendue : la lecture complète dira pourquoi
+        }
+    }
+    const auto full = load_embroidery_font(path); // fichier rangé autrement
+    if (!full) {
+        return std::unexpected(full.error());
+    }
+    EmbroideryFont font = **full;
+    font.glyphs.clear();
+    font.kerning.clear();
+    return font;
 }
 
 Result<void> save_embroidery_font(const std::filesystem::path& path, const EmbroideryFont& font) {

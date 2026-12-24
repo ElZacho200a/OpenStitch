@@ -1161,3 +1161,28 @@ TEST_CASE("satin: sweep finishing never erases a sampled row", "[satin]") {
         CHECK(result.satin[result.station_ends[i] - 1] == stations[i].b);
     }
 }
+
+TEST_CASE("satin: a hand-drawn column is never lifted at a rounded end", "[stitch][satin]") {
+    // Jambage de 4 mm de large qui se referme en pointe arrondie : deux rails convergents.
+    const auto rail = [](std::vector<std::pair<int, int>> points) {
+        geometry::Path path;
+        path.closed = false;
+        for (const auto& [x, y] : points) {
+            path.nodes.push_back({Vec2um{Micrometers{x}, Micrometers{y}},
+                                  geometry::NodeType::Corner, std::nullopt, std::nullopt});
+        }
+        return path;
+    };
+    const auto a = rail({{0, 0}, {0, 6'000}, {500, 8'000}, {1'700, 9'000}});
+    const auto b = rail({{4'000, 0}, {4'000, 6'000}, {3'500, 8'000}, {2'300, 9'000}});
+    const std::vector<SatinRungSeg> rungs = {{a.nodes[0].pos, b.nodes[0].pos},
+                                             {a.nodes[1].pos, b.nodes[1].pos},
+                                             {a.nodes[3].pos, b.nodes[3].pos}};
+    SatinConfig config;
+    const auto guarded = fill_satin_columns(a, b, rungs, config);
+    CHECK_FALSE(guarded.jump_before.empty());
+    config.continuous = true;
+    const auto whole = fill_satin_columns(a, b, rungs, config);
+    CHECK(whole.jump_before.empty());
+    CHECK(whole.satin.size() > guarded.satin.size());
+}

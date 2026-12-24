@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <numbers>
@@ -320,4 +321,34 @@ TEST_CASE("the thread font sews small letters without any column", "[osfont]") {
     for (const auto& e : built.embroideries) {
         CHECK(std::holds_alternative<document::RunningStitchParams>(e.params));
     }
+}
+
+TEST_CASE("the font card is read without the letters", "[lettering][osfont]") {
+    const auto dir = std::filesystem::temp_directory_path() / "openstitch_osfont_fiche";
+    std::filesystem::create_directories(dir);
+    const auto path = dir / "essai.osfont";
+    auto font = tiny_font();
+    font.description = "piège : ,\"glyphs\":{ dans le texte";
+    REQUIRE(lettering::save_embroidery_font(path, font));
+    const auto card = lettering::read_embroidery_font_header(path);
+    REQUIRE(card);
+    CHECK(card->name == font.name);
+    CHECK(card->description == font.description);
+    CHECK(card->min_cap_height == font.min_cap_height);
+    CHECK(card->max_cap_height == font.max_cap_height);
+    CHECK(card->glyphs.empty());
+    CHECK(lettering::parse_embroidery_font(lettering::embroidery_font_to_json(font)));
+
+    // Lettres abîmées : la fiche se lit encore, la police non.
+    auto text = lettering::embroidery_font_to_json(font);
+    text.resize(text.size() - 20);
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+    CHECK(lettering::read_embroidery_font_header(path));
+    CHECK_FALSE(lettering::load_embroidery_font(path));
+    // Polices livrées (clés dans un autre ordre) : même fiche par la lecture complète.
+    const auto bundled = lettering::read_embroidery_font_header(
+        std::filesystem::path(OPENSTITCH_FONT_DIR) / "OpenStitchSatin.osfont");
+    REQUIRE(bundled);
+    CHECK(bundled->name == "OpenStitch Satin");
+    CHECK_FALSE(lettering::read_embroidery_font_header(dir / "absente.osfont"));
 }

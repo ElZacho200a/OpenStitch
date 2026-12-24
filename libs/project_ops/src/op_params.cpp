@@ -1010,6 +1010,7 @@ template <> const std::vector<Field<document::SatinParams>>& fields_of<document:
         v.push_back(mm_field<P>("density_mm", &P::density, 0.1, 2.0));
         v.push_back(mm_field<P>("max_width_mm", &P::max_width, 1.0, 60.0));
         v.push_back(mm_field<P>("max_width_hard_mm", &P::max_width_hard, 1.0, 60.0));
+        v.push_back(bool_field<P>("continuous", &P::continuous));
         v.push_back(mm_field<P>("max_stitch_length_mm", &P::max_stitch_length, 1.0, 15.0));
         v.push_back(rail_field<P>("rail_a", &P::rail_a));
         v.push_back(rail_field<P>("rail_b", &P::rail_b));

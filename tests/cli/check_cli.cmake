@@ -393,6 +393,22 @@ elseif(CASE STREQUAL "project_cycle")
     run(project font-glyph "${WORK}/logo.osp" --font "${WORK}/essai.osfont" --char AB
         --cap-height 20)
     expect_nonzero()
+    # Police Ink/Stitch minuscule, convertie puis relue ; un dossier sans police est refuse.
+    file(REMOVE_RECURSE "${WORK}/inkfont")
+    file(WRITE "${WORK}/inkfont/font.json" "{\"name\":\"Trait\",\"size\":15}")
+    file(WRITE "${WORK}/inkfont/ltr.svg"
+        "<svg xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" height=\"80\"><g inkscape:label=\"GlyphLayer-I\"><path d=\"M 5,20 V 80\" style=\"fill:none\" stroke=\"black\"/></g></svg>")
+    run(project font-import "${WORK}/inkfont" -o "${WORK}/trait.osfont" --replace --json)
+    expect_rc(0)
+    string(JSON importedFonts GET "${OUT}" imported)
+    string(JSON importedGlyphs GET "${OUT}" fonts 0 glyphs)
+    if(NOT importedFonts EQUAL 1 OR NOT importedGlyphs EQUAL 1)
+        message(FATAL_ERROR "font-import : ${OUT}")
+    endif()
+    run(project font-info "${WORK}/trait.osfont" --json)
+    expect_rc(0)
+    run(project font-import "${FONTS}" -o "${WORK}/rien.osfont")
+    expect_nonzero()
     # Lot invalide : code 3, fichier strictement inchange.
     file(SHA256 "${WORK}/edit.osp" before)
     file(WRITE "${WORK}/mauvais.json"

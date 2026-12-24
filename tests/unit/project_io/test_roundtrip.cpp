@@ -128,6 +128,7 @@ document::Project rich_project() {
     sp.lock_end = document::SatinLock::MicroZigzag;
     sp.lock_passes = 3;
     sp.auto_spacing = true;
+    sp.continuous = true;
     sp.corner_mode = document::SatinCorner::Overlap;
     sp.corner_threshold = Angle{1.5};
     sp.jagged = document::SatinJagged::Both;
@@ -472,6 +473,7 @@ TEST_CASE("projet complet : save puis load = memes donnees") {
     CHECK(loadedSatin.lock_end == document::SatinLock::MicroZigzag);
     CHECK(loadedSatin.lock_passes == 3);
     CHECK(loadedSatin.auto_spacing);
+    CHECK(loadedSatin.continuous);
     CHECK(loadedSatin.corner_mode == document::SatinCorner::Overlap);
     CHECK(loadedSatin.corner_threshold == Angle{1.5});
     CHECK(loadedSatin.jagged == document::SatinJagged::Both);

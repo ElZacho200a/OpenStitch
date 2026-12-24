@@ -87,6 +87,7 @@ const std::vector<ParamSpec>& table() {
         {"directional", "edge_outline", "Contour de bordure", K::Bool, 0, 1, 1, ""},
         {"satin", "max_stitch_length_mm", "Longueur maximale d'un point", K::Number, 1.0, 15.0, 0.5,
          "mm"},
+        {"satin", "continuous", "Colonne d'un seul tenant", K::Bool, 0, 1, 1, ""},
         {"satin", "max_width_hard_mm", "Largeur au-delà de laquelle la colonne est refusée",
          K::Number, 1.0, 60.0, 0.5, "mm"},
 
@@ -427,9 +428,10 @@ ParamLevel paramLevel(const ParamSpec& spec) {
                                                    "cut_offset_mm"};
     // Avancé : finitions et variantes rares.
     static constexpr std::string_view kAdvancedMore[] = {
-        "cap_start",    "cap_end",      "lock_start",  "lock_end",  "short_stitch",
-        "split_stitch", "auto_spacing", "corner_mode", "jagged",    "handmade",
-        "compact_axis", "style",        "tack",        "alternate", "hidden_underpath"};
+        "cap_start",    "cap_end",      "lock_start",       "lock_end",
+        "short_stitch", "split_stitch", "auto_spacing",     "corner_mode",
+        "jagged",       "handmade",     "compact_axis",     "style",
+        "tack",         "alternate",    "hidden_underpath", "continuous"};
     if (std::find(std::begin(kExpert), std::end(kExpert), spec.key) != std::end(kExpert)) {
         return ParamLevel::Expert;
     }
@@ -626,6 +628,7 @@ Opt readP(const document::SatinParams& p, std::string_view key) {
     PS_MM("max_width_hard_mm", max_width_hard);
     PS_MM("max_stitch_length_mm", max_stitch_length);
     PS_LIST("rungs", rungs);
+    PS_B("continuous", continuous);
     return readSatinCommon(p, key);
 }
 

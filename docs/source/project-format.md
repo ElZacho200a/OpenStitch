@@ -73,6 +73,8 @@ Compression (2026-10) : l'image PNG, déjà compressée, est stockée telle quel
   et `stemOffset` la clé optionnelle `chordTolerance` (µm entiers, défaut 0 = longueur de point
   fixe ; sinon flèche maximale entre un point et la courbe, voir *Point droit adaptatif*) : un
   ancien `.osp` se relit à l'identique.
+  Le `satin` porte `continuous` (booléen, absent = faux) : colonne jamais interrompue entre deux
+  barreaux ; écrit seulement s'il est vrai.
   Le `tatami` porte de même ses réglages avancés (Lot 7) : `underlayEdge`,
   `underlayParallel`, `underlayInset`, `underlaySpacing`, `hiddenUnderpath` et
   `entryPoint` — optionnels et rétrocompatibles. Le `directional`

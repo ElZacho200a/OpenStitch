@@ -37,6 +37,7 @@
 #include "openstitch/project_ops/errors.hpp"
 #include "openstitch/project_ops/fabric_deformation.hpp"
 #include "openstitch/project_ops/factory.hpp"
+#include "openstitch/project_ops/font_import.hpp"
 #include "openstitch/project_ops/inspect.hpp"
 #include "openstitch/project_ops/operations.hpp"
 #include "openstitch/project_ops/project_file.hpp"
@@ -1896,6 +1897,101 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
             fmt::print("Caractères : {}\n", info->characters);
         }
         g_exit = 0;
+    });
+
+    // font-import : polices Ink/Stitch (HP-TXT-015) ------------------------------------------
+    struct ImportArgs {
+        std::string source, out;
+        bool replace{false};
+    };
+    auto importArgs = std::make_shared<ImportArgs>();
+    c = project->add_subcommand("font-import",
+                                "Convertit une police de broderie Ink/Stitch en police .osfont. "
+                                "Un dossier de polices est converti en entier");
+    c->add_option("source", importArgs->source,
+                  "Dossier de la police, son font.json, ou dossier contenant plusieurs polices")
+        ->required();
+    c->add_option("-o,--output", importArgs->out,
+                  "Fichier .osfont, ou dossier (défaut : vos polices de broderie)");
+    c->add_flag("--replace", importArgs->replace, "Remplace une police déjà importée");
+    c->add_flag("--json", jsonOut, "Rapport JSON sur stdout");
+    c->callback([importArgs, &jsonOut] {
+        const auto& a = *importArgs;
+        const auto path_utf8 = [](const fs::path& path) {
+            const auto s = path.u8string();
+            return std::string(s.begin(), s.end());
+        };
+        const auto sources = po::find_inkstitch_fonts(fs::path(a.source));
+        const bool one = sources.size() <= 1;
+        const fs::path out = a.out.empty() ? po::user_fonts_dir() : fs::path(a.out);
+        const bool toFile = one && out.extension() == ".osfont";
+        std::string items;
+        std::size_t failed = 0;
+        for (const auto& source : one ? std::vector{fs::path(a.source)} : sources) {
+            po::FontImportRequest request{.source = source, .output = {}, .replace = a.replace};
+            if (toFile) {
+                request.output = out;
+            } else if (!a.out.empty()) {
+                auto stem =
+                    fs::is_directory(source) ? source.filename() : source.parent_path().filename();
+                request.output = out / stem;
+                request.output += ".osfont";
+            }
+            const auto report = po::import_inkstitch_font(request);
+            if (!report && one) {
+                g_exit = fail_err("font-import", jsonOut, po::code::kRefused, report.error());
+                return;
+            }
+            const auto name = report ? report->name : path_utf8(source.filename());
+            if (!report) {
+                ++failed;
+            }
+            if (jsonOut) {
+                items += items.empty() ? "" : ",";
+                if (!report) {
+                    items +=
+                        fmt::format("{{\"name\":{},\"ok\":false,\"error\":{}}}",
+                                    po::json_quote(name), po::json_quote(report.error().message));
+                    continue;
+                }
+                std::string notes;
+                for (const auto& note : report->notes) {
+                    notes += (notes.empty() ? "" : ",") + po::json_quote(note);
+                }
+                const auto mm = [](openstitch::Micrometers v) {
+                    return openstitch::to_millimeters(v).value;
+                };
+                items += fmt::format("{{\"name\":{},\"ok\":true,\"font\":{},\"license\":{},"
+                                     "\"already_present\":{},\"glyphs\":{},\"skipped\":{},"
+                                     "\"skipped_characters\":{},\"objects\":{},\"approximated\":{},"
+                                     "\"cap_height_mm\":{:.3f},\"min_cap_height_mm\":{:.3f},"
+                                     "\"max_cap_height_mm\":{:.3f},\"notes\":[{}]}}",
+                                     po::json_quote(name), po::json_quote(path_utf8(report->font)),
+                                     po::json_quote(report->license), report->already_present,
+                                     report->glyphs, report->skipped,
+                                     po::json_quote(report->skipped_characters), report->objects,
+                                     report->approximated, mm(report->cap_height),
+                                     mm(report->min_cap_height), mm(report->max_cap_height), notes);
+                continue;
+            }
+            if (!report) {
+                fmt::print("{} : {}\n", name, report.error().message);
+                continue;
+            }
+            fmt::print("{} : {} lettre(s) -> {}\n", name, report->glyphs, path_utf8(report->font));
+            if (!report->license.empty()) {
+                fmt::print("  Licence : {}\n", report->license);
+            }
+            for (const auto& note : report->notes) {
+                fmt::print("  {}\n", note);
+            }
+        }
+        if (jsonOut) {
+            fmt::print("{{\"schema\":\"openstitch.font_import/1\",\"ok\":{},\"imported\":{},"
+                       "\"failed\":{},\"fonts\":[{}]}}\n",
+                       failed == 0, (one ? 1 : sources.size()) - failed, failed, items);
+        }
+        g_exit = failed == 0 ? 0 : 1;
     });
 
     struct GlyphArgs {

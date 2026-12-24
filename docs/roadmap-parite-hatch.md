@@ -41,8 +41,8 @@ Revue partielle du 2026-10-13 (`main` = `4a8088b`) : vague 1 — objets, cadres,
 | P0 | 16 | 29 | 0 | 45 |
 | P1 | 34 | 126 | 13 | 173 |
 | P2 | 4 | 42 | 119 | 165 |
-| P3 | 0 | 3 | 38 | 41 |
-| **Total** | **54** | **200** | **170** | **424** |
+| P3 | 0 | 4 | 37 | 41 |
+| **Total** | **54** | **201** | **169** | **424** |
 
 Tableau recalculé le 2026-11-11 par comptage mécanique des titres `### HP-… [Px] — ☑/◐/☐` (`main` `819e8e5`) ; il ne revérifie aucun statut contre le code. Les 424 titres comptés remplacent le total précédent (428) ; l'écart vient du format des titres, pas d'entrées retirées.
 
@@ -845,7 +845,11 @@ prénumérisées et la conversion des polices TrueType.
   un seul objet. Pont possible avec HP-SEQ-006 pour les lettres qui se chevauchent.
 - Modules : `libs/lettering`, `libs/stitch_generation` (routage).
 
-### HP-TXT-015 — Import de polices de broderie tierces [P3] — ☐ À faire
+### HP-TXT-015 — Import de polices de broderie tierces [P3] — ◐ Partiel (2026-12-24)
+- Existant : polices Ink/Stitch converties en `.osfont` (106 sur 150 en entier, 2 en partie), par
+  « Importer… » dans Studio et `project font-import` (`docs/source/lettering.md`).
+- Manque : lettres en point de croix, tartan ou remplissage guidé, polices multicolores (un seul
+  fil), écritures liées, essai brodé.
 - À faire : formats de polices des autres logiciels, s'ils sont documentés
   (BX Embrilliance est propriétaire → probablement `✗`).
 
@@ -5084,3 +5088,4 @@ ouvrant le lot (§0.1).
 | 2026-12-21 | Claude (SEG-COLOR-01 : justesse des couleurs de segmentation) | Aucune entrée HP créée ni changée de statut. Quatre défauts corrigés : clarté surpondérée de 2,55 dans les distances Lab, échantillonnage aligné sur les colonnes, teintes au-delà de `max_colors` dans `segment_image` et écart aperçu / application dans Studio, frontières entre voisines de même couleur. Détail et mesures : `docs/source/segmentation.md`. |
 | 2026-12-22 | Claude (UX-NOVICE-01 : mode Simple complet) | Aucune entrée HP créée ni changée de statut. Parcours débutant de l'image au fichier machine : création en un clic avec confirmation avant remplacement, textes et formes toutes prêtes, remplacement d'un fil, réduction au cadre, lecture de la couture, fichiers machine consultables. Non fait : recette avec de vrais débutants et broderie physique. Détail : `docs/desktop-v2/41-mode-simple.md`. |
 | 2026-12-24 | Claude (check-up V1 de Studio, PR #540) | Aucune entrée HP créée ni changée de statut. Édition des satins : 25 défauts corrigés (`docs/desktop-v2/42-audit-edition-satin.md`). Unlimited-SVG : le dessin remplace la numérisation de l'image au lieu de s'y ajouter, les formes posées par erreur sont retirées (lune : 15,2 % mal redessinés, puis 2,8 %), le démarrage du moteur est expliqué (`docs/ai/unlimited-svg.md`). Non fait : essai sur machine à broder. |
+| 2026-12-24 | Claude (import de polices Ink/Stitch) | HP-TXT-015 passe à ◐ : conversion des polices Ink/Stitch en `.osfont` (106 sur 150 en entier), Studio et CLI. Nouveau réglage de satin `continuous` (colonne jamais interrompue, faux par défaut) : la sortie des projets existants ne change pas. Aucun essai brodé. |
