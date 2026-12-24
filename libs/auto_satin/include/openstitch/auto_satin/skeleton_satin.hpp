@@ -41,6 +41,8 @@ inline AutoSatinParameters stable_skeleton_analysis() {
     AutoSatinParameters p;
     p.cleanup.max_protrusion = Micrometers{400};
     p.cleanup.max_protrusion_to_radius = 0.15;
+    p.raster.keep_diagonal_tips = true;
+    p.cleanup.corner_ray_slope = 0.45; // coins de plus de 53° environ
     return p;
 }
 
@@ -130,6 +132,7 @@ struct SkeletonSatinDiagnostics {
     int radius_guard_hits{0}; // traversées anormalement longues pour le rayon inscrit
     int orphan_guides{0};     // guides trop loin de l'axe pour être appliqués
     int pieces{0};            // morceaux de colonne après coupe aux coudes
+    int ignored_pinholes{0};  // trous plus petits qu'un fil (0,4 mm), ignorés par l'axe
     // Satin directionnel : traversées réorientées par le solveur commun puis recalculées sur les
     // rails, dont celles dont la correction a été bornée par la traversée voisine (monotonie).
     int orientation_adjusted{0};

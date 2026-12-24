@@ -49,6 +49,9 @@ struct SkeletonRasterParameters {
     Micrometers pixel_size{50}; // 0,05 mm par défaut
     int max_dimension{1500};    // borne les dimensions du masque
     int margin_px{2};           // marge autour de la forme
+    // Amincissement sans érosion des bouts en diagonale (voir `thin_zhang_suen`). Faux : squelette
+    // historique, bit à bit (mode Contours, rapports).
+    bool keep_diagonal_tips{false};
 };
 
 // Rasterise une région (extérieur + trous) en masque binaire, à résolution

@@ -26,11 +26,13 @@ struct CacheKey {
     Micrometers pixel_size{};
     int max_dimension{0};
     int margin_px{0};
+    bool keep_diagonal_tips{false};
     std::uint64_t hash{0};
 
     bool operator==(const CacheKey& o) const {
         return hash == o.hash && pixel_size == o.pixel_size && max_dimension == o.max_dimension &&
-               margin_px == o.margin_px && rings == o.rings;
+               margin_px == o.margin_px && keep_diagonal_tips == o.keep_diagonal_tips &&
+               rings == o.rings;
     }
 };
 
@@ -39,6 +41,7 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonRasterParameter
     key.pixel_size = raster.pixel_size;
     key.max_dimension = raster.max_dimension;
     key.margin_px = raster.margin_px;
+    key.keep_diagonal_tips = raster.keep_diagonal_tips;
     std::uint64_t h = 1469598103934665603ull; // FNV-1a 64 bits
     const auto mix = [&h](std::int64_t v) {
         h ^= static_cast<std::uint64_t>(v);
@@ -62,6 +65,7 @@ CacheKey make_key(const geometry::PathSet& region, const SkeletonRasterParameter
     mix(raster.pixel_size.value);
     mix(raster.max_dimension);
     mix(raster.margin_px);
+    mix(raster.keep_diagonal_tips ? 1 : 0);
     key.hash = h;
     return key;
 }
@@ -137,7 +141,7 @@ Result<std::shared_ptr<const SkeletonStage>> compute_stage(const geometry::PathS
     }
     auto stage = std::make_shared<SkeletonStage>();
     stage->distance = distance_transform(*mask);
-    stage->skeleton = thin_zhang_suen(*mask);
+    stage->skeleton = thin_zhang_suen(*mask, raster.keep_diagonal_tips);
     stage->raw_graph = build_skeleton_graph(stage->skeleton, stage->distance);
     stage->mask = std::move(*mask);
     return std::shared_ptr<const SkeletonStage>(std::move(stage));

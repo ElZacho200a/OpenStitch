@@ -145,6 +145,50 @@ SkeletonGraph build_skeleton_graph(const RasterMask& s, const DistanceField& d) 
         }
     }
 
+    // 1a bis) Jonction sans pixel de jonction : quatre branches qui se rejoignent sur un bloc de
+    // 2 x 2 pixels (croix inclinée). Chaque pixel du bloc ne voit que ses trois voisins de bloc
+    // (un seul amas) et SA branche : son nombre de croisement vaut 2 et le nœud passait inaperçu,
+    // les quatre branches devenant deux chaînes coudées. Le nombre de croisement se mesure donc
+    // aussi sur la couronne de 12 pixels qui entoure le bloc.
+    constexpr std::array<std::pair<int, int>, 12> kBlockRing{{{-1, -1},
+                                                              {0, -1},
+                                                              {1, -1},
+                                                              {2, -1},
+                                                              {2, 0},
+                                                              {2, 1},
+                                                              {2, 2},
+                                                              {1, 2},
+                                                              {0, 2},
+                                                              {-1, 2},
+                                                              {-1, 1},
+                                                              {-1, 0}}};
+    for (int y = 0; y + 1 < h; ++y) {
+        for (int x = 0; x + 1 < w; ++x) {
+            if (!s.at(x, y) || !s.at(x + 1, y) || !s.at(x, y + 1) || !s.at(x + 1, y + 1)) {
+                continue;
+            }
+            int runs = 0;
+            for (std::size_t k = 0; k < kBlockRing.size(); ++k) {
+                const auto [ax, ay] = kBlockRing[k];
+                const auto [bx, by] = kBlockRing[(k + 1) % kBlockRing.size()];
+                runs += !s.at(x + ax, y + ay) && s.at(x + bx, y + by) ? 1 : 0;
+            }
+            if (runs < 3) {
+                continue;
+            }
+            for (const auto& [px, py] : {std::pair{x, y}, {x + 1, y}, {x, y + 1}, {x + 1, y + 1}}) {
+                int& slot = candidate_at[pixelIdx(px, py)];
+                if (slot < 0) {
+                    slot = static_cast<int>(candidates.size());
+                    candidates.push_back(
+                        {px, py, SkeletonNodeType::Junction, radius_at(d, px, py)});
+                } else {
+                    candidates[static_cast<std::size_t>(slot)].type = SkeletonNodeType::Junction;
+                }
+            }
+        }
+    }
+
     // 1b) Regroupe les pixels de jonction 8-connexes (amas Zhang-Suen d'une
     // même confluence) en un seul amas logique. Seuls des candidats de type
     // Junction se rejoignent : un pixel d'extrémité ou isolé reste toujours
