@@ -25,7 +25,7 @@ while read -r hash name url; do
   [ -f "$target" ] && continue
   if curl --fail --location --silent --show-error --retry 6 --retry-all-errors \
     --retry-max-time 240 --max-time 120 --output "$target.part" "$url" &&
-    [ "$(sha512sum "$target.part" | cut -d' ' -f1)" = "$hash" ]; then
+    [ "$(sha512sum < "$target.part" | cut -d' ' -f1)" = "$hash" ]; then # « < » : chemins Windows
     mv "$target.part" "$target"
     echo "downloads/$name : préchargé"
   else

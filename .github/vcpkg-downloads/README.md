@@ -8,7 +8,11 @@ familles d'adresses ont fait échouer `linux-core` trois configurations de suite
   503 même depuis un poste personnel) ;
 - les archives `…/-/archive/…` de gitlab.com et gitlab.freedesktop.org : réponses 429.
 
-Deux scripts préparent `downloads/` de vcpkg dans le job `linux-core` de `.github/workflows/ci.yml` :
+Le 2026-12-23 et le 2026-12-24, `windows-msvc` a échoué de la même façon (429 sur libtiff, puis sur
+l'archive opencv de github.com).
+
+Deux scripts préparent `downloads/` de vcpkg dans les jobs `linux-core` et `windows-msvc` de
+`.github/workflows/ci.yml` :
 
 1. `seed.sh`, avant la configuration (étape « Seed vcpkg downloads… »), dépose les copies de ce
    dossier listées dans `SHA512SUMS` ;
