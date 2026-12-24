@@ -370,6 +370,29 @@ elseif(CASE STREQUAL "project_cycle")
     if(NOT EXISTS "${WORK}/cut.dxf")
         message(FATAL_ERROR "applique-cut : DXF non ecrit")
     endif()
+    # Polices de broderie (HP-TXT-002) : fiche, ajout de texte, lettre enregistree puis relue.
+    run(project font-info "${FONTS}/OpenStitchSatin.osfont" --json)
+    expect_rc(0)
+    string(JSON fontGlyphs GET "${OUT}" glyphs)
+    if(fontGlyphs LESS 100)
+        message(FATAL_ERROR "font-info : ${fontGlyphs} lettre(s)")
+    endif()
+    run(project font-info "${FONTS}/Vera.ttf")
+    expect_nonzero()
+    file(REMOVE "${WORK}/essai.osfont")
+    run(project font-glyph "${WORK}/logo.osp" --font "${WORK}/essai.osfont" --char A
+        --cap-height 20 --object ${id} --name Essai --json)
+    expect_rc(0)
+    string(JSON createdFont GET "${OUT}" created_font)
+    if(NOT createdFont)
+        message(FATAL_ERROR "font-glyph : police non creee")
+    endif()
+    run(project op "${WORK}/logo.osp" add_text --arg text=AA
+        --arg "font_file=${WORK}/essai.osfont" -o "${WORK}/texte.osp" --json)
+    expect_rc(0)
+    run(project font-glyph "${WORK}/logo.osp" --font "${WORK}/essai.osfont" --char AB
+        --cap-height 20)
+    expect_nonzero()
     # Lot invalide : code 3, fichier strictement inchange.
     file(SHA256 "${WORK}/edit.osp" before)
     file(WRITE "${WORK}/mauvais.json"

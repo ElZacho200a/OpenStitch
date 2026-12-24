@@ -39,10 +39,10 @@ Revue partielle du 2026-10-13 (`main` = `4a8088b`) : vague 1 — objets, cadres,
 |---|---|---|---|---|
 | 2026-10-26 | Claude (IA PR-02) | **Contrat de backend IA générique** `openstitch.ai.backend/1` : worker Python `ai-worker/` (adaptateur SAM 2.1 sans modifier `sam-worker/`, deux faux backends), client sans Qt dans `libs/ai_segmentation` (protocole, session avec annulation/délais, transport processus Windows+POSIX, registre de découverte avec repli classique), `openstitch-cli ai backends`, outil MCP `ai_backends` en lecture seule, 5 nouveaux codes d'erreur, tests Catch2 + Python. Le desktop garde son client SAM v1 (migration prévue). |
 | P0 | 16 | 29 | 0 | 45 |
-| P1 | 34 | 125 | 14 | 173 |
+| P1 | 34 | 126 | 13 | 173 |
 | P2 | 4 | 42 | 119 | 165 |
 | P3 | 0 | 3 | 38 | 41 |
-| **Total** | **54** | **199** | **171** | **424** |
+| **Total** | **54** | **200** | **170** | **424** |
 
 Tableau recalculé le 2026-11-11 par comptage mécanique des titres `### HP-… [Px] — ☑/◐/☐` (`main` `819e8e5`) ; il ne revérifie aucun statut contre le code. Les 424 titres comptés remplacent le total précédent (428) ; l'écart vient du format des titres, pas d'entrées retirées.
 
@@ -714,7 +714,13 @@ prénumérisées et la conversion des polices TrueType.
 - Modules : `libs/document`, `libs/commands`, `libs/project_io`.
 - Acceptation : créer/éditer/annuler un texte ; aller-retour `.osp`.
 
-### HP-TXT-002 — Format et bibliothèque de polices de broderie natives [P1] — ☐ À faire
+### HP-TXT-002 — Format et bibliothèque de polices de broderie natives [P1] — ◐ Partiel (2026-12-23)
+- Livré (2026-12-23) : format ouvert `.osfont` (lettres = objets du `.osp`, métriques, crénage, plage
+  de tailles), utilisable partout où l'on écrit un texte (Studio, ancien bureau, CLI, lots, MCP) ;
+  création d'une police lettre par lettre (Studio « Enregistrer comme lettre de police… », CLI
+  `project font-glyph`) ; deux polices originales Apache-2.0 de 149 caractères, OpenStitch Satin
+  (8 à 50 mm) et OpenStitch Fil (4 à 20 mm). Voir `docs/source/lettering.md`.
+- Reste : essai brodé des deux polices, polices d'autres styles (script, empattements).
 - Hatch : polices **prénumérisées** (satin propre à chaque lettre, ordre et
   connecteurs optimisés), bien meilleures que la conversion TrueType aux
   petites tailles.
@@ -4732,6 +4738,7 @@ ouvrant le lot (§0.1).
 
 | Date | Qui | Changement |
 |---|---|---|
+| 2026-12-23 | Claude (HP-TXT-002 : polices de broderie) | **HP-TXT-002 ☐ → ◐**. Format `.osfont`, deux polices livrées, création de police depuis Studio et la CLI. Contrôle par le moteur et en rendu, aucun essai brodé. |
 | 2026-12-15 | Claude (Unlimited-SVG, lots 1-6) | Aucune entrée HP changée de statut. Import SVG : couleurs de remplissage et de trait (dégradé = moyenne), aplatissement dans l'ordre du peintre (`geometry::flatten_layers`, recouvrement 0,3 mm), traits épais en surfaces (`geometry::stroke_path`), fusion des teintes et limite de fils, largeur et cadrage imposés, fond non brodé. Correction latente de `geometry` : un chemin courbe réorienté pour Clipper gardait ses tangentes (formes en lentilles, trous parasites). Studio : dessin IA importé directement en vecteurs, aperçu progressif, refus d'un dessin peu fidèle (`quality.bad_fraction` > 12 %), banc de 12 images (9 acceptées). Serveur vLLM : 60 % de la mémoire GPU, arrêt après 20 min d'inactivité. |
 | 2026-12-15 | Claude (backend IA Unlimited-SVG) | Aucune entrée HP changée de statut. Nouveau backend `unlimited-svg` du worker `openstitch.ai.backend/1` : baidu/Unlimited-SVG (MIT) redessine l'image en SVG, un masque par forme visible alimente la segmentation IA du Studio (moteur « Backend IA préféré », repli CIELAB inchangé). Voir `docs/ai/unlimited-svg.md`. |
 | 2026-12-14 | Codex (F28-02) | HP-SEQ-006 reste partiel. Optimisation des trajets à l’intérieur des régions et tests de non-régression sur les raccords et les coupes. |

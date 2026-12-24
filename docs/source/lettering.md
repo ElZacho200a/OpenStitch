@@ -2,7 +2,7 @@
 
 Le lettrage transforme un texte tapé par l'utilisateur en objets vectoriels (contours des
 glyphes) et en objets de broderie **éditables**, régénérés comme les autres objets. Il couvre
-les fiches HP-TXT-001, 003, 004 (en partie), 007 (cœur), 009, 012 (cœur, partiel) et 013
+les fiches HP-TXT-001, 002 (en partie), 003, 004 (en partie), 007 (cœur), 009, 012 (cœur, partiel) et 013
 (en partie) de la feuille de route (`docs/roadmap-parite-hatch.md`).
 
 ## Architecture et justification (ADR lettrage)
@@ -98,6 +98,77 @@ v1..v5 se charge, marqué migré (`LoadInfo::migrated`). Voir `project-format.md
   `stitch_analysis::analyze_text_objects` (< 5 mm : satin fragile ; < 3 mm : illisible ;
   lettres de trait < 1 mm cousues en contour), affichée dans le panneau Analyse.
 
+## Polices de broderie (HP-TXT-002)
+
+Une police TrueType ne décrit que des contours : l'application doit deviner où passent les
+colonnes. Une **police de broderie** contient des lettres **déjà numérisées** : chaque lettre est
+une suite d'objets de broderie (satin, tatami, point droit, tout type de point du projet) dans leur
+ordre de couture, avec leurs réglages.
+
+### Utiliser
+
+- Studio : outil Texte, liste des polices, catégorie « Polices de broderie » (la liste indique la
+  plage de tailles prévue), ou « Importer… » pour un fichier `.osfont`.
+- CLI, lots et MCP : `font_file` accepte un `.osfont` comme un `.ttf` (`add_text`, `set_text`).
+- Tout le reste du lettrage s'applique : base courbe, rotation, alignement, crénage, retouche d'une
+  lettre, couleur par lettre, connecteurs, édition du texte.
+
+| Police livrée | Lettres | Hauteur de capitale |
+|---|---|---|
+| OpenStitch Satin (`resources/fonts/OpenStitchSatin.osfont`) | colonnes satin, passages cachés sous les colonnes | 8 à 50 mm |
+| OpenStitch Fil (`resources/fonts/OpenStitchFil.osfont`) | un seul trait en point triple | 4 à 20 mm |
+
+Les deux couvrent les capitales, minuscules et chiffres, les accents français et la ponctuation
+courante (149 caractères), avec crénage. Dessin original du projet, licence Apache-2.0, produit par
+`scripts/fonts/build_osfont.py` (`--check` signale un fichier qui n'est plus à jour). Contrôlées par
+le moteur et en rendu ; **aucun essai brodé à ce jour**.
+
+### Règles propres à ces polices
+
+- La **taille** met à l'échelle les formes et les rails, pas la densité ni la longueur de point.
+  Hors de la plage de l'auteur : avertissement `taille-hors-police`, pas de refus.
+- La **densité** du texte agit en proportion : 0,4 mm (le défaut) rend la police telle quelle,
+  0,6 mm espace les traversées de moitié.
+- Le **type de point** et la largeur maximale de satin sont sans effet ; Tatami et Contour
+  donnent l'avertissement `remplissage-police`.
+- Une lettre absente dans une casse prend l'autre casse ; sinon `glyphe-absent`.
+- Une lettre produit une forme et un objet par morceau, nommés « Lettre X », « Lettre X (2) »…
+
+### Créer sa police
+
+1. Numériser la lettre sur le canevas avec les outils habituels, dans l'ordre de couture voulu.
+2. Sélectionner ses objets, puis lancer **Enregistrer comme lettre de police…** depuis la
+   palette d'actions (Ctrl+K) : nom de la police, caractère, hauteur que ferait une capitale à cette échelle, dépassement sous la ligne de
+   base (g, p, q…), blanc de chaque côté.
+3. Recommencer pour chaque lettre. Une lettre existante est remplacée ; les lettres dessinées à
+   une autre échelle sont ramenées à celle de la police. Le projet n'est pas modifié.
+
+La police est rangée dans `%APPDATA%/OpenStitch/polices` (Linux :
+`~/.local/share/openstitch/polices` ; `OPENSTITCH_USER_FONTS_DIR` change le dossier) et paraît
+aussitôt dans la liste. Partir d'une police livrée est possible : écrire une lettre, la retoucher,
+l'enregistrer (les champs sont alors préremplis). En ligne de commande : `project font-glyph` et
+`project font-info` (voir *CLI projet*). Un fondu de couleurs est refusé (un seul fil), et les
+retouches de points d'un objet ne sont pas reprises (le compte est indiqué par la CLI).
+
+### Format `.osfont` (version 1)
+
+JSON UTF-8, longueurs en µm, Y vers le haut, origine au début de la chasse sur la ligne de base.
+
+```json
+{ "format": "openstitch-font", "version": 1, "name": "Ma police", "author": "", "license": "",
+  "description": "", "capHeight": 10000, "minCapHeight": 8000, "maxCapHeight": 50000,
+  "spaceAdvance": 3500, "kerning": { "AV": -900 },
+  "glyphs": { "A": { "advance": 9000, "schemaVersion": 6,
+                     "vectorObjects": [], "embroideryObjects": [] } } }
+```
+
+`vectorObjects` et `embroideryObjects` ont exactement le schéma du `.osp`, relu avec les mêmes
+migrations (voir *Format de projet*) : tout type de point qu'un projet sait enregistrer peut servir
+dans une lettre. Une lettre sans point à coudre, hors dimensions ou illisible fait refuser la
+police avec le nom de la lettre. Le projet garde les lettres matérialisées : il s'ouvre et s'exporte
+sans la police, qui n'est nécessaire que pour modifier le texte. Code :
+`lettering::EmbroideryFont`, `project_ops::save_font_glyph`.
+
 ## Interface
 
 Outil **Texte (T)** : un clic sur le canevas pose l'origine et ouvre le dialogue. Menu
@@ -133,7 +204,8 @@ options pour un texte qui porte un crénage manuel.
   seules les ligatures f sont gérées, et seulement si la police porte les glyphes U+FB00…FB04.
 - Pas d'édition d'une lettre isolée conservée à la régénération (HP-TXT-008), pas de connecteurs
   optimisés entre lettres (HP-TXT-014) : l'ordre est celui de la lecture, le routage est celui des objets ordinaires.
-- Pas de polices de broderie prénumérisées (HP-TXT-002).
+- Polices de broderie : pas d'import des formats d'autres logiciels (HP-TXT-015) ; aperçu de la
+  liste des polices dans la police de l'interface (l'aperçu exact est celui du canevas).
 - Auto-satin : les lettres à boucle fermée avec jonction (4, 6, 9, R en Vera) retombent en
   tatami avec avertissement.
 - Les polices à variations (variable fonts) sont lues à leur instance par défaut.
@@ -144,4 +216,8 @@ options pour un texte qui porte un crénage manuel.
 a–z, 0–9, accents français : 100 % des lettres cousues, points dans la boîte du glyphe,
 déterminisme), `tests/unit/project_io/test_text_persistence.cpp` (v5 → v6),
 `tests/unit/stitch_analysis/test_text_rules.cpp`, `tests/unit/desktop/test_lettering_ui.cpp`
-(catalogue, dialogue, outil, annulation).
+(catalogue, dialogue, outil, annulation). Polices de broderie :
+`tests/unit/lettering/test_embroidery_font.cpp` (format, mise à l'échelle, bases courbes, alphabet
+complet des deux polices aux deux bouts de leur plage),
+`tests/unit/project_ops/test_embroidery_fonts.cpp` (enregistrement d'une lettre), parcours
+`embroideryFontJourney` de `test_studio_digitize.cpp`.

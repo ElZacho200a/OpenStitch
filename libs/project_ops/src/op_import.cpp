@@ -753,7 +753,9 @@ OpStatus load_font(const std::string& file, int faceIndex, std::optional<letteri
     std::error_code ec;
     if (file.empty()) {
         return OpStatus::failure(
-            code::kUsage, "font_file obligatoire : chemin d'un fichier de police TrueType/OpenType",
+            code::kUsage,
+            "font_file obligatoire : chemin d'un fichier de police TrueType/OpenType ou d'une "
+            "police de broderie .osfont",
             "les polices intégrées de l'application ne sont pas accessibles en ligne de commande");
     }
     if (!fs::is_regular_file(font_path(file), ec)) {
@@ -762,7 +764,7 @@ OpStatus load_font(const std::string& file, int faceIndex, std::optional<letteri
     auto font = lettering::Font::from_file(font_path(file), faceIndex);
     if (!font) {
         return OpStatus::failure(code::kRefused, "police illisible : " + font.error().message,
-                                 "attendu : un fichier TrueType ou OpenType valide");
+                                 "attendu : un fichier TrueType, OpenType ou .osfont valide");
     }
     out.emplace(std::move(*font));
     return OpStatus::success();
@@ -845,8 +847,9 @@ std::vector<ArgSpec> text_style_args() {
         arg("rotation_deg", "number", "rotation du texte autour de l'origine", false, "deg",
             "[-360 ; 360]"),
         arg("rgb", "string", "couleur de fil #RRGGBB (défaut #000000)"),
-        arg("fill", "string", "auto | satin | tatami | contour (défaut auto)", false, {},
-            "auto | satin | tatami | contour"),
+        arg("fill", "string",
+            "auto | satin | tatami | contour (défaut auto) ; sans effet avec une police .osfont",
+            false, {}, "auto | satin | tatami | contour"),
         arg("density_mm", "number", "écart des traversées satin / rangées tatami (défaut 0.4)",
             false, "mm", "[0.2 ; 2]"),
         arg("max_satin_width_mm", "number", "au-delà, la lettre passe en tatami (défaut 6)", false,
@@ -919,7 +922,12 @@ OpSpec op_add_text() {
     s.summary = "Crée un texte brodé (lettrage) : une lettre = un objet vectoriel + un objet de "
                 "broderie éditables. `id` du résultat = identifiant de l'objet TEXTE.";
     s.args = text_style_args();
-    s.args.push_back(arg("font_file", "string", "fichier de police TrueType/OpenType", true));
+    s.args.push_back(
+        arg("font_file", "string",
+            "fichier de police TrueType/OpenType, ou police de broderie .osfont dont "
+            "les lettres sont déjà numérisées (resources/fonts/OpenStitchSatin.osfont, "
+            "OpenStitchFil.osfont)",
+            true));
     s.args.push_back(arg("face_index", "integer", "visage d'une collection .ttc (défaut 0)"));
     for (auto& a : s.args) {
         if (a.name == "text") {
@@ -1332,6 +1340,9 @@ Result<TextPreview> preview_text(const document::Project& project, std::optional
     auto layout = lettering::layout_text(*font, text, lettering::layout_options_for(text));
     if (!layout) {
         return std::unexpected(layout.error());
+    }
+    for (auto& w : lettering::embroidery_font_warnings(*font, text)) {
+        layout->warnings.push_back(std::move(w));
     }
     return TextPreview{text.origin, text.font.family, std::move(*layout)};
 }

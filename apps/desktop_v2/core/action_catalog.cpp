@@ -13,7 +13,9 @@
 #include "fade_service.hpp"
 #include "file_io.hpp"
 #include "machine_number.hpp"
+#include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/document/machine_profile.hpp"
+#include "openstitch/project_ops/embroidery_fonts.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -197,6 +199,58 @@ std::string defaultFont() {
     return {};
 }
 
+// Les valeurs viennent de l'interface en UTF-8 ; un texte qui n'en est pas (chemin déjà converti
+// dans la page de codes du système) est lu tel quel.
+std::filesystem::path pathOf(const std::string& text) {
+    try {
+        return std::filesystem::path(std::u8string(text.begin(), text.end()));
+    } catch (const std::exception&) {
+        return std::filesystem::path(text);
+    }
+}
+
+// Fichier d'une police de l'utilisateur d'après son nom affiché.
+std::filesystem::path userFontFile(std::string name) {
+    for (char& c : name) {
+        if (static_cast<unsigned char>(c) < 0x20 ||
+            std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos) {
+            c = '_';
+        }
+    }
+    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) {
+        name.pop_back();
+    }
+    const auto dir = project_ops::user_fonts_dir();
+    return name.empty() || dir.empty() ? std::filesystem::path{} : dir / pathOf(name + ".osfont");
+}
+
+ServiceResult saveGlyph(DocumentSession& session, const Values& v, const ActionContext& context) {
+    project_ops::FontGlyphRequest request;
+    request.name = v.at("name");
+    request.font = userFontFile(request.name);
+    if (request.font.empty()) {
+        return {false, "Nom de police invalide."};
+    }
+    request.character = v.at("character");
+    std::vector<ObjectId> shapes;
+    for (const auto id : context.ids) {
+        request.objects.push_back(ObjectId{id});
+        if (const auto* emb = session.project().findEmbroidery(ObjectId{id})) {
+            shapes.push_back(emb->source_vector);
+        }
+    }
+    const auto length = [&](const char* key) {
+        return to_micrometers(Millimeters{number(v, key)});
+    };
+    request.cap_height = length("cap_height_mm");
+    request.bearing = length("bearing_mm");
+    if (const auto box = commands::objects_bounds(session.project(), shapes)) {
+        request.baseline = box->min.y + length("descent_mm");
+    }
+    const auto saved = project_ops::save_font_glyph(session.project(), request);
+    return saved ? ServiceResult{true, {}} : ServiceResult{false, saved.error().message};
+}
+
 std::vector<ActionDef> makeCatalog() {
     std::vector<ActionDef> out;
 
@@ -261,7 +315,7 @@ std::vector<ActionDef> makeCatalog() {
             choiceField("align", "Alignement",
                         {{"center", "Centré"}, {"left", "À gauche"}, {"right", "À droite"}}),
             numberField("rotation_deg", "Rotation", -360, 360, "0", "°"),
-            fileField("font_file", "Police (TTF / OTF)", defaultFont())};
+            fileField("font_file", "Police (TTF, OTF ou broderie .osfont)", defaultFont())};
         for (auto& f : textStyleFields()) {
             a.fields.push_back(std::move(f));
         }
@@ -284,6 +338,24 @@ std::vector<ActionDef> makeCatalog() {
                         num(number(v, "rotation_deg")) + R"(,"font_file":)" +
                         quote(v.at("font_file")) + textStyleJson(v) + "}");
         };
+        out.push_back(std::move(a));
+    }
+    {
+        // HP-TXT-002 : construire sa police de broderie, lettre par lettre, depuis le canevas.
+        ActionDef a;
+        a.id = "text.save_glyph";
+        a.label = "Enregistrer comme lettre de police…";
+        a.group = "Texte";
+        a.needsSelection = true;
+        a.fields = {
+            textField("name", "Police de broderie (créée si elle n'existe pas)", "Ma police", true),
+            textField("character", "Caractère", "", true),
+            numberField("cap_height_mm", "Hauteur des capitales à cette échelle", 1, 500, "10",
+                        "mm"),
+            numberField("descent_mm", "Dépassement sous la ligne de base (g, p, q…)", 0, 200, "0",
+                        "mm"),
+            numberField("bearing_mm", "Blanc de chaque côté", 0, 100, "0.8", "mm")};
+        a.run = saveGlyph;
         out.push_back(std::move(a));
     }
     {
@@ -775,7 +847,7 @@ bool validateAction(const ActionDef& action, Values& values, const ActionContext
             }
             if (f.kind == FieldKind::File) {
                 std::error_code ec;
-                if (!std::filesystem::exists(std::filesystem::path(text), ec)) {
+                if (!std::filesystem::exists(pathOf(text), ec)) {
                     error = f.label + " : fichier introuvable.";
                     return false;
                 }
@@ -1114,6 +1186,34 @@ GlyphTarget glyphTargetOf(const document::Project& project,
     t.hasEdit = std::any_of(text->glyph_edits.begin(), text->glyph_edits.end(),
                             [&](const auto& e) { return e.index == *rank; });
     return t;
+}
+
+Values saveGlyphValues(const document::Project& project,
+                       const std::vector<std::uint64_t>& objectIds) {
+    Values v = defaultValues(*findAction("text.save_glyph"));
+    const auto target = glyphTargetOf(project, objectIds);
+    const auto* text = target.ok ? project.findText(ObjectId{target.textId}) : nullptr;
+    if (text == nullptr) {
+        return v;
+    }
+    v["character"] = target.letter;
+    v["cap_height_mm"] = num(to_millimeters(text->cap_height).value);
+    v["bearing_mm"] = num(to_millimeters(text->cap_height).value * 0.08);
+    // Ligne de base connue seulement pour un texte droit d'une ligne, resté à sa place.
+    if (text->base.kind == document::TextBaseKind::Line && text->rotation.radians == 0.0 &&
+        text->text.find('\n') == std::string::npos) {
+        std::vector<ObjectId> shapes;
+        for (const auto id : objectIds) {
+            shapes.push_back(project.findEmbroidery(ObjectId{id})->source_vector);
+        }
+        if (const auto box = commands::objects_bounds(project, shapes)) {
+            const auto descent = text->origin.y - box->min.y;
+            if (descent.value > 0 && descent.value < text->cap_height.value / 2) {
+                v["descent_mm"] = num(to_millimeters(descent).value);
+            }
+        }
+    }
+    return v;
 }
 
 Values glyphEditValues(const document::Project& project, const GlyphTarget& target) {

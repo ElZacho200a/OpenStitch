@@ -14,10 +14,12 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cmath>
 
 #include "command_catalog.hpp"
 #include "edit_batch.hpp"
 #include "micro_satin_notice.hpp"
+#include "openstitch/project_ops/embroidery_fonts.hpp"
 #include "openstitch/project_ops/text_preview.hpp"
 #include "tool_registry.hpp"
 
@@ -44,6 +46,33 @@ QString kindName(FieldKind kind) {
         return QStringLiteral("file");
     }
     return QStringLiteral("text");
+}
+
+// Tracé ouvert épaissi à la largeur d'un fil : aller d'un côté, retour de l'autre.
+geometry::PathSet threadRibbon(const geometry::Path& line, Micrometers width) {
+    geometry::PathSet out;
+    out.outer.closed = true;
+    const auto& nodes = line.nodes;
+    const auto side = [&](double sign) {
+        std::vector<geometry::PathNode> points;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            const auto a = nodes[i > 0 ? i - 1 : 0].pos;
+            const auto b = nodes[std::min(i + 1, nodes.size() - 1)].pos;
+            const double dx = static_cast<double>(b.x.value) - a.x.value;
+            const double dy = static_cast<double>(b.y.value) - a.y.value;
+            const double k = sign * width.value / 2.0 / std::max(1.0, std::hypot(dx, dy));
+            geometry::PathNode node;
+            node.pos =
+                nodes[i].pos + Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(-dy * k))},
+                                      Micrometers{static_cast<std::int32_t>(std::lround(dx * k))}};
+            points.push_back(node);
+        }
+        return points;
+    };
+    out.outer.nodes = side(1.0);
+    const auto back = side(-1.0);
+    out.outer.nodes.insert(out.outer.nodes.end(), back.rbegin(), back.rend());
+    return out;
 }
 } // namespace
 
@@ -261,6 +290,9 @@ QString ActionController::runCommand(const QString& id) {
 
 QString ActionController::run(const QString& id, const QVariantMap& values) {
     const auto refusal = runImpl(id, values);
+    if (id == QStringLiteral("text.save_glyph")) {
+        textFonts_.reset(); // la police créée ou complétée doit paraître au prochain menu
+    }
     emit ran(id, refusal.isEmpty());
     return refusal;
 }
@@ -285,6 +317,10 @@ QVariantList ActionController::fields(const QString& id) const {
         return list;
     }
     auto values = defaultValues(*def);
+    if (def->id == "text.save_glyph") {
+        const auto ctx = context();
+        values = saveGlyphValues(*ctx.project, ctx.ids);
+    }
     if (def->id == "text.edit" || def->id == "text.glyph") { // current settings of the selection
         const auto ctx = context();
         if (def->id == "text.edit") {
@@ -338,12 +374,26 @@ QVariantList ActionController::textFonts() const {
         for (const auto& face : faces) {
             const auto family = qs(face.family);
             const auto style = qs(face.style);
-            const auto name = family + QLatin1Char(' ') + style;
+            const bool stitched = path.endsWith(QStringLiteral(".osfont"), Qt::CaseInsensitive);
+            const auto name = stitched ? family : family + QLatin1Char(' ') + style;
             if (seen.contains(name.toCaseFolded())) {
                 continue;
             }
             seen.insert(name.toCaseFolded());
+            QString detail;
+            if (const auto info = stitched ? project_ops::embroidery_font_info(
+                                                 std::filesystem::path(path.toStdWString()))
+                                           : Result<project_ops::FontInfo>{}) {
+                detail = tr("Lettres déjà numérisées");
+                if (info->min_cap_height.value > 0 && info->max_cap_height.value > 0) {
+                    detail = tr("Lettres déjà numérisées, de %1 à %2 mm")
+                                 .arg(to_millimeters(info->min_cap_height).value)
+                                 .arg(to_millimeters(info->max_cap_height).value);
+                }
+            }
             fonts.append(QVariantMap{
+                {QStringLiteral("stitched"), stitched},
+                {QStringLiteral("detail"), detail},
                 {QStringLiteral("key"), path + QLatin1Char(':') + QString::number(face.face_index)},
                 {QStringLiteral("path"), path},
                 {QStringLiteral("face"), face.face_index},
@@ -355,7 +405,17 @@ QVariantList ActionController::textFonts() const {
     };
     if (!filename.isEmpty()) {
         append(filename, true);
-        append(QFileInfo(filename).dir().filePath(QStringLiteral("Vera.ttf")), true);
+        const auto dir = QFileInfo(filename).dir();
+        append(dir.filePath(QStringLiteral("Vera.ttf")), true);
+        for (const auto& name : dir.entryList({QStringLiteral("*.osfont")}, QDir::Files)) {
+            append(dir.filePath(name), true);
+        }
+    }
+    if (const auto user = project_ops::user_fonts_dir(); !user.empty()) {
+        const QDir dir(QString::fromStdWString(user.wstring()));
+        for (const auto& name : dir.entryList({QStringLiteral("*.osfont")}, QDir::Files)) {
+            append(dir.filePath(name), false);
+        }
     }
     int files = 0;
     for (const auto& dir : QStandardPaths::standardLocations(QStandardPaths::FontsLocation)) {
@@ -445,7 +505,16 @@ QVariantMap ActionController::previewTextDraft(const QString& id,
     Vec2um maximum{};
     bool outside = false;
     for (const auto& glyph : preview->layout.glyphs) {
-        for (const auto& shape : glyph.shapes) {
+        // Police de broderie : un tracé ouvert est un passage caché s'il accompagne une surface
+        // (rien à montrer), sinon c'est la lettre elle-même, dessinée à l'épaisseur d'un fil.
+        const bool filled =
+            std::ranges::any_of(glyph.shapes, [](const auto& shape) { return shape.outer.closed; });
+        for (const auto& original : glyph.shapes) {
+            if (!original.outer.closed && filled) {
+                continue;
+            }
+            const auto shape =
+                original.outer.closed ? original : threadRibbon(original.outer, Micrometers{400});
             QVariantList loops;
             const auto append = [&](const geometry::Path& path) {
                 QVariantList points;

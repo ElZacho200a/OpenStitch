@@ -366,6 +366,18 @@ par empreinte SHA-256). `osp2dst` et `osp2svg` restent disponibles, inchangés.
 Les points sont régénérés depuis le `.osp` (`effective_sequence`) à chaque export :
 modifier un objet puis exporter suffit, il n'y a rien à « régénérer » dans le fichier.
 
+### `project font-info <police.osfont> [--json]`
+
+Fiche d'une police de broderie : nom, auteur, licence, caractères, paires de crénage, plage de
+hauteurs de capitale (`openstitch.font_info/1`).
+
+### `project font-glyph <projet.osp> --font <police.osfont> --char X --cap-height MM`
+
+Enregistre des objets du projet comme une lettre de la police, créée si elle n'existe pas ; le
+projet n'est pas modifié. `--object ID` (répétable, défaut : tout le projet), `--baseline MM`
+(ordonnée de la ligne de base, défaut : bas de la lettre), `--bearing MM`, `--advance MM`, `--name`,
+`--author`, `--license`. Rapport `openstitch.font_glyph/1`. Voir *Lettrage*, « Polices de broderie ».
+
 ## Inspection JSON (`openstitch.project-inspect/1`)
 
 Clés de premier niveau (ordre fixe) : `schema`, `osp_schema_version`, `canvas`,
@@ -478,7 +490,8 @@ Détail exact des arguments : `openstitch-cli project operations` (texte) ou
     ne brode pas la forme du fond, la plus basse, si elle couvre au moins 90 % de la vue.
   C'est ainsi que le Studio importe le dessin d'Unlimited-SVG (voir `docs/ai/unlimited-svg.md`).
 - `add_text` / `set_text` / `remove_text` : lettrage de l'application (un objet texte +
-  une lettre = un objet vectoriel et un objet de broderie). `font_file` (TTF/OTF) est
+  une lettre = un objet vectoriel et un objet de broderie). `font_file` (TTF/OTF, ou police de
+  broderie `.osfont`, p. ex. `resources/fonts/OpenStitchSatin.osfont`) est
   **obligatoire** : les polices intégrées de l'application sont des ressources Qt,
   inaccessibles à la CLI sans Qt. `result.id` = identifiant de l'objet **texte**
   (`text_objects[]` de l'inspection) ; `set_text` désigne `text_object` et repart de la

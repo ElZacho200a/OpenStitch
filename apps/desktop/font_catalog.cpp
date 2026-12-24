@@ -37,6 +37,11 @@ constexpr Builtin kBuiltins[] = {
     {"vera-sans-bold", "Vera Sans Gras (intégrée)", "Bitstream Vera Sans", "Bold",
      ":/fonts/VeraBd.ttf"},
     {"vera-sans", "Vera Sans (intégrée)", "Bitstream Vera Sans", "Roman", ":/fonts/Vera.ttf"},
+    // Polices de broderie (HP-TXT-002) : lettres déjà numérisées.
+    {"openstitch-satin", "OpenStitch Satin (broderie)", "OpenStitch Satin", "Broderie",
+     ":/fonts/OpenStitchSatin.osfont"},
+    {"openstitch-fil", "OpenStitch Fil (broderie, petits textes)", "OpenStitch Fil", "Broderie",
+     ":/fonts/OpenStitchFil.osfont"},
 };
 
 // Chemins mémorisés dans le document : UTF-8. std::filesystem::path(char8_t) les convertit
@@ -91,7 +96,7 @@ void FontCatalog::scan() {
     for (const QString& dir : dirs) {
         QDirIterator it(dir,
                         {QStringLiteral("*.ttf"), QStringLiteral("*.otf"), QStringLiteral("*.ttc"),
-                         QStringLiteral("*.otc")},
+                         QStringLiteral("*.otc"), QStringLiteral("*.osfont")},
                         QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
         while (it.hasNext() && files < kMaxFiles) {
             const QString path = it.next();
