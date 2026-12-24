@@ -37,6 +37,7 @@ struct FieldDef {
     std::string unit; // affichage seulement
     std::vector<Choice> choices; // FieldKind::Choice
     bool required{false};        // Text / File : non vide
+    bool internal{false};        // accepté à l'exécution, jamais demandé à l'utilisateur
 };
 
 using Values = std::map<std::string, std::string>;

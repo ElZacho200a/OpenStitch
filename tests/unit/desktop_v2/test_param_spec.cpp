@@ -200,6 +200,12 @@ TEST_CASE("settings are split into essentials and advanced ones", "[desktop_v2][
             CHECK(paramLevel(spec) == ParamLevel::Advanced);
         }
     }
+    // La méthode de calcul du satin est choisie par le moteur : montrée en « Expert » seulement.
+    for (const auto& spec : paramSpecs("auto_satin")) {
+        if (spec.key == "strategy") {
+            CHECK(paramLevel(spec) == ParamLevel::Expert);
+        }
+    }
 }
 
 TEST_CASE("search ignores case and accents and looks at the label and the key",

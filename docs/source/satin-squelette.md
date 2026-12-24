@@ -482,7 +482,9 @@ persistance par nom et la version v7 conditionnelle).
 - **Comparer les méthodes** : tableau (colonnes, couverture, fil en double, aire non couverte,
   croisements, plus long fil, remarques) calculé **hors du fil d'interface** sur un instantané
   des contours, sans toucher au document ; fermer ne change rien ; « Utiliser cette méthode »
-  ne crée **qu'une seule commande annulable**. **Aucun « meilleur automatique »** : le choix
+  ne crée **qu'une seule commande annulable**. *(Dépassé dans Studio : « Optimiser ce satin »
+  choisit la méthode, voir la section du 2026-12-22 sur les bords appariés.)* **Aucun « meilleur
+  automatique »** : le choix
   esthétique et textile revient à l'utilisateur ; une recommandation ne viendra qu'après
   mesures et essais sur machine.
 - **API programmatique** : argument `strategy` (et `sweep_angle_deg`) de l'opération
@@ -539,6 +541,9 @@ d'utiliser le squelette ; non validé sur machine.
 | `libs/auto_satin/src/satin_strategy.cpp` | façade des stratégies, mesures comparables |
 | `libs/auto_satin/src/parallel_sweep.cpp` | balayage parallèle |
 | `libs/auto_satin/src/medial_axis.cpp` | axe médian vectoriel (Voronoï de segments) |
+| `libs/auto_satin/src/directional_satin.cpp` | satin à barreaux |
+| `libs/auto_satin/src/edge_pairing.cpp` | barreaux automatiques par appariement des bords |
+| `libs/auto_satin/src/contour_ring.hpp` | contour paramétré partagé par les deux précédents |
 | `libs/auto_satin/src/coverage.cpp` | mesure de couverture partagée par les stratégies |
 | `apps/desktop/main_window_satin_auto.cpp` | création, guides, aperçu, squelette |
 
@@ -865,3 +870,75 @@ Limites connues :
 - un saut de cible d'exactement ±90° dépend du sens de parcours ;
 - le plancher `min_sin` s'applique après le solveur.
 
+## « Satin peu convaincant » : écart perdu, méthode mal choisie, teinte fausse (2026-12-22)
+
+Signalé sur un motif réel (60 formes converties de tatami en satin). Trois causes distinctes :
+
+1. **Réglages perdus à la conversion.** Un tatami réglé à 0,25 mm avec compensation automatique
+   devenait un satin à 0,40 mm sans compensation, sur 60 formes sur 60. L'écart et la compensation
+   suivent maintenant l'objet quand le type change, s'ils diffèrent du défaut de leur type
+   (`carry_settings.hpp`, opérations `auto_satin` et `set_stitch_type`). Un `spacing_mm` explicite
+   l'emporte ; le croisé est exclu (son écart est celui d'une couche volontairement aérée).
+2. **Note de « Meilleur satin » aveugle à l'allure.** Elle comptait la couverture et les colonnes,
+   pas les éventails ni les fils couchés le long de la forme. `SatinMetrics` mesure maintenant
+   `pinched_ratio` (part du fil dont un bout avance de moins de 40 % de l'avance du milieu) et
+   `slant_ratio` (|cos| moyen entre le fil et la ligne médiane). La note retire 10 x pincement et
+   10 x (inclinaison - 0,25). Une méthode qui couvre 10 points de moins que la plus couvrante est
+   écartée. Sur le motif, l'effet est limité à quelques formes : le nombre de paires au-delà de
+   15°/mm passe de 481 à 465.
+3. **Teinte dépendante du sens de couture** : défaut d'AFFICHAGE, voir
+   `docs/desktop-v2/19-rendu-realiste-gpu.md`.
+
+Studio prévient aussi quand une forme est découpée en 6 morceaux ou plus : un tatami y serait plus
+régulier. Le satin n'est pas refusé.
+
+**Piste rejetée : lisser le contour rétabli.** La conversion rétablit le contour exact de la région
+(marches de pixels) alors que Studio numérise en courbes. Le remplacer par un contour lissé
+(`fit_pixel_curves`, 1,5 px) n'améliore pas les fils : hors une forme très découpée, 384 paires au
+lieu de 352 au-delà de 15°/mm, et des éventails nouveaux sur des formes courtes. Ne pas retenter
+sans une autre mesure.
+
+Limites :
+- le satin pose deux fils par écart : 0,25 mm fait environ 3,2 couches de fil. Non essayé sur
+  machine, peut être trop dense ;
+- la couverture affichée suppose l'espace entre deux fils consécutifs rempli : elle ne descend pas
+  quand l'écart augmente ;
+- l'ancien bureau (`MainWindow::stitchParamsForType`) repart toujours des réglages par défaut.
+
+## Bords appariés : une forme hachée cousue d'un seul tenant (2026-12-22)
+
+Une forme courbe et dentée (dessous de chapeau de champignon) sortait en 15 colonnes et 27 sauts :
+le squelette ouvre une branche par dent. `auto_satin::pair_edges` relie directement les deux bords.
+
+1. **Bouts** : parmi 96 points du contour, les 6 meilleurs couples (somme des largeurs sondées).
+2. **Correspondance** : appariement monotone des deux côtés par programmation dynamique, au coût de
+   la longueur du fil, plus 6 mm si le fil sort de la forme.
+3. **Lissage** : un bord qui attend l'autre fait un éventail. L'attente est étalée sur 0 à 3,5 mm ;
+   les cinq dosages sont cousus et le mieux noté est gardé.
+4. **Barreaux** aux changements d'allure (Douglas-Peucker, 0,35 mm), puis un barreau de plus là où
+   un défaut reste, s'il réduit les défauts.
+
+Le résultat est un satin **directionnel à barreaux automatiques**, donc modifiable à la main. Ce n'est
+**ni un type de point ni une méthode de plus** : `plan_best_auto_satin` l'essaie seul, si la forme
+est d'un seul morceau sans trou, si toutes les autres méthodes la découpent en 4 colonnes ou plus et
+si aucun guide n'a été posé à la main. Relancer le calcul remplace les barreaux automatiques, jamais
+les manuels.
+
+Le satin directionnel gagne au passage deux règles, valables aussi pour des barreaux manuels : un fil
+interpolé qui survole un creux s'arrête à son bord, et un fil qui en croise un autre en se confondant
+avec lui (moins de 0,4 mm) est écarté. Les deux sont annoncés ; un barreau n'est jamais touché.
+
+**Mesures.** Sur les 60 formes du motif, une seule change : 15 colonnes → 1, sauts 27 → 2, couverture
+98,4 → 97,9 %, paires au-delà de 15°/mm sur le motif 465 → 393. Sur 27 arches dentées de synthèse, 23
+passent de 7 à 17 colonnes (squelette) à une seule, couverture de 97,4 à 99,4 % ; les 4 autres étaient
+déjà cousues d'une pièce par l'axe médian. Une bande dentée DROITE l'est déjà par le balayage.
+
+**Interface.** « Méthode de calcul » passe au niveau Expert et le dialogue de conversion ne demande
+plus de stratégie (la valeur reste acceptée par `satin.auto`). La liste des types montre Contour,
+Tatami et Satin d'abord, les autres sous « Effets et points spéciaux ».
+
+Limites :
+- une forme à trous reste découpée (le grand chapeau du motif : 15 colonnes, 2 trous) ;
+- sur le flanc d'une dent presque parallèle aux fils, le fil passe d'un coup du fond du creux au haut
+  de la dent : un pli reste visible ;
+- jamais essayé sur machine.

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Fil du rendu réaliste (RENDER-PBR-01). Les coordonnées (u, v) du quad encodent, comme pour
 // l'atlas de sprite : u = (cellule d'orientation + abscisse en travers) / 16,
-// v = (rangée de torsion + abscisse le long) / 8 (rangée r = r + 1 périodes, pas constant).
+// v = (rangée + abscisse le long) / 40, rangée = 8 x tassement + torsion r (r + 1 périodes, pas
+// constant). Tassement 1-2 / 3-4 : fil d'un satin dense recouvert du côté + / - (serré, très
+// serré) ; son profil est ramené sur la bande visible (voir stitch_render/packing.hpp).
 // Le shader en tire un éclairage analytique : cylindre (même lumière que la référence CPU),
 // spéculaire anisotrope Kajiya-Kay à deux lobes incliné par l'hélice des brins, variation de
 // brin déterministe, contact assombri aux bouts. Sortie prémultipliée.
@@ -21,6 +23,7 @@ layout(std140, binding = 0) uniform buf {
 
 const float kBins = 16.0;
 const float kClasses = 8.0;
+const float kPacks = 5.0;
 const float kPi = 3.14159265;
 
 float strandHash(vec2 p) {
@@ -36,8 +39,16 @@ void main() {
     // [-1, 1] en travers sur le fil ; au-delà sur la marge d'anticrénelage.
     float acrossRaw = (fract(vTex.x * kBins) * 2.0 - 1.0) * vAcrossScale;
     float across = clamp(acrossRaw, -1.0, 1.0);
-    float row = floor(vTex.y * kClasses);
-    float along = fract(vTex.y * kClasses); // [0, 1] le long
+    float cell = floor(vTex.y * kClasses * kPacks);
+    float pack = floor(cell / kClasses);
+    float row = cell - pack * kClasses;
+    float along = fract(vTex.y * kClasses * kPacks); // [0, 1] le long
+    if (pack > 0.5 && vShadow < 0.5) {
+        float side = pack < 2.5 ? 1.0 : -1.0;
+        float visible = mod(pack, 2.0) > 0.5 ? 0.5 : 0.31; // kPackedVisible
+        float t = max(0.0, across * side + 1.0 - 0.18) / (2.0 * visible); // 0.18 : bord doux
+        across = side * (t <= 1.0 ? 2.0 * t - 1.0 : max(0.0, 2.0 - t));
+    }
     float periods = row + 1.0;
 
     float angle = (bin + 0.5) / kBins * 2.0 * kPi;

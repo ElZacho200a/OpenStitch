@@ -204,7 +204,10 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 text: panel.pendingPlan
-                      ? qsTr("%1 forme(s) vont être remplacées : les retouches de ces formes seront écrasées.").arg(panel.pendingPlan.replace)
+                      ? (panel.pendingPlan.replace <= 1
+                         ? qsTr("%1 forme va être remplacée : ses retouches seront écrasées.")
+                         : qsTr("%1 formes vont être remplacées : les retouches de ces formes seront écrasées."))
+                            .arg(panel.pendingPlan.replace)
                       : ""
                 color: Theme.foreground
                 font.family: Theme.fontFamily
@@ -418,8 +421,9 @@ ColumnLayout {
         readonly property var shape: panel.stage ? panel.stage.selectedShape : ({})
         text: shape.id === undefined
               ? qsTr("Cliquez une forme pour voir son origine.")
-              : qsTr("%1 · %2 nœud(s) · %3 morceau(x)%4").arg(shape.name.length > 0 ? shape.name : qsTr("Forme"))
-                    .arg(shape.nodes).arg(shape.pieces)
+              : qsTr("%1 · %2 · %3%4").arg(shape.name.length > 0 ? shape.name : qsTr("Forme"))
+                    .arg((shape.nodes > 1 ? qsTr("%1 nœuds") : qsTr("%1 nœud")).arg(shape.nodes))
+                    .arg((shape.pieces > 1 ? qsTr("%1 morceaux") : qsTr("%1 morceau")).arg(shape.pieces))
                     .arg(shape.embroidered ? qsTr(" · déjà en broderie") : "")
         color: Theme.muted
         font.family: Theme.fontFamily

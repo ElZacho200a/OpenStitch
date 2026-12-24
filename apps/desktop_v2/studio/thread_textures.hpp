@@ -33,7 +33,8 @@ inline constexpr int kSpriteHeight = 32;     // pixels le long du fil
 inline constexpr int kFabricTilePixels = 64; // côté de la tuile de tissage
 
 // Sprite de fil d'une couleur : atlas kOrientationBins cellules de kSpriteCellWidth x
-// kSpriteHeight, empilé sur kTwistClasses rangées (torsion à pas constant). Éclairage cylindrique
+// kSpriteHeight, empilé sur kTwistClasses rangées (torsion à pas constant), le tout répété pour
+// chacune des kPackClasses classes de tassement des satins denses. Éclairage cylindrique
 // en travers (même modèle que libs/stitch_render/src/ raster.cpp : lumière haut-gauche,
 // assombrissement des bords, reflet pow 28), torsion le long, bords adoucis et bouts effacés en
 // alpha.

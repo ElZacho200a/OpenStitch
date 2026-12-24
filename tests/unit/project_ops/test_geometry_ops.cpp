@@ -35,6 +35,16 @@ const std::vector<OpSpec>& registry() {
     return specs;
 }
 
+// Changements de type : hors du catalogue géométrique compté plus bas.
+const std::vector<OpSpec>& param_registry() {
+    static const std::vector<OpSpec> specs = [] {
+        std::vector<OpSpec> v;
+        project_ops::detail::register_param_ops(v);
+        return v;
+    }();
+    return specs;
+}
+
 struct Env {
     document::Project project;
     commands::UndoStack stack;
@@ -45,6 +55,11 @@ struct Env {
         const OpSpec* found = nullptr;
         for (const auto& spec : registry()) {
             if (spec.name == op) {
+                found = &spec;
+            }
+        }
+        for (const auto& spec : param_registry()) {
+            if (found == nullptr && spec.name == op) {
                 found = &spec;
             }
         }
@@ -837,6 +852,120 @@ TEST_CASE("auto_satin best garde la mieux notee et les reglages de l'objet",
     REQUIRE(env.run("auto_satin", json{{"object", id}, {"strategy", "best"}}).ok);
     CHECK(std::get<document::AutoSatinParams>(env.project.findEmbroidery(ObjectId{id})->params)
               .spacing == Micrometers{550});
+}
+
+// Regression 2026-12-22 : passer un tatami en satin remettait 0,40 mm et aucune compensation, en
+// silence. Le tissu se voyait entre des fils que l'utilisateur avait demandes a 0,25 mm.
+TEST_CASE("changer de type de points garde l'ecart et la compensation regles",
+          "[project_ops][geometry][auto_satin]") {
+    Env env;
+    const auto shape =
+        env.run("add_shape", json{{"shape", "rect"}, {"width_mm", 30.0}, {"height_mm", 5.0}});
+    REQUIRE(shape.ok);
+    const ObjectId id{shape.result["id"].get<std::uint64_t>()};
+    auto& tatami = std::get<document::TatamiParams>(env.project.findEmbroidery(id)->params);
+    tatami.row_spacing = Micrometers{250};
+    tatami.pull_mode = document::PullMode::Auto;
+    tatami.pull_compensation = Micrometers{120};
+
+    SECTION("vers le satin, methode au mieux") {
+        REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "best"}}).ok);
+        const auto& satin =
+            std::get<document::AutoSatinParams>(env.project.findEmbroidery(id)->params);
+        CHECK(satin.spacing == Micrometers{250});
+        CHECK(satin.pull_mode == document::PullMode::Auto);
+        CHECK(satin.pull_compensation == Micrometers{120});
+    }
+    SECTION("un ecart demande explicitement l'emporte") {
+        REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"spacing_mm", 0.5}}).ok);
+        const auto& satin =
+            std::get<document::AutoSatinParams>(env.project.findEmbroidery(id)->params);
+        CHECK(satin.spacing == Micrometers{500});
+        CHECK(satin.pull_mode == document::PullMode::Auto);
+    }
+    SECTION("aller-retour satin puis tatami puis directionnel") {
+        REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "best"}}).ok);
+        REQUIRE(env.run("set_stitch_type", json{{"object", id.value}, {"type", "tatami"}}).ok);
+        const auto& back = std::get<document::TatamiParams>(env.project.findEmbroidery(id)->params);
+        CHECK(back.row_spacing == Micrometers{250});
+        CHECK(back.pull_mode == document::PullMode::Auto);
+        REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "best"}}).ok);
+        REQUIRE(env.run("set_stitch_type", json{{"object", id.value}, {"type", "directional"}}).ok);
+        CHECK(std::get<document::DirectionalFillParams>(env.project.findEmbroidery(id)->params)
+                  .row_spacing == Micrometers{250});
+    }
+    SECTION("un reglage jamais touche garde le defaut du nouveau type") {
+        std::get<document::TatamiParams>(env.project.findEmbroidery(id)->params) = {};
+        REQUIRE(
+            env.run("set_stitch_type", json{{"object", id.value}, {"type", "crosshatch_fill"}}).ok);
+        CHECK(std::get<document::CrosshatchFillParams>(env.project.findEmbroidery(id)->params) ==
+              document::CrosshatchFillParams{});
+    }
+}
+
+TEST_CASE("best satin sews a toothed arch in one piece, by automatic bars",
+          "[project_ops][geometry][auto_satin][edge_pairing]") {
+    // Arche de 5 mm aux dents creusées dans son bord intérieur (dessous de chapeau) : toutes les
+    // autres méthodes la découpent dent par dent.
+    Env env;
+    constexpr double pi = std::numbers::pi;
+    constexpr int kTeeth = 6;
+    json points = json::array();
+    const auto add = [&](double radius, double turn) {
+        points.push_back({radius * std::cos(pi * turn), radius * std::sin(pi * turn)});
+    };
+    for (int k = 0; k <= 40; ++k) {
+        add(10.0, k / 40.0);
+    }
+    for (int k = kTeeth - 1; k >= 0; --k) {
+        add(5.0, (k + 1.0) / kTeeth);
+        add(5.0, (k + 0.55) / kTeeth);
+        add(7.0, (k + 0.45) / kTeeth);
+        add(7.0, (k + 0.05) / kTeeth);
+    }
+    const auto added = env.run("add_shape", json{{"points_mm", points}});
+    INFO(added.error.message);
+    REQUIRE(added.ok);
+    const ObjectId obj = env.project.embroidery_objects.back().id;
+    const auto params = [&] {
+        return std::get<document::AutoSatinParams>(env.project.findEmbroidery(obj)->params);
+    };
+    const auto chopped =
+        env.run("auto_satin", json{{"object", obj.value}, {"strategy", "skeleton"}});
+    REQUIRE(chopped.ok);
+    REQUIRE(chopped.result["columns"].get<int>() >= 4);
+
+    const auto best = env.run("auto_satin", json{{"object", obj.value}, {"strategy", "best"}});
+    REQUIRE(best.ok);
+    CHECK(best.result["columns"].get<int>() == 1);
+    CHECK(best.result["coverage_ratio"].get<double>() > 0.95);
+    CHECK(params().strategy == document::AutoSatinStrategy::Directional);
+    REQUIRE_FALSE(params().guides.empty());
+    for (const auto& g : params().guides) {
+        CHECK(g.origin == document::GuideOrigin::Automatic);
+        CHECK(g.id.has_value());
+    }
+
+    SECTION("recalculer ne change rien et n'enregistre rien") {
+        const auto before = params();
+        const auto depth = env.stack.undoNames().size();
+        REQUIRE(env.run("auto_satin", json{{"object", obj.value}, {"strategy", "best"}}).ok);
+        CHECK(params() == before);
+        CHECK(env.stack.undoNames().size() == depth);
+    }
+    SECTION("une seule annulation rend le satin precedent") {
+        env.stack.undo(env.project);
+        CHECK(params().strategy == document::AutoSatinStrategy::Skeleton);
+        CHECK(params().guides.empty());
+    }
+    SECTION("un barreau pose a la main n'est jamais remplace") {
+        auto mine = params();
+        mine.guides.resize(1);
+        mine.guides.front().origin = document::GuideOrigin::Manual;
+        std::get<document::AutoSatinParams>(env.project.findEmbroidery(obj)->params) = mine;
+        REQUIRE(env.run("auto_satin", json{{"object", obj.value}, {"strategy", "best"}}).ok);
+        CHECK(params().guides == mine.guides);
+    }
 }
 
 TEST_CASE("auto_satin directional strategy sews the imposed bars, refuses without bars",

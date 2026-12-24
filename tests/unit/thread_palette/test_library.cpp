@@ -2,12 +2,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
 
 #include "openstitch/thread_palette/chart_import.hpp"
+#include "openstitch/thread_palette/color_distance.hpp"
 #include "openstitch/thread_palette/color_reduction.hpp"
 #include "openstitch/thread_palette/thread_library.hpp"
 
@@ -290,6 +293,68 @@ TEST_CASE("reduce_colors matches the naive reference on many colors") {
         }
     }
 }
+
+// La recherche du voisin s'arrête sur l'écart de clarté : palettes où cette borne est la plus
+// serrée (gris, très sombre, très clair) et palette de photo (teintes voisines, sans doublon
+// forcé).
+TEST_CASE("reduce_colors matches the naive reference on greys, extremes and photo shades") {
+    std::uint32_t s = 2026U;
+    const auto rnd = [&s](std::uint32_t mod) {
+        s = s * 1664525U + 1013904223U;
+        return (s >> 8) % mod;
+    };
+    for (int kind = 0; kind < 4; ++kind) {
+        std::vector<WeightedColor> in;
+        for (std::size_t i = 0; i < 220; ++i) {
+            const auto v = static_cast<std::uint8_t>(rnd(256));
+            const auto near = [&](int base) { return static_cast<std::uint8_t>(base + rnd(40)); };
+            WeightedColor w;
+            switch (kind) {
+            case 0:
+                w.rgb = {v, v, v};
+                break;
+            case 1:
+                w.rgb = {near(0), near(0), near(0)};
+                break;
+            case 2:
+                w.rgb = {near(215), near(215), near(215)};
+                break;
+            default:
+                w.rgb = {near(150), near(110), near(70)};
+                break;
+            }
+            w.weight = static_cast<double>(1 + rnd(9));
+            in.push_back(w);
+        }
+        for (const auto& [maxc, maxd] :
+             {std::pair<std::size_t, double>{6, 0.0}, std::pair<std::size_t, double>{0, 3.0}}) {
+            const auto fast = reduce_colors(in, maxc, maxd);
+            const auto ref = reduce_colors_reference(in, maxc, maxd);
+            CHECK(fast.palette == ref.palette);
+            CHECK(fast.mapping == ref.mapping);
+        }
+    }
+}
+
+// Borne utilisée par `reduce_colors` : l'écart de clarté minore CIEDE2000.
+TEST_CASE("ciede2000 is at least the lightness gap over 1.7471") {
+    std::uint32_t s = 99U;
+    std::size_t broken = 0;
+    for (int i = 0; i < 300000; ++i) {
+        CieLab lab[2];
+        for (auto& c : lab) {
+            std::array<std::uint8_t, 3> rgb{};
+            for (auto& v : rgb) {
+                s = s * 1664525U + 1013904223U;
+                v = static_cast<std::uint8_t>(s >> 24);
+            }
+            c = to_cielab(rgb);
+        }
+        broken += std::abs(lab[0].l - lab[1].l) > 1.7471 * (ciede2000(lab[0], lab[1]) + 1e-6);
+    }
+    CHECK(broken == 0);
+}
+
 // HP-PERF-028 : mesure (2000 couleurs -> 16), aucun seuil de temps dans le test.
 TEST_CASE("reduce_colors 2000 colors to 16 (HP-PERF-028 : mesure)") {
     std::uint32_t s = 777U;

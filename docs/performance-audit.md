@@ -1108,3 +1108,36 @@ GPU, pas le projet de l'utilisateur).
   de palette (1,57 ms sans). Aucun code modifié.
 - Règle : pour juger la fluidité, lancer
   `build\msvc\apps\desktop_v2\studio\Release\openstitch.exe` (preset `msvc-release`).
+
+## 23. Audit du 2026-12-23 : réduction de teintes et liaisons de tatami
+
+Release, 16 cœurs, `tests/fixtures/tentabrode.png`, médianes à chaud, ancien et nouvel exécutable
+lancés en alternance pour la génération. Inventaire du code associé : `docs/inventaire-code.md`.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| réduction 8 teintes (16 coul, min 4) | 1 010 ms | 53 ms |
+| réduction 6 teintes + fusion (16 coul, min 4) | 1 032 ms | 63 ms |
+| réduction 8 teintes (défauts) | 4,5 ms | 1,4 ms |
+| `generate_sequence` (brut) | 520 ms | 327 ms |
+| `effective_sequence` (le plus gros objet modifié) | 299 ms | 206 ms |
+
+Sorties identiques : empreintes du banc, et DST et PNG de cinq projets réels (SHA-256).
+
+1. *`reduce_colors`* (reste noté au §22). L'écart de clarté minore CIEDE2000 :
+   dE >= |dL| / S_L, avec S_L <= 1,74703. Les teintes sont triées par clarté et la recherche du plus
+   proche voisin s'arrête dès que l'écart de clarté suffit à perdre. Tests : comparaison à la
+   référence naïve (gris, extrêmes, palette de photo) et borne vérifiée sur 300 000 paires.
+2. *`EdgeIndex` du tatami*. Le profil d'un export donnait 51 % du temps processeur à
+   `connector_invalid`. Le nombre de bandes suit maintenant la hauteur parcourue par le contour au
+   lieu de 2 x racine(n) ; une arête n'est lue que dans sa première bande, sans marquage ; dans
+   `in_region`, une arête à plus de 1 µm du point est jugée sans division. Test :
+   `RegionSegmentTester` comparé à un parcours exhaustif sur 24 000 requêtes.
+
+**Reste.** Le trajet caché (`HiddenTravelPlanner::plan`) pesait 25 % du même export. L'import SVG
+`layers: flatten` refait l'union de tous les calques à chaque calque (70 % de l'import, 0,8 s au
+total sur un dessin chargé) ; changer l'ordre des unions change des arrondis : non tenté.
+
+**Profiler sans droits administrateur.** `VSDiagnostics.exe start <id> /launch:... /loadConfig:...
+CpuUsageHigh.json`, puis `stop <id> /output:x.diagsession` (dossier `Team Tools/DiagnosticsHub/
+Collector` de Visual Studio), sur une build `RelWithDebInfo` : l'archive contient un `.etl` standard.

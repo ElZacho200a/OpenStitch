@@ -7,6 +7,11 @@ import "."
 Controls.ComboBox {
     id: control
     property bool invalid: false
+    // Intertitre au-dessus de la ligne `sectionIndex` (-1 : aucun) : sépare l'usuel du reste.
+    property int sectionIndex: -1
+    property string sectionText: ""
+    // Hauteur de liste au-delà de laquelle elle défile.
+    property int maxPopupHeight: 320
 
     implicitHeight: Math.max(28, Math.round(Theme.controlHeight * 0.75))
     implicitWidth: 140
@@ -34,10 +39,31 @@ Controls.ComboBox {
         // (QA-STUDIO-001 CTL-011/012/013/016, POP-006).
         text: control.textAt(index)
         width: control.popup.availableWidth
-        height: Math.max(28, Math.round(Theme.controlHeight * 0.75))
+        readonly property int sectionHeight: index === control.sectionIndex && control.sectionText.length > 0 ? 28 : 0
+        height: Math.max(28, Math.round(Theme.controlHeight * 0.75)) + sectionHeight
         highlighted: control.highlightedIndex === index
         hoverEnabled: true
         padding: 8
+        topPadding: 8 + sectionHeight
+        Rectangle {
+            visible: item.sectionHeight > 0
+            x: 8
+            y: 4
+            width: parent.width - 16
+            height: 1
+            color: Theme.outline
+        }
+        Text {
+            visible: item.sectionHeight > 0
+            x: 8
+            y: 9
+            width: parent.width - 16
+            text: control.sectionText
+            elide: Text.ElideRight
+            color: Theme.muted
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.captionSize
+        }
         contentItem: Text {
             text: item.text
             font: control.font
@@ -52,6 +78,7 @@ Controls.ComboBox {
             themeStyle: Theme.style("listItem", "default", item.highlighted ? "selected" : item.hovered ? "hover" : "normal")
             fill: item.highlighted ? Theme.accent : item.hovered ? Theme.hover : "transparent"
             anchors.margins: 2
+            anchors.topMargin: 2 + item.sectionHeight
         }
     }
 
@@ -118,15 +145,18 @@ Controls.ComboBox {
         }
         width: parent ? Math.min(Math.max(control.width, 220),
                                   Math.max(1, parent.width - 2 * edgeMargin)) : control.width
-        implicitHeight: Math.min(contentItem.implicitHeight + 2, 320,
-                                  parent ? Math.max(32, parent.height - 2 * edgeMargin) : 320)
+        implicitHeight: Math.min(contentItem.implicitHeight + 2, control.maxPopupHeight,
+                                  parent ? Math.max(32, parent.height - 2 * edgeMargin) : control.maxPopupHeight)
         padding: 1
         closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
-            currentIndex: control.highlightedIndex
+            // Bâtie depuis le haut, puis défilée juste assez pour montrer la ligne courante : suivie
+            // dès la création, celle-ci se calait en tête et cachait les choix qui la précèdent.
+            currentIndex: dropdown.opened ? control.highlightedIndex : -1
+            highlightMoveDuration: 0
             Controls.ScrollIndicator.vertical: Controls.ScrollIndicator { }
         }
         background: StudioPopupBackground {

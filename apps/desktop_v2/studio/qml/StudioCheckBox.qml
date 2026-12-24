@@ -80,7 +80,9 @@ Controls.CheckBox {
         font: control.font
         color: !control.enabled ? Theme.faint : control.invalid ? Theme.error : Theme.foreground
         verticalAlignment: Text.AlignVCenter
-        wrapMode: control.wrapLabel ? Text.Wrap : Text.NoWrap
+        // Retour à la ligne entre les mots seulement : « Text.Wrap » coupait un mot seul en deux
+        // (« Affine / r ») quand la disposition serrait la case.
+        wrapMode: control.wrapLabel ? Text.WordWrap : Text.NoWrap
         elide: control.wrapLabel ? Text.ElideNone : Text.ElideRight
     }
 }

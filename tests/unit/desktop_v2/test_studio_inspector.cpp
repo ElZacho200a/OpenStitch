@@ -161,6 +161,8 @@ private slots:
     void mixedValuesAndMultiEdit();
     void rowSpacingIsSharedBetweenTatamiAndSatin();
     void autoAngleAndBestSatinButtons();
+    void convertingToSatinKeepsTheDensity();
+    void satinOnABranchedShapeSuggestsTatami();
     void colourOfTheSelectionIncludingMixedTypes();
     void resetToDefaults();
     void stitchTypeConversion();
@@ -578,6 +580,53 @@ void StudioInspectorTest::autoAngleAndBestSatinButtons() {
     QVERIFY(inspector.autoFillAngle().isEmpty());
     QCOMPARE(session.undoNames().size(), after);
     QCOMPARE(notices.size(), 3);
+}
+
+// Défaut signalé : un tatami resserré à 0,25 mm redevenait un satin à 0,40 mm sans compensation,
+// et le tissu réapparaissait entre les fils.
+void StudioInspectorTest::convertingToSatinKeepsTheDensity() {
+    DocumentSession session;
+    auto created = project_ops::create_empty_project({});
+    session.replaceProject(std::move(*created), true);
+    const auto id = addRect(session, 0, 0, 20, 3);
+    StudioController studio(session);
+    InspectorController inspector(studio);
+    select(session, {id});
+    QVERIFY(inspector.setParam(QStringLiteral("row_spacing_mm"), 0.25).isEmpty());
+    QVERIFY(inspector.setStitchType(QStringLiteral("auto_satin")).isEmpty());
+    const auto& satin = std::get<document::AutoSatinParams>(object(session, id).params);
+    QCOMPARE(satin.spacing.value, 250);
+    QVERIFY(session.undo()); // un seul pas
+    QVERIFY(std::holds_alternative<document::TatamiParams>(object(session, id).params));
+}
+
+void StudioInspectorTest::satinOnABranchedShapeSuggestsTatami() {
+    DocumentSession session;
+    auto created = project_ops::create_empty_project({});
+    session.replaceProject(std::move(*created), true);
+    // Peigne : un dos de 50 x 2 mm et six dents de 2 x 20 mm.
+    std::string points = "[-25,0],[-25,-2],[25,-2],[25,0]";
+    for (int tooth = 5; tooth >= 0; --tooth) {
+        const int x = -21 + tooth * 8;
+        for (const auto& [dx, y] : {std::pair{2, 0}, {2, 20}, {0, 20}, {0, 0}}) {
+            points += ",[" + std::to_string(x + dx) + "," + std::to_string(y) + "]";
+        }
+    }
+    const auto added = session.applyBatch(
+        R"({"schema":"openstitch.batch/1","operations":[{"op":"add_shape","shape":"polygon","points_mm":[)" +
+            points + "]}]}",
+        "Peigne");
+    QVERIFY2(added.report.ok, added.report.to_json().c_str());
+    const auto comb = session.project().embroidery_objects.back().id.value;
+    StudioController studio(session);
+    InspectorController inspector(studio);
+    QSignalSpy notices(&inspector, &InspectorController::notice);
+    select(session, {comb});
+    QVERIFY(inspector.setStitchType(QStringLiteral("auto_satin")).isEmpty());
+    QCOMPARE(notices.size(), 1);
+    const auto text = notices.front().front().toString();
+    QVERIFY2(text.contains(QStringLiteral("morceaux")) && text.contains(QStringLiteral("tatami")),
+             qPrintable(text));
 }
 
 void StudioInspectorTest::resetToDefaults() {

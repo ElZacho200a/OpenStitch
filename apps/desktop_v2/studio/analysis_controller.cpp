@@ -6,6 +6,7 @@
 
 #include <QByteArray>
 #include <QImage>
+#include <QLocale>
 #include <algorithm>
 #include <cmath>
 
@@ -407,7 +408,7 @@ QVariantMap AnalysisController::statistics() const {
     const auto stats = stitch::compute_stats(*scene->effectiveSequence);
     const double widthMm = to_millimeters(stats.bounds.max.x - stats.bounds.min.x).value;
     const double heightMm = to_millimeters(stats.bounds.max.y - stats.bounds.min.y).value;
-    const double threadM = stats.thread_length_um / 1e9;
+    const double threadM = stats.thread_length_um / 1e6; // µm -> m
     return {{QStringLiteral("ready"), true},
             {QStringLiteral("stitches"), static_cast<qulonglong>(stats.stitches)},
             {QStringLiteral("jumps"), static_cast<qulonglong>(stats.jumps)},
@@ -419,13 +420,14 @@ QVariantMap AnalysisController::statistics() const {
             {QStringLiteral("text"),
              QStringLiteral("Points : %1\nSauts : %2\nCoupes : %3\nChangements de couleur : %4\n"
                             "Dimensions : %5 × %6 mm\nFil cousu estimé : %7 m")
-                 .arg(stats.stitches)
-                 .arg(stats.jumps)
-                 .arg(stats.trims)
-                 .arg(stats.color_changes)
-                 .arg(widthMm, 0, 'f', 1)
-                 .arg(heightMm, 0, 'f', 1)
-                 .arg(threadM, 0, 'f', 2)}};
+                 // Format local (« 256 673 », « 421,4 »), comme la barre d'état.
+                 .arg(QLocale().toString(static_cast<qulonglong>(stats.stitches)))
+                 .arg(QLocale().toString(static_cast<qulonglong>(stats.jumps)))
+                 .arg(QLocale().toString(static_cast<qulonglong>(stats.trims)))
+                 .arg(QLocale().toString(static_cast<qulonglong>(stats.color_changes)))
+                 .arg(QLocale().toString(widthMm, 'f', 1))
+                 .arg(QLocale().toString(heightMm, 'f', 1))
+                 .arg(QLocale().toString(threadM, 'f', 1))}};
 }
 
 bool AnalysisController::fidelityStale() const {

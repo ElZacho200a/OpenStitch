@@ -65,13 +65,23 @@ public:
 
     Q_INVOKABLE bool moveRailNode(const QString& side, int node, double xMm, double yMm);
     Q_INVOKABLE bool insertRailNode(const QString& side, int segment, double t);
+    Q_INVOKABLE bool removeRailNode(const QString& side, int node);
+    // {x, y} du nœud (mm modèle), vide si inconnu.
+    Q_INVOKABLE [[nodiscard]] QVariantMap railNodePosition(const QString& side, int node) const;
+    // Pourquoi l'objet ne se modifie pas (objet ou calque verrouillé) ; vide s'il est libre.
+    [[nodiscard]] QString lockedReason() const;
     Q_INVOKABLE bool addRung(int index, double ax, double ay, double bx, double by);
     Q_INVOKABLE bool insertRungBetween(int index);
     Q_INVOKABLE bool moveRung(int index, double ax, double ay, double bx, double by);
     Q_INVOKABLE bool removeRung(int index);
-    // Suggestions du moteur : -1 si aucune.
-    Q_INVOKABLE [[nodiscard]] int widestGap() const;
-    Q_INVOKABLE [[nodiscard]] int redundantRungIndex() const;
+    // Suggestions du moteur : -1 si aucune. Propriétés : le panneau les LIT (une fonction lue sans
+    // parenthèses en QML vaut NaN : un bouton restait grisé, l'autre visait toujours le premier
+    // vide).
+    Q_PROPERTY(int widestGap READ widestGap NOTIFY changed)
+    Q_PROPERTY(int redundantRungIndex READ redundantRungIndex NOTIFY changed)
+public:
+    [[nodiscard]] int widestGap() const { return widestGap_; }
+    [[nodiscard]] int redundantRungIndex() const { return redundantRung_; }
     // Guides de direction et lignes de rupture du remplissage sélectionné (-1 : pas directionnel).
     // `points` : [{x, y}] en mm modèle ; un tatami est converti au premier tracé (même étape).
     Q_PROPERTY(int guideCount READ guideCount NOTIFY changed)
@@ -115,8 +125,12 @@ public:
     Q_INVOKABLE [[nodiscard]] int directionalBarAt(double xMm, double yMm,
                                                    double toleranceMm) const;
     Q_INVOKABLE bool addDirectionalBar(double ax, double ay, double bx, double by);
-    // Affiche les traversées du calcul actuel comme barreaux automatiques éditables.
-    Q_INVOKABLE bool proposeDirectionalBars();
+    // Affiche les traversées du calcul actuel comme barreaux automatiques éditables ; `replace` :
+    // à la place des barreaux existants.
+    Q_INVOKABLE bool proposeDirectionalBars(bool replace = false);
+    Q_INVOKABLE bool clearDirectionalBars();
+    // Glisse un barreau entier : même angle, extrémités reposées sur les bords.
+    Q_INVOKABLE bool moveDirectionalBar(int id, double dxMm, double dyMm);
     Q_INVOKABLE bool moveDirectionalBarEnd(int id, bool sideB, double xMm, double yMm);
     Q_INVOKABLE bool reverseDirectionalBar(int id);
     Q_INVOKABLE bool toggleDirectionalBarTerminal(int id);
@@ -128,7 +142,9 @@ signals:
 private:
     void refresh();
     bool report(const ServiceResult& result, const QString& success);
+    bool reportRail(const ServiceResult& result, const QString& success);
     bool refuse(const QString& why);
+    bool refuseLocked();
     [[nodiscard]] static std::optional<RailSide> sideOf(const QString& side);
 
     StudioController& studio_;
@@ -142,6 +158,8 @@ private:
     int breaks_{-1};
     bool canGuideFill_{false};
     int dirBars_{0};
+    int widestGap_{-1};
+    int redundantRung_{-1};
     std::optional<document::AutoSatinStrategy> autoStrategy_;
     bool hasGuidedPath_{false};
     SatinDiagnosis diagnosis_;

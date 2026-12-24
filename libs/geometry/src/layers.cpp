@@ -58,6 +58,45 @@ Box box_of(const PathSet& set) {
     return box_of(set.outer); // les trous sont à l'intérieur de l'extérieur
 }
 
+// Largeur sous laquelle une partie visible n'est qu'un écart d'arrondi entre deux bords communs.
+constexpr Micrometers kSliverWidth{100};
+
+// Garde de `piece` (calque découpé avec recouvrement) ce qui touche une partie réellement visible
+// de `layer`. Sans cela, un calque caché dont le bord suit celui du dessus laisse tout du long un
+// liseré de la largeur du recouvrement, cousu dans la mauvaise couleur.
+Result<std::vector<PathSet>> keep_near_visible(const PathSet& layer, std::vector<PathSet> piece,
+                                               const std::vector<PathSet>& above,
+                                               Micrometers overlap) {
+    auto seen = difference_polygons({layer}, above);
+    if (!seen) {
+        return std::unexpected(seen.error());
+    }
+    const Micrometers half{kSliverWidth.value / 2};
+    std::vector<PathSet> reach;
+    for (const auto& part : *seen) {
+        auto core = inset_path_set(part, half);
+        if (!core) {
+            return std::unexpected(core.error());
+        }
+        for (const auto& c : *core) {
+            auto grown =
+                inset_path_set(c, Micrometers{-(half.value + overlap.value + kSliverWidth.value)});
+            if (!grown) {
+                return std::unexpected(grown.error());
+            }
+            reach.insert(reach.end(), grown->begin(), grown->end());
+        }
+    }
+    if (reach.empty()) {
+        return std::vector<PathSet>{};
+    }
+    auto merged = union_polygons(reach);
+    if (!merged) {
+        return std::unexpected(merged.error());
+    }
+    return intersect_polygons(piece, *merged);
+}
+
 } // namespace
 
 Result<std::vector<std::vector<PathSet>>> flatten_layers(const std::vector<PathSet>& layers,
@@ -66,6 +105,7 @@ Result<std::vector<std::vector<PathSet>>> flatten_layers(const std::vector<PathS
     // Union (érodée de `overlap`) des calques déjà traités, c'est-à-dire de tout ce qui est
     // au-dessus du calque courant ; parcours du haut vers le bas.
     std::vector<PathSet> covered;
+    std::vector<PathSet> above; // les mêmes, bord exact ; seulement utile avec un recouvrement
     Box coveredBox;
     for (std::size_t k = layers.size(); k-- > 0;) {
         const PathSet& layer = layers[k];
@@ -74,6 +114,12 @@ Result<std::vector<std::vector<PathSet>>> flatten_layers(const std::vector<PathS
             auto cut = difference_polygons({layer}, covered);
             if (!cut) {
                 return std::unexpected(cut.error());
+            }
+            if (options.overlap.value > 0) {
+                cut = keep_near_visible(layer, std::move(*cut), above, options.overlap);
+                if (!cut) {
+                    return std::unexpected(cut.error());
+                }
             }
             visible[k] = std::move(*cut);
         } else {
@@ -92,6 +138,12 @@ Result<std::vector<std::vector<PathSet>>> flatten_layers(const std::vector<PathS
                 return std::unexpected(shrunk.error());
             }
             cover = std::move(*shrunk);
+            above.push_back(layer);
+            auto merged = union_polygons(above);
+            if (!merged) {
+                return std::unexpected(merged.error());
+            }
+            above = std::move(*merged);
         } else {
             cover = {layer};
         }

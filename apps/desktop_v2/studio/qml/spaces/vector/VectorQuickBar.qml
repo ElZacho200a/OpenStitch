@@ -34,8 +34,9 @@ StudioCard {
         spacing: 2
         Text {
             objectName: "vectorQuickCount"
-            text: bar.nodeMode ? qsTr("%1 nœud(s)").arg(bar.toolCtl.selectedNodeCount)
-                               : qsTr("%1 forme(s)").arg(bar.count)
+            text: bar.nodeMode ? (bar.toolCtl.selectedNodeCount <= 1 ? qsTr("%1 nœud") : qsTr("%1 nœuds"))
+                                     .arg(bar.toolCtl.selectedNodeCount)
+                               : (bar.count <= 1 ? qsTr("%1 forme") : qsTr("%1 formes")).arg(bar.count)
             color: Theme.muted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize

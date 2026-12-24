@@ -30,10 +30,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from backend import BackendError, Backend, Context, PredictRequest
+from backend import BackendError, Backend, Cancelled, Context, PredictRequest
 from common import pick_device, sha256_file
-from fidelity import fidelity
-from svg_layers import SvgError, crop_to_image, extract_svg, label_svg, repair_truncated_svg
+from fidelity import border_color, fidelity, on_background
+from hiding_shapes import drop_hiding_shapes
+from svg_layers import SvgError, crop_to_image, extract_svg, is_looping, label_svg, repair_truncated_svg
 
 CANVAS = 2048
 PAD_GRAY = (127, 127, 127)
@@ -41,6 +42,7 @@ PROMPT = "<image> SVG:"
 ARTIFACT_SVG = "unlimited_svg_view.svg"
 PREVIEW_FILE = "unlimited_svg_progress.png"
 PREVIEW_CANVAS = 512   # apercu progressif : rendu reduit, quelques dizaines de ms
+LOOP_EVERY = 256       # jetons entre deux controles de boucle
 PREVIEW_EVERY = 1536   # jetons entre deux apercus (~25 s a 66 jetons/s)
 # Part de l'image mal redessinee au-dela de laquelle le dessin est signale peu fidele. Mesure du
 # 2026-12-15 : lampe a aplats 0,6-2,5 %, lapin au pelage realiste (dessin rate) 22-25 %.
@@ -152,16 +154,21 @@ class UnlimitedSvgBackend(Backend):
             return
         if not self.vllm_start:
             raise BackendError("BACKEND_UNAVAILABLE", f"serveur vLLM injoignable : {self.vllm_url}")
-        ctx.progress("loading_model")
+        ctx.progress("starting_server")   # plusieurs minutes : l'interface le dit
         # Detache : le serveur survit au worker (relance ~1-2 min evitee aux analyses suivantes).
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(self.vllm_start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=flags)
+        server = subprocess.Popen(self.vllm_start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, creationflags=flags)
         deadline = time.monotonic() + self.vllm_start_timeout
         while time.monotonic() < deadline:
             ctx.check_cancelled()
             if self._vllm_alive():
                 return
+            # Sortie en erreur : inutile d'attendre le delai entier. Une sortie 0 est normale, le
+            # script rend la main quand un autre lancement charge deja le modele.
+            if server.poll():
+                raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM s'est arrete au demarrage",
+                                   f"code {server.returncode}, commande : {' '.join(self.vllm_start)}")
             time.sleep(2)
         raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM n'a pas demarre a temps",
                            f"{self.vllm_start_timeout} s, commande : {' '.join(self.vllm_start)}")
@@ -191,6 +198,9 @@ class UnlimitedSvgBackend(Backend):
                     for choice in chunk.get("choices", []):
                         parts.append((choice.get("delta") or {}).get("content") or "")
                     count += 1
+                    # Boucle : tout ce qui suit serait le meme motif, jusqu'au plafond (minutes perdues).
+                    if count % LOOP_EVERY == 0 and is_looping("".join(parts[-1300:])):
+                        break  # fermer le flux arrete aussi la generation cote vLLM
                     if on_partial is not None and count % PREVIEW_EVERY == 0:
                         on_partial("".join(parts), min(0.95, count / max_tokens))
                     elif count % 256 == 0:
@@ -305,6 +315,8 @@ class UnlimitedSvgBackend(Backend):
         sw, sh = rgba.size
         flat = Image.new("RGB", rgba.size, (255, 255, 255))
         flat.paste(rgba, mask=rgba.getchannel("A"))
+        # Ce que le modele ne dessine pas est le fond de l'image (le tissu), pas du noir.
+        paper = border_color(flat)
         bx, by, bw, bh = pad_box(sw, sh)
         canvas = Image.new("RGB", (CANVAS, CANVAS), PAD_GRAY)
         canvas.paste(flat.resize((bw, bh), Image.Resampling.BICUBIC), (bx, by))
@@ -322,7 +334,7 @@ class UnlimitedSvgBackend(Backend):
                                                       height=PREVIEW_CANVAS))
                     k = PREVIEW_CANVAS / CANVAS
                     box = (round(bx * k), round(by * k), round((bx + bw) * k), round((by + bh) * k))
-                    Image.open(io.BytesIO(png)).convert("RGB").crop(box).save(job / PREVIEW_FILE)
+                    on_background(Image.open(io.BytesIO(png)), paper).crop(box).save(job / PREVIEW_FILE)
                     ctx.progress("generating_svg", fraction, PREVIEW_FILE)
                 except (SvgError, OSError, ValueError):
                     ctx.progress("generating_svg", fraction)  # SVG pas encore exploitable
@@ -344,9 +356,26 @@ class UnlimitedSvgBackend(Backend):
                 svg = repair_truncated_svg(raw)
             except SvgError as exc:
                 raise BackendError("INFERENCE_FAILED", str(exc), "sortie brute : unlimited_svg_raw.txt") from exc
-            warnings.append(f"SVG coupe a {max_tokens} jetons : formes completes gardees, les derniers "
-                            "details du premier plan peuvent manquer (augmenter --max-new-tokens)")
-        (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")
+            if is_looping(raw):
+                warnings.append("le modele s'est mis a repeter le meme motif : dessin arrete la, les derniers "
+                                "details du premier plan peuvent manquer")
+            else:
+                warnings.append(f"SVG coupe a {max_tokens} jetons : formes completes gardees, les derniers "
+                                "details du premier plan peuvent manquer (augmenter --max-new-tokens)")
+        def render(text: str, side: int) -> bytes:
+            return bytes(resvg_py.svg_to_bytes(svg_string=text, width=side, height=side))
+
+        (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")  # sortie du modele, telle quelle
+        ctx.progress("checking_drawing", 0.95)
+        try:
+            svg, hiding = drop_hiding_shapes(svg, flat, (bx, by, bw, bh), CANVAS, paper, render,
+                                             ctx.check_cancelled)
+        except Cancelled:
+            raise
+        except Exception:   # resvg leve des types variables : le controle plus bas donnera l'erreur claire
+            hiding = 0
+        if hiding:
+            warnings.append(f"{hiding} formes retirees : elles cachaient une partie juste du dessin")
         # Artefact vectoriel : la vue recadree sur l'image, pour un import direct en objets.
         (job / ARTIFACT_SVG).write_text(crop_to_image(svg, (bx, by, bw, bh), CANVAS, (sw, sh)),
                                         encoding="utf-8")
@@ -358,7 +387,7 @@ class UnlimitedSvgBackend(Backend):
             preview = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=CANVAS, height=CANVAS))
         except Exception as exc:  # resvg leve des erreurs de types variables
             raise BackendError("INFERENCE_FAILED", "rendu du SVG impossible", str(exc)) from exc
-        drawing = Image.open(io.BytesIO(preview)).convert("RGB").crop((bx, by, bx + bw, by + bh)).resize(
+        drawing = on_background(Image.open(io.BytesIO(preview)), paper).crop((bx, by, bx + bw, by + bh)).resize(
             (sw, sh), Image.Resampling.LANCZOS)
         drawing.save(job / "unlimited_svg_preview.png")
         # Le modele peut redessiner tout autre chose : son rendu est compare a la source.

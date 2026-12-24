@@ -42,6 +42,9 @@ QString fromUtf8(const std::string& text) {
 }
 
 constexpr auto kAiSettingsKey = "ai/backendsFile";
+// Nom des objets du dessin IA, suivi d'un numéro : court, pour que le numéro reste lisible dans la
+// liste des objets.
+constexpr auto kAiDrawingName = "Dessin IA";
 
 // Fichier de backends effectif : celui des réglages du Studio, sinon OPENSTITCH_AI_BACKENDS.
 std::filesystem::path effectiveBackendsFile(const QString& chosen) {
@@ -50,6 +53,26 @@ std::filesystem::path effectiveBackendsFile(const QString& chosen) {
         return std::filesystem::path(trimmed.toStdWString());
     }
     return std::filesystem::path(ai_segmentation::backend_settings_env_path());
+}
+
+// Objets de broderie que le dessin IA de l'image active remplace : ceux nés de ses régions, et le
+// dessin IA précédent (reconnu à son nom : renommé, il est gardé). Un objet verrouillé ou dessiné
+// à la main n'en fait jamais partie.
+std::vector<ObjectId> aiReplacedObjects(const document::Project& project) {
+    std::vector<ObjectId> out;
+    for (const auto& object : project.embroidery_objects) {
+        const auto* shape = project.findObject(object.source_vector);
+        if (shape == nullptr || project.shapeEditLocked(shape->id)) {
+            continue;
+        }
+        const bool previousDrawing = !shape->source_region &&
+                                     shape->calque == project.active_calque &&
+                                     shape->name.rfind(std::string(kAiDrawingName) + " ", 0) == 0;
+        if (project.fromActiveImage(*shape) || previousDrawing) {
+            out.push_back(object.id);
+        }
+    }
+    return out;
 }
 
 QString errorText(const Error& error) {
@@ -246,10 +269,8 @@ ImageController::ImageController(StudioController& studio, QObject* parent)
             if (info.id != aiRunTask_) {
                 continue;
             }
-            const auto base = tr("Segmentation par IA");
-            setBusy(true, info.total > 0
-                              ? tr("%1 — %2 %").arg(base).arg(info.done * 100 / info.total)
-                              : tr("%1 — préparation du modèle").arg(base));
+            setBusy(true, aiProgressLabel(aiStage_, aiStageClock_.elapsed() / 1000, info.done,
+                                          info.total));
         }
     });
     token_ = studio_.session().subscribe([this](ChangeKind kind) {
@@ -922,6 +943,7 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     // autres, et tout échec de l'import, retombent sur les régions.
     const bool toVectors =
         options.value(QStringLiteral("destination")).toString() == QLatin1String("vectors");
+    request.keep_poor_drawing = toVectors;
     const double mmPerPx = snapshot->imageSource().mm_per_px.value;
     const int maxThreads =
         std::clamp(static_cast<int>(numberOr(options, "max_threads", 12)), 0, 256);
@@ -931,7 +953,22 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     emit aiChanged();
     setBusy(true, label);
     if (!classicalOnly) {
+        aiStage_.clear();
+        aiStageClock_.start();
         aiProgressTimer_.start();
+        request.on_stage = [this](std::string stage) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, stage = QString::fromStdString(stage)] {
+                    if (aiRunTask_ == 0 || stage == aiStage_) {
+                        return; // analyse finie ou annulée : message en retard
+                    }
+                    aiStage_ = stage;
+                    aiStageClock_.restart();
+                    emit aiPreviewChanged();
+                },
+                Qt::QueuedConnection);
+        };
         // Aperçu progressif : écrit dans un fichier temporaire propre à chaque image reçue (le
         // nom change, QML ne garde pas une ancienne version en cache), sur le fil de l'interface.
         request.on_preview = [this](std::vector<std::uint8_t> png) {
@@ -965,6 +1002,7 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
          maxThreads](Result<desktop_v2::AiSegmentationOutcome>&& result) {
             aiProgressTimer_.stop();
             aiRunTask_ = 0;
+            aiStage_.clear();
             aiPreview_.clear();
             emit aiPreviewChanged();
             aiBusy_ = false;
@@ -990,6 +1028,12 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
             if (toVectors && !outcome.svg_layers.empty()) {
                 vectorRefusal = importAiDrawing(outcome, mmPerPx, maxThreads);
                 if (vectorRefusal.isEmpty()) {
+                    return;
+                }
+                if (outcome.approximate) { // un dessin raté ne devient jamais des régions
+                    setMessage(tr("Dessin IA impossible à importer (%1) : le document est intact.")
+                                   .arg(vectorRefusal),
+                               true);
                     return;
                 }
             }
@@ -1047,11 +1091,19 @@ QString ImageController::importAiDrawing(const desktop_v2::AiSegmentationOutcome
                    // Les nuances d'un même aplat (dégradés du modèle) deviennent un seul fil.
                    {QStringLiteral("merge_distance"), 3.0},
                    {QStringLiteral("max_colors"), maxThreads},
-                   {QStringLiteral("name"), fromUtf8(outcome.engine_label)}};
-    const QJsonObject batch{{QStringLiteral("schema"), QStringLiteral("openstitch.batch/1")},
-                            {QStringLiteral("operations"), QJsonArray{op}}};
+                   {QStringLiteral("name"), QString::fromLatin1(kAiDrawingName)}};
     auto& session = studio_.session();
-    const auto before = session.project().vector_objects.size();
+    const auto replaced = aiReplacedObjects(session.project());
+    QJsonArray operations;
+    for (const ObjectId id : replaced) {
+        operations.append(QJsonObject{{QStringLiteral("op"), QStringLiteral("remove_object")},
+                                      {QStringLiteral("object"), static_cast<qint64>(id.value)},
+                                      {QStringLiteral("with_source"), true}});
+    }
+    operations.append(op);
+    const QJsonObject batch{{QStringLiteral("schema"), QStringLiteral("openstitch.batch/1")},
+                            {QStringLiteral("operations"), operations}};
+    const auto kept = session.project().embroidery_objects.size() - replaced.size();
     const auto applied =
         session.applyBatch(QJsonDocument(batch).toJson(QJsonDocument::Compact).toStdString(),
                            "Importer le dessin IA en objets");
@@ -1060,17 +1112,48 @@ QString ImageController::importAiDrawing(const desktop_v2::AiSegmentationOutcome
         const auto& r = applied.report;
         return r.error_message.empty() ? tr("import refusé") : fromUtf8(r.error_message);
     }
-    const auto created = session.project().vector_objects.size() - before;
-    QString text = tr("%1 : dessin importé en %2 objets vectoriels colorés, formes superposées "
-                      "découpées (Ctrl+Z pour annuler).")
-                       .arg(fromUtf8(outcome.engine_label))
-                       .arg(static_cast<int>(created));
-    if (!outcome.notice.empty()) {
-        text = fromUtf8(outcome.notice) + QStringLiteral(" ") + text;
+    const auto created = session.project().embroidery_objects.size() - kept;
+    QString text = created > 1 ? tr("Dessin importé : %1 objets.").arg(created)
+                               : tr("Dessin importé : 1 objet.");
+    if (!replaced.empty()) {
+        text += QLatin1Char(' ') +
+                (replaced.size() > 1
+                     ? tr("Il remplace les %1 objets déjà tirés de l'image.").arg(replaced.size())
+                     : tr("Il remplace l'objet déjà tiré de l'image."));
+    }
+    if (kept > 0) {
+        text += QLatin1Char(' ') + (kept > 1 ? tr("%1 autres objets sont gardés.").arg(kept)
+                                             : tr("Un autre objet est gardé."));
+    }
+    text += QLatin1Char(' ') + tr("Ctrl+Z pour annuler.");
+    if (!outcome.approximate_notice.empty()) {
+        text = fromUtf8(outcome.approximate_notice) + QLatin1Char(' ') + text;
     }
     setMessage(text, false);
     emit aiDrawingImported(static_cast<int>(created));
     return {};
+}
+
+QString ImageController::aiProgressLabel(const QString& stage, qint64 seconds, std::size_t done,
+                                         std::size_t total) {
+    const auto base = tr("Segmentation par IA");
+    if (total > 0) {
+        return tr("%1 — %2 %").arg(base).arg(done * 100 / total);
+    }
+    const auto what = stage == QLatin1String("starting_server") ? tr("démarrage du moteur")
+                                                                : tr("préparation du modèle");
+    return QStringLiteral("%1 — %2, %3:%4")
+        .arg(base, what)
+        .arg(seconds / 60)
+        .arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString ImageController::aiHint() const {
+    return aiStage_ == QLatin1String("starting_server")
+               ? tr("Le premier lancement prend environ 3 minutes : le moteur charge son modèle. "
+                    "Les analyses suivantes démarrent tout de suite. Ne modifiez pas le projet en "
+                    "attendant : le résultat serait refusé.")
+               : QString();
 }
 
 void ImageController::cancelTask() {
@@ -1080,6 +1163,10 @@ void ImageController::cancelTask() {
             *id = 0;
         }
     }
+    aiProgressTimer_.stop();
+    aiStage_.clear();
+    aiPreview_.clear();
+    emit aiPreviewChanged();
     aiBusy_ = false;
     setBusy(false);
     emit aiChanged();

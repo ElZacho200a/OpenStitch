@@ -209,7 +209,7 @@ ColumnLayout {
             onHoveredChanged: if (panel.canvas) panel.canvas.previewObject(hovered ? modelData.id : "")
             focusPolicy: Qt.StrongFocus
             Accessible.name: modelData.label
-            Accessible.description: modelData.type
+            Accessible.description: modelData.typeLabel || modelData.type
             Accessible.selected: objectRow.selected
             onClicked: studio.selectObject(modelData.id, false)
 
@@ -248,7 +248,7 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         text: objectRow.modelData.label
-                              + (panel.compactRows ? "  ·  " + objectRow.modelData.type : "")
+                              + (panel.compactRows ? "  ·  " + (objectRow.modelData.typeLabel || objectRow.modelData.type) : "")
                         color: objectRow.selected ? Theme.foreground : Theme.muted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.bodySize
@@ -258,7 +258,7 @@ ColumnLayout {
                         objectName: "objectSubtitle"
                         visible: !panel.compactRows
                         Layout.fillWidth: true
-                        text: objectRow.modelData.type
+                        text: (objectRow.modelData.typeLabel || objectRow.modelData.type)
                               + (objectRow.modelData.visible ? "" : qsTr(" · masqué"))
                               + (objectRow.source && objectRow.source.found && objectRow.source.label !== ""
                                  ? qsTr(" · forme « %1 »").arg(objectRow.source.label) : "")

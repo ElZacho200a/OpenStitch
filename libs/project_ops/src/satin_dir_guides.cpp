@@ -196,8 +196,8 @@ Result<AutoSatinGuide> make_satin_dir_bar(Vec2um edge_a, Vec2um edge_b, std::uin
                                           document::GuideOrigin origin, bool terminal) {
     if (distance(edge_a, edge_b) < static_cast<double>(kMinGuideBarLength.value)) {
         return fail_coded(ErrorCategory::UserInput, "E_SATIN_DIR_GUIDE_DEGENERATE",
-                          "Le guide directionnel est trop court (moins de 0,1 mm).",
-                          "Tracer le guide d'un bord de la forme à l'autre.");
+                          "Le barreau est trop court (moins de 0,1 mm).",
+                          "Tracer le barreau d'un bord de la forme à l'autre.");
     }
     AutoSatinGuide guide;
     guide.anchor = edge_a;
@@ -340,27 +340,25 @@ validate_satin_dir_guides(const AutoSatinParams& params,
         const Vec2um a = g.anchor;
         const Vec2um b = *g.bar_end;
         if (!g.id) {
-            add(SatinDirGuideIssueCode::MissingId, i, std::nullopt, a,
-                "Guide directionnel sans identifiant.");
+            add(SatinDirGuideIssueCode::MissingId, i, std::nullopt, a, "Barreau sans identifiant.");
         }
         if (distance(a, b) < static_cast<double>(kMinGuideBarLength.value)) {
             add(SatinDirGuideIssueCode::Degenerate, i, std::nullopt, a,
-                "Guide directionnel trop court (moins de 0,1 mm).");
+                "Barreau trop court (moins de 0,1 mm).");
             continue;
         }
         double delta = std::abs(wrap_half_turn(g.angle.radians) - bar_direction(a, b));
         delta = std::min(delta, std::numbers::pi - delta);
         if (!g.absolute || !g.path.empty() || delta > kAngleEpsilon) {
             add(SatinDirGuideIssueCode::Inconsistent, i, std::nullopt, a,
-                "Angle du guide en désaccord avec ses extrémités.");
+                "Angle du barreau en désaccord avec ses extrémités.");
         }
         for (std::size_t j = 0; j < i; ++j) {
             const AutoSatinGuide& o = guides[j];
             if (o.bar_end && segments_cross(a, b, o.anchor, *o.bar_end)) {
                 const Vec2um mid{Micrometers{(a.x.value + b.x.value) / 2},
                                  Micrometers{(a.y.value + b.y.value) / 2}};
-                add(SatinDirGuideIssueCode::Crossing, i, j, mid,
-                    "Deux guides directionnels se croisent.");
+                add(SatinDirGuideIssueCode::Crossing, i, j, mid, "Deux barreaux se croisent.");
             }
         }
         if (region.empty()) {
@@ -371,12 +369,12 @@ validate_satin_dir_guides(const AutoSatinParams& params,
         bool on_edge = true;
         if (na.distance > tolerance) {
             add(SatinDirGuideIssueCode::OffEdge, i, std::nullopt, a,
-                "L'extrémité A du guide n'est pas sur un bord de la forme.");
+                "L'extrémité A du barreau n'est pas sur un bord de la forme.");
             on_edge = false;
         }
         if (nb.distance > tolerance) {
             add(SatinDirGuideIssueCode::OffEdge, i, std::nullopt, b,
-                "L'extrémité B du guide n'est pas sur un bord de la forme.");
+                "L'extrémité B du barreau n'est pas sur un bord de la forme.");
             on_edge = false;
         }
         if (!on_edge) {
@@ -384,14 +382,14 @@ validate_satin_dir_guides(const AutoSatinParams& params,
         }
         if (na.piece != nb.piece) {
             add(SatinDirGuideIssueCode::SplitRegion, i, std::nullopt, a,
-                "Les extrémités du guide sont sur deux morceaux différents de la forme.");
+                "Les extrémités du barreau sont sur deux morceaux différents de la forme.");
             continue;
         }
         if (bar_leaves_piece(pieces[na.piece], a, b, tolerance)) {
             const Vec2um mid{Micrometers{(a.x.value + b.x.value) / 2},
                              Micrometers{(a.y.value + b.y.value) / 2}};
             add(SatinDirGuideIssueCode::OutsideRegion, i, std::nullopt, mid,
-                "Le guide traverse un vide ou sort de la forme.");
+                "Le barreau traverse un vide ou sort de la forme.");
         }
     }
     std::stable_sort(issues.begin(), issues.end(), [](const auto& l, const auto& r) {

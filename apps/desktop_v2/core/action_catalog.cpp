@@ -410,6 +410,8 @@ std::vector<ActionDef> makeCatalog() {
                                  {"parallel_sweep", "Balayage parallèle"},
                                  {"medial_axis", "Axe médian"},
                                  {"guided_satin", "Satin guidé"}})};
+        // Le moteur choisit la méthode ; seuls les outils qui en imposent une la passent.
+        a.fields.back().internal = true;
         a.build = [](const Values& v, const ActionContext& c, std::string&) {
             return perObject(c, "auto_satin",
                              R"(,"spacing_mm":)" + num(number(v, "spacing_mm")) +

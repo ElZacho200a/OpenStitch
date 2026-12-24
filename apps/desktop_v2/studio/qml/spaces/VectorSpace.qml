@@ -86,59 +86,29 @@ Item {
         anchors.margins: Theme.gap
         spacing: Theme.gap
 
-        StudioCard {
+        // Fenêtre basse : le rail défile dans sa carte au lieu de déborder sur la barre d'état.
+        ToolRailCard {
             objectName: "vectorRailCard"
+            scrollObjectName: "vectorRailScroll"
             Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: Theme.controlHeight + 16
-            Layout.preferredHeight: Math.min(vectorRail.implicitHeight + 16, root.height - 2 * Theme.gap)
-            // Fenêtre basse : le rail défile dans sa carte au lieu de déborder sur la barre d'état.
-            Flickable {
-                objectName: "vectorRailScroll"
-                anchors.fill: parent
-                anchors.topMargin: 8
-                anchors.bottomMargin: 8
-                clip: true
-                contentWidth: width
-                contentHeight: vectorRail.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                interactive: contentHeight > height
-                Controls.ScrollBar.vertical: StudioScrollBar {
-                    policy: vectorRailScroll.interactive ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
-                }
-                id: vectorRailScroll
-                ToolRail {
-                    id: vectorRail
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: root.height < 620 ? 2 : 6
-                    canvas: spaceCanvas
-                    workspaceActive: root.active
-                }
+            Layout.preferredWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
+            availableHeight: root.height - 2 * Theme.gap
+            ToolRail {
+                id: vectorRail
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: root.height < 620 ? 2 : 6
+                canvas: spaceCanvas
+                workspaceActive: root.active
             }
         }
 
+        // Le canevas commence au même niveau que dans les autres espaces : l'ancien bandeau
+        // « FORMES VECTORIELLES · n forme(s) » répétait l'onglet actif et le panneau Vecteurs.
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    SectionLabel { text: qsTr("FORMES VECTORIELLES") }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        objectName: "vectorHeaderCount"
-                        text: root.stage ? root.stage.stageDetail : ""
-                        color: Theme.faint
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.smallSize
-                    }
-                }
-            }
 
             Item {
                 id: viewport
@@ -188,9 +158,13 @@ Item {
                 }
 
                 VectorQuickBar {
-                    anchors.top: parent.top
-                    anchors.topMargin: 8
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    // Centrée si possible, sinon décalée à gauche de la barre Réaliste/Vue/Fils ;
+                    // faute de place, elle passe dessous (VEC-031 : elle la recouvrait).
+                    readonly property real freeRight: parent.width - vectorViewHub.toolbarWidth - 16
+                    readonly property bool besideView: width + 8 <= freeRight
+                    x: besideView ? Math.max(8, Math.min((parent.width - width) / 2, freeRight - width))
+                                  : Math.max(8, (parent.width - width) / 2)
+                    y: besideView ? 8 : vectorViewHub.toolbarHeight + 16
                     spaceActive: root.active
                     z: 5
                 }
@@ -222,8 +196,7 @@ Item {
                 }
 
                 ViewPanel {
-
-
+                    id: vectorViewHub
                     active: root.active
                     objectName: "viewHub"
                     anchors.fill: parent
@@ -310,9 +283,9 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: parent.shape.id === undefined
-                              ? qsTr("Cliquez une forme pour voir son origine.")
+                              ? qsTr("Aucune forme sélectionnée")
                               : (parent.shape.name.length > 0 ? parent.shape.name : qsTr("Forme"))
-                                + qsTr(" · %1 nœud(s)").arg(parent.shape.nodes)
+                                + (parent.shape.nodes > 1 ? qsTr(" · %1 nœuds") : qsTr(" · %1 nœud")).arg(parent.shape.nodes)
                         elide: Text.ElideRight
                         color: Theme.muted
                         font.family: Theme.fontFamily
@@ -322,6 +295,8 @@ Item {
                         objectName: "vectorCompactOriginButton"
                         text: qsTr("Origine")
                         implicitHeight: 28
+                        // Sans forme sélectionnée, le bouton n'a rien à montrer : il laisse la ligne au texte.
+                        visible: parent.shape.id !== undefined
                         tooltip: qsTr("Ouvre l'espace Segmentation sur la région d'origine de la forme")
                         enabled: parent.shape.id !== undefined && parent.shape.hasSource === true
                                  && parent.shape.regionExists === true
@@ -375,7 +350,9 @@ Item {
 
                     LayerPanel {
                         objectName: "layerPanel"
-                        compactActions: root.height < 620
+                        // Actions de calque rares (journal d'usage : au plus quelques clics chacune) : toujours dans « Plus… »,
+                        // la liste des objets garde la hauteur.
+                        compactActions: true
                         shapeScope: true
                         Layout.fillWidth: true
                         Layout.fillHeight: true

@@ -61,6 +61,9 @@ class RegionController : public QObject {
     Q_PROPERTY(QVariantList warnings READ warnings NOTIFY warningsChanged)
     // Résumé court (« 3 régions écartées », « 1 avertissement »…) ; "" sans avertissement.
     Q_PROPERTY(QString warningSummary READ warningSummary NOTIFY warningsChanged)
+    // Préréglages de numérisation intégrés (autodigitize_presets.hpp), prêts pour `regenerate` :
+    // {name, max_colors, min_region_px, smoothing_radius_px}. Source unique pour le mode Simple.
+    Q_PROPERTY(QVariantList digitizePresets READ digitizePresets CONSTANT)
 public:
     RegionController(StudioController& studio, ImageController& images, QObject* parent = nullptr);
     ~RegionController() override;
@@ -92,6 +95,7 @@ public:
     void setSatinOptions(const QVariantMap& options) { studio_.setSatinOptions(options); }
     [[nodiscard]] QVariantList warnings() const { return warnings_; }
     [[nodiscard]] QString warningSummary() const;
+    [[nodiscard]] QVariantList digitizePresets() const;
     // Réglages réellement transmis au moteur par la dernière régénération lancée.
     [[nodiscard]] const project_ops::DigitizeSettings& lastDigitizeSettings() const {
         return lastDigitizeSettings_;
@@ -144,7 +148,7 @@ public:
     // une fusion) ; refuse si elle n'en a qu'une.
     Q_INVOKABLE QString splitSelected();
     Q_INVOKABLE QString deleteSelected();
-    Q_INVOKABLE QString cleanIslands(int minPixels);
+    Q_INVOKABLE QString cleanIslands(int maxPixels);
     Q_INVOKABLE QString fillHoles(int maxPixels);
     // Aperçu de la réduction de palette : {before, after, recolors, merges}.
     Q_INVOKABLE [[nodiscard]] QVariantMap previewReduction(int maxColors, double maxDistance,

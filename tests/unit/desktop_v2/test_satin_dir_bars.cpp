@@ -191,3 +191,66 @@ TEST_CASE("studio dir bars: refusals are explicit and never mutate", "[desktop_v
     CHECK(f.session.undoNames().size() == depth);
     CHECK(f.session.project().findEmbroidery(ObjectId{f.satin})->params == before);
 }
+
+// --- Audit 42 ----------------------------------------------------------------------------------
+
+TEST_CASE("studio dir bars: the first bar converts a fill in one step, a refusal keeps the fill",
+          "[desktop_v2][satin_dir][audit]") {
+    Fixture f;
+    const auto depth = f.session.undoNames().size();
+    const auto isTatami = [&] {
+        return f.session.project().findEmbroidery(ObjectId{f.tatami})->is_tatami();
+    };
+    CHECK_FALSE(addDirectionalBar(f.session, f.tatami, {5.0, 0.0}, {5.0, 0.05}).ok);
+    CHECK(isTatami());
+    CHECK(f.session.undoNames().size() == depth);
+    REQUIRE(addDirectionalBar(f.session, f.tatami, {5.0, 0.0}, {7.0, 4.0}).ok);
+    CHECK(f.session.undoNames().size() == depth + 1);
+    CHECK(directionalBars(f.session.project(), f.tatami).size() == 1);
+    REQUIRE(f.session.undo());
+    CHECK(isTatami());
+}
+
+TEST_CASE("studio dir bars: a dragged bar keeps its angle and both edges",
+          "[desktop_v2][satin_dir][audit]") {
+    Fixture f;
+    REQUIRE(addDirectionalBar(f.session, f.satin, {5.0, 0.0}, {7.0, 4.0}).ok);
+    const auto id = directionalBars(f.session.project(), f.satin).front().id;
+    const auto depth = f.session.undoNames().size();
+    REQUIRE(moveDirectionalBar(f.session, f.satin, id, {4.0, 0.7}).ok);
+    CHECK(f.session.undoNames().size() == depth + 1);
+    const auto bar = directionalBars(f.session.project(), f.satin).front();
+    CHECK(bar.a.y == Catch::Approx(0.0).margin(0.01));
+    CHECK(bar.b.y == Catch::Approx(4.0).margin(0.01));
+    CHECK(bar.b.x - bar.a.x == Catch::Approx(2.0).margin(0.02));
+    CHECK(directionalBarIssues(f.session.project(), f.satin).empty());
+    // Hors de la forme : refusé, rien ne bouge.
+    CHECK_FALSE(moveDirectionalBar(f.session, f.satin, id, {40.0, 0.0}).ok);
+    CHECK_FALSE(moveDirectionalBar(f.session, f.satin, 99U, {1.0, 0.0}).ok);
+    CHECK(f.session.undoNames().size() == depth + 1);
+}
+
+TEST_CASE("studio dir bars: clear and replace are single steps", "[desktop_v2][satin_dir][audit]") {
+    Fixture f;
+    const auto strategy = [&] {
+        return std::get<document::AutoSatinParams>(
+                   f.session.project().findEmbroidery(ObjectId{f.satin})->params)
+            .strategy;
+    };
+    CHECK_FALSE(clearDirectionalBars(f.session, f.satin).ok);
+    REQUIRE(addDirectionalBar(f.session, f.satin, {5.0, 0.0}, {7.0, 4.0}).ok);
+    REQUIRE(addDirectionalBar(f.session, f.satin, {12.0, 0.0}, {14.0, 4.0}).ok);
+    auto depth = f.session.undoNames().size();
+    CHECK_FALSE(proposeDirectionalBars(f.session, f.satin).ok); // sans remplacement : refusé
+    CHECK(f.session.undoNames().size() == depth);
+    REQUIRE(proposeDirectionalBars(f.session, f.satin, true).ok);
+    CHECK(f.session.undoNames().size() == depth + 1);
+    for (const auto& bar : directionalBars(f.session.project(), f.satin)) {
+        CHECK(bar.automatic);
+    }
+    depth = f.session.undoNames().size();
+    REQUIRE(clearDirectionalBars(f.session, f.satin).ok);
+    CHECK(f.session.undoNames().size() == depth + 1);
+    CHECK(directionalBars(f.session.project(), f.satin).empty());
+    CHECK(strategy() == document::AutoSatinStrategy::Skeleton);
+}

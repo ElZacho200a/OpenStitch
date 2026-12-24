@@ -24,7 +24,7 @@ namespace openstitch::desktop_v2 {
 
 namespace {
 
-constexpr double kIslandMaxDeltaE = 25.0; // un îlot ne fusionne que dans une couleur assez proche
+constexpr double kIslandCloseDeltaE = 25.0; // teinte assez proche pour primer sur la frontière
 
 [[nodiscard]] const segmentation::Segmentation* segmentationOf(const document::Project& p) {
     return p.imageSource().segmentation ? &*p.imageSource().segmentation : nullptr;
@@ -664,12 +664,30 @@ ServiceResult fillSmallHoles(DocumentSession& session, std::size_t maxPixels) {
     if (maxPixels == 0) {
         return {false, "La taille maximale doit être au moins un pixel."};
     }
-    auto plan = planSmallHoles(*seg, maxPixels);
-    if (plan.empty()) {
-        return {false, "Aucun petit trou fermé : le fond extérieur reste intact."};
+    auto plan = planSmallHoles(*seg, seg->labels.size());
+    const auto larger = std::stable_partition(
+        plan.begin(), plan.end(), [&](const HoleFix& h) { return h.pixels.size() <= maxPixels; });
+    std::string rest;
+    if (larger != plan.end()) {
+        const auto count = static_cast<std::size_t>(plan.end() - larger);
+        const auto smallest =
+            std::min_element(larger, plan.end(), [](const auto& a, const auto& b) {
+                return a.pixels.size() < b.pixels.size();
+            });
+        rest =
+            (count > 1 ? std::to_string(count) + " trous plus grands restent, le plus petit fait "
+                       : std::string("Un trou plus grand reste, il fait ")) +
+            std::to_string(smallest->pixels.size()) + " px.";
     }
+    plan.erase(larger, plan.end());
+    if (plan.empty()) {
+        return {false, "Aucun trou fermé de " + std::to_string(maxPixels) + " px ou moins. " +
+                           (rest.empty() ? "Le fond extérieur reste intact." : rest)};
+    }
+    const auto filled = plan.size();
     session.execute(std::make_unique<FillSmallHolesCommand>(std::move(plan)));
-    return {true, {}};
+    return {true, std::to_string(filled) + (filled > 1 ? " trous rebouchés." : " trou rebouché.") +
+                      (rest.empty() ? "" : " " + rest)};
 }
 
 ServiceResult paintRegionStroke(DocumentSession& session, std::uint64_t regionId,
@@ -766,23 +784,28 @@ ServiceResult paintRegionStroke(DocumentSession& session, std::uint64_t regionId
                       "(« Supprimer » les retire)."};
 }
 
-ServiceResult cleanSmallIslands(DocumentSession& session, std::size_t minPixels) {
+ServiceResult cleanSmallIslands(DocumentSession& session, std::size_t maxPixels) {
     const auto* seg = segmentationOf(session.project());
     if (seg == nullptr) {
         return noSegmentation();
     }
-    if (minPixels == 0) {
-        return {false, "Indiquez une taille minimale d'au moins 1 pixel."};
+    if (maxPixels == 0) {
+        return {false, "Indiquez une taille d'au moins 1 pixel."};
     }
     const auto regions = listRegions(session.project());
-    const bool hasSmall = std::any_of(regions.begin(), regions.end(),
-                                      [&](const RegionInfo& r) { return r.pixels < minPixels; });
-    if (!hasSmall) {
-        return {false, "Aucune région plus petite que cette taille : rien à nettoyer."};
+    const auto small = std::count_if(regions.begin(), regions.end(),
+                                     [&](const RegionInfo& r) { return r.pixels <= maxPixels; });
+    if (small == 0) {
+        return {false,
+                "Aucun îlot de " + std::to_string(maxPixels) + " px ou moins : rien à nettoyer."};
     }
-    session.execute(std::make_unique<commands::CleanIslandsCommand>(minPixels, std::nullopt,
-                                                                    kIslandMaxDeltaE, 0.0));
-    return {true, {}};
+    if (static_cast<std::size_t>(small) == regions.size()) {
+        return {false, "Toutes les régions font " + std::to_string(maxPixels) +
+                           " px ou moins : baissez la taille pour garder le motif."};
+    }
+    session.execute(commands::CleanIslandsCommand::all(maxPixels + 1, kIslandCloseDeltaE));
+    const auto cleaned = regions.size() - listRegions(session.project()).size();
+    return {true, std::to_string(cleaned) + (cleaned > 1 ? " îlots nettoyés." : " îlot nettoyé.")};
 }
 
 Result<Regeneration> regenerateObjects(std::shared_ptr<const document::Project> project,

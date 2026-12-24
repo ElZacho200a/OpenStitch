@@ -24,9 +24,9 @@ CanvasToolRail {
         { id: "text", icon: "text", label: qsTr("Texte"), shortcut: "T", group: "gestes" }
     ] : [], rail.digitizeCtl ? [
         { id: "points", icon: "stitches", label: qsTr("Geste points : poser des points à la main"), shortcut: "J", group: "gestes" },
-        { id: "satin", icon: "satin", label: qsTr("Geste satin : tracer une colonne satin"), shortcut: "S", group: "gestes" },
-        { id: "rungs", icon: "rungs", label: qsTr("Barreaux d'un satin"), shortcut: "", group: "gestes" },
-        { id: "bars", icon: "dirbars", label: qsTr("Barreaux directionnels d'un satin automatique : tracer d'un bord à l'autre"), shortcut: "", group: "gestes" },
+        { id: "satin", icon: "satin", label: qsTr("Colonne satin : modifier ses rails et ses barreaux"), shortcut: "S", group: "gestes" },
+        { id: "rungs", icon: "rungs", label: qsTr("Nouvelle colonne satin : poser ses barreaux un à un"), shortcut: "", group: "gestes" },
+        { id: "bars", icon: "dirbars", label: qsTr("Barreaux directionnels : régler l'angle des points d'un satin"), shortcut: "", group: "gestes" },
         { id: "guide", icon: "guide", label: rail.satinCtl && rail.satinCtl.isGuidedSatin
             ? qsTr("Ligne centrale du satin") : qsTr("Guide de direction du remplissage"), shortcut: "D", group: "remplissage" },
         { id: "break", icon: "break", label: qsTr("Ligne de rupture du remplissage"), shortcut: "Shift+D", group: "remplissage" },

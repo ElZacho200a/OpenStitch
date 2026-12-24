@@ -6,12 +6,15 @@
 // UNE `ICommand` annulable. Sans Qt.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "document_services.hpp"
+#include "openstitch/commands/command.hpp"
+#include "openstitch/geometry/path.hpp"
 #include "shape_batch.hpp"
 
 namespace openstitch::desktop_v2 {
@@ -38,8 +41,32 @@ SatinCreateResult createSatinColumn(DocumentSession& session,
 [[nodiscard]] std::vector<PointMm> satinRailNodes(const document::Project& project,
                                                   std::uint64_t objectId, RailSide side);
 
+// Déplace un nœud ; les barreaux posés sur le rail le suivent dans la même étape (le générateur
+// coud un barreau là où il est : resté en arrière, il tirait les points hors de la colonne).
 ServiceResult moveSatinRailNode(DocumentSession& session, std::uint64_t objectId, RailSide side,
                                 std::size_t node, PointMm to);
+// Retire un nœud intérieur du rail ; les barreaux sont reposés sur le rail simplifié.
+ServiceResult removeSatinRailNode(DocumentSession& session, std::uint64_t objectId, RailSide side,
+                                  std::size_t node);
+// Commande qui repose sur `newRail` les barreaux posés sur le rail actuel ; nulle si aucun ne
+// bouge. À ajouter à la commande qui modifie le rail.
+[[nodiscard]] std::unique_ptr<commands::ICommand>
+rungsFollowingRail(const document::Project& project, std::uint64_t objectId, RailSide side,
+                   const geometry::Path& newRail);
+
+// Point du rail le plus proche de `p` ; absent si l'objet n'est pas une colonne satin.
+[[nodiscard]] std::optional<PointMm> projectOnSatinRail(const document::Project& project,
+                                                        std::uint64_t objectId, RailSide side,
+                                                        PointMm p);
+struct RailHit {
+    RailSide side{RailSide::A};
+    std::size_t segment{0};
+    double t{0.0};
+};
+// Rail le plus proche de `p` parmi les deux, à `toleranceMm` au plus.
+[[nodiscard]] std::optional<RailHit> satinRailAt(const document::Project& project,
+                                                 std::uint64_t objectId, PointMm p,
+                                                 double toleranceMm);
 // Insère un nœud au paramètre t (0..1, exclu) du segment `segment`.
 ServiceResult insertSatinRailNode(DocumentSession& session, std::uint64_t objectId, RailSide side,
                                   std::size_t segment, double t);
@@ -58,7 +85,13 @@ ServiceResult insertSatinRailNode(DocumentSession& session, std::uint64_t object
 // annulable.
 ServiceResult addSatinRung(DocumentSession& session, std::uint64_t objectId, std::size_t index,
                            PointMm a, PointMm b);
-// Insère un barreau au milieu des barreaux `index` et `index + 1` (moyenne de leurs extrémités).
+// Indice du barreau dont le segment passe à moins de `toleranceMm` de `p`, -1 si aucun.
+[[nodiscard]] int satinRungAt(const document::Project& project, std::uint64_t objectId, PointMm p,
+                              double toleranceMm);
+// Range un barreau tout juste tracé dans une colonne en cours de pose : à sa place le long de la
+// colonne et dans le même sens que son voisin. Rend sa position.
+std::size_t placeDrawnRung(std::vector<std::pair<PointMm, PointMm>>& rungs, PointMm a, PointMm b);
+// Insère un barreau entre `index` et `index + 1`, à mi-chemin le long de chaque rail.
 ServiceResult insertSatinRungBetween(DocumentSession& session, std::uint64_t objectId,
                                      std::size_t index);
 // Déplace les deux extrémités du barreau `index`.

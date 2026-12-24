@@ -37,6 +37,34 @@ bool crosses(const SkeletonSatinCrossing& p, const SkeletonSatinCrossing& q) {
     return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
 }
 
+// Un bout de fil qui avance de moins de 40 % de l'avance du milieu est pincé : c'est la
+// géométrie de l'éventail (rotation x demi-largeur > 0,6 x avance). Un virage doux d'une bande
+// étroite reste loin du seuil, quel que soit son rayon.
+constexpr double kPinchedAdvance = 0.4;
+
+struct PairLook {
+    bool valid{false}; // faux si les milieux sont confondus
+    bool pinched{false};
+    double slant{0.0};
+};
+
+PairLook pair_look(const SkeletonSatinCrossing& p, const SkeletonSatinCrossing& q) {
+    const double ax = q.a.x.value - p.a.x.value, ay = q.a.y.value - p.a.y.value;
+    const double bx = q.b.x.value - p.b.x.value, by = q.b.y.value - p.b.y.value;
+    const double mx = (ax + bx) / 2.0, my = (ay + by) / 2.0;
+    const double advance = std::hypot(mx, my);
+    const double tx = p.b.x.value - p.a.x.value, ty = p.b.y.value - p.a.y.value;
+    const double thread = std::hypot(tx, ty);
+    PairLook look;
+    if (advance < 1.0 || thread < 1.0) {
+        return look;
+    }
+    look.valid = true;
+    look.pinched = std::min(std::hypot(ax, ay), std::hypot(bx, by)) < kPinchedAdvance * advance;
+    look.slant = std::abs(tx * mx + ty * my) / (thread * advance);
+    return look;
+}
+
 } // namespace
 
 std::string_view strategy_id(SatinStrategy strategy) {
@@ -94,6 +122,9 @@ SatinMetrics measure_result(const SkeletonSatinResult& result) {
     m.columns = static_cast<int>(result.columns.size());
     double sum = 0.0;
     double lo = 1e18;
+    double lookWeight = 0.0; // longueur de fil des paires mesurables (allure)
+    double pinched = 0.0;
+    double slanted = 0.0;
     for (const auto& column : result.columns) {
         const auto& c = column.crossings;
         m.crossings += static_cast<int>(c.size());
@@ -104,6 +135,12 @@ SatinMetrics measure_result(const SkeletonSatinResult& result) {
             m.max_crossing_mm = std::max(m.max_crossing_mm, len);
             if (i + 1 < c.size()) {
                 m.max_return_mm = std::max(m.max_return_mm, length_mm(c[i].b, c[i + 1].a));
+                const PairLook look = pair_look(c[i], c[i + 1]);
+                if (look.valid) {
+                    lookWeight += len;
+                    pinched += look.pinched ? len : 0.0;
+                    slanted += look.slant * len;
+                }
             }
             for (std::size_t j = i + 1; j < c.size(); ++j) {
                 if (crosses(c[i], c[j])) {
@@ -115,6 +152,10 @@ SatinMetrics measure_result(const SkeletonSatinResult& result) {
     if (m.crossings > 0) {
         m.min_crossing_mm = lo;
         m.mean_crossing_mm = sum / static_cast<double>(m.crossings);
+    }
+    if (lookWeight > 0.0) {
+        m.pinched_ratio = pinched / lookWeight;
+        m.slant_ratio = slanted / lookWeight;
     }
     const auto& d = result.diagnostics;
     if (d.coverage_measured) {

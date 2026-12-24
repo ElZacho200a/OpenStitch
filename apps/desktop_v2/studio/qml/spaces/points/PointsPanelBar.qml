@@ -7,13 +7,18 @@ import "../.."
 // (Satin, Fondu, Retouche, Tirage, Appliqué, Script), affichage à droite (Réaliste, Vue, Fils, Analyse,
 // Partition). Un seul panneau latéral est ouvert à la fois : l'espace ferme le hub frère dès
 // qu'un hub ouvre un panneau. Étroite, la barre ne garde que les icônes (infobulles).
+// Priorité des libellés d'après le journal d'usage (docs/desktop-v2/40-check-up-v1.md) : Vue,
+// Fils et Analyse sont ouverts des dizaines de fois plus que les réglages par type de point ; ils
+// gardent donc leur libellé le plus longtemps, les réglages passent en icônes les premiers.
 Rectangle {
     id: bar
     objectName: "pointsPanelBar"
     required property var digitizeHub
     required property var viewHub
     readonly property var vw: typeof view !== "undefined" ? view : null
-    readonly property bool compact: width < 1100
+    readonly property bool compact: width < 640
+    // Les deux groupes libellés tiennent ensemble à partir de cette largeur (titres de groupe compris).
+    readonly property bool roomy: width >= 1180
     readonly property string openName: digitizeHub.openPanel !== "" ? digitizeHub.openPanel : viewHub.openPanel
     color: "transparent" // posée dans une carte (StudioCard) qui porte le fond
     implicitHeight: Theme.controlHeight + 10
@@ -24,9 +29,7 @@ Rectangle {
         implicitHeight: Theme.controlHeight - 4
     }
     function label(text) { return bar.compact ? "" : text }
-    // Les réglages par type de point gardent leur libellé tant que la barre fait au moins 700 px ;
-    // seul le groupe « Affichage » se réduit aux icônes plus tôt.
-    function labelSettings(text) { return bar.width < 700 ? "" : text }
+    function labelSettings(text) { return bar.roomy ? text : "" }
 
     // Preserve access to every command when the canvas is narrow.
     Flickable {
@@ -46,24 +49,24 @@ Rectangle {
             spacing: 4
 
         Text {
-            visible: bar.digitizeHub.ready && !bar.compact
+            visible: bar.digitizeHub.ready && bar.roomy
             text: qsTr("Réglages")
             color: Theme.faint
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize
             Layout.rightMargin: 4
         }
-        Tab { objectName: "satinPanelButton"; visible: bar.digitizeHub.ready; iconName: "satin"; text: qsTr("Satin"); tooltip: qsTr("Réglages du satin"); checked: bar.digitizeHub.openPanel === "satin"; onClicked: bar.digitizeHub.toggle("satin") }
+        Tab { objectName: "satinPanelButton"; visible: bar.digitizeHub.ready; iconName: "satin"; text: bar.labelSettings(qsTr("Satin")); tooltip: qsTr("Réglages du satin"); checked: bar.digitizeHub.openPanel === "satin"; onClicked: bar.digitizeHub.toggle("satin") }
         Tab { objectName: "pointEditPanelButton"; visible: bar.digitizeHub.ready; iconName: "stitches"; text: bar.labelSettings(qsTr("Retouche")); tooltip: qsTr("Retouche point à point"); checked: bar.digitizeHub.openPanel === "points"; onClicked: bar.digitizeHub.toggle("points") }
         Tab { objectName: "pullPanelButton"; visible: bar.digitizeHub.ready && typeof pull !== "undefined"; iconName: "pull"; text: bar.labelSettings(qsTr("Tirage")); tooltip: qsTr("Compensation du tirage du tissu"); checked: bar.digitizeHub.openPanel === "pull"; onClicked: bar.digitizeHub.toggle("pull") }
-        Tab { objectName: "fixPanelButton"; visible: bar.digitizeHub.ready && typeof fix !== "undefined"; iconName: "analysis"; text: bar.labelSettings(qsTr("Corriger")); tooltip: qsTr("Corriger les problèmes, réduire les fils"); checked: bar.digitizeHub.openPanel === "fix"; onClicked: bar.digitizeHub.toggle("fix") }
+        Tab { objectName: "fixPanelButton"; visible: bar.digitizeHub.ready && typeof fix !== "undefined"; iconName: "fix"; text: bar.labelSettings(qsTr("Corriger")); tooltip: qsTr("Corriger les problèmes, réduire les fils"); checked: bar.digitizeHub.openPanel === "fix"; onClicked: bar.digitizeHub.toggle("fix") }
         Tab { objectName: "appliquePanelButton"; visible: bar.digitizeHub.ready && typeof applique !== "undefined"; iconName: "applique"; text: bar.labelSettings(qsTr("Appliqué")); tooltip: qsTr("Appliqué : placement, maintien, découpe"); checked: bar.digitizeHub.openPanel === "applique"; onClicked: bar.digitizeHub.toggle("applique") }
         Tab { objectName: "scriptPanelButton"; visible: bar.digitizeHub.ready && typeof selectionScript !== "undefined"; iconName: "script"; text: bar.labelSettings(qsTr("Script")); tooltip: qsTr("Script Python : régler la sélection selon couleur, taille, position…"); checked: bar.digitizeHub.openPanel === "script"; onClicked: bar.digitizeHub.toggle("script") }
 
         Item { Layout.fillWidth: true }
 
         Text {
-            visible: bar.viewHub.ready && !bar.compact
+            visible: bar.viewHub.ready && bar.roomy
             text: qsTr("Affichage")
             color: Theme.faint
             font.family: Theme.fontFamily
@@ -78,7 +81,7 @@ Rectangle {
             objectName: "scoreButton"
             visible: bar.viewHub.ready
             iconName: "list"
-            text: bar.labelSettings(qsTr("Partition"))
+            text: bar.label(qsTr("Partition"))
             tooltip: qsTr("Partition de couture : isoler un passage ou lire le motif")
             shortcutLabel: "Ctrl+L"
             showShortcutLabel: false

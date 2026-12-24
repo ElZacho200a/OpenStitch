@@ -75,8 +75,49 @@ def _balance_tags(svg: str) -> str:
     return "".join(out) + "".join(f"</{name}>" for name in reversed(stack))
 
 
+RESOURCES = {"linearGradient", "radialGradient", "pattern", "clipPath", "mask", "filter", "marker"}
+_ID = re.compile(r"""(\sid\s*=\s*)(["'])([^"']*)\2""")
+
+
+def separate_shared_ids(svg: str) -> str:
+    """Le modele nomme souvent pareil un degrade et le groupe qui l'utilise (`<linearGradient
+    id="sky">` puis `<g id="sky">`). `url(#sky)` designe alors le groupe et la forme n'est plus
+    peinte : tout un ciel disparait. La ressource recoit un nom a elle ; le groupe garde le sien,
+    qui nomme les objets importes."""
+    resources: set[str] = set()
+    others: set[str] = set()
+    for m in _TAG.finditer(svg):
+        found = None if m.group(1) else _ID.search(m.group(0))
+        if found:
+            (resources if m.group(2) in RESOURCES else others).add(found.group(3))
+    shared = resources & others
+    if not shared:
+        return svg
+
+    def rename(m: re.Match) -> str:
+        tag = m.group(0)
+        if m.group(1) or m.group(2) not in RESOURCES:
+            return tag
+        tag = _ID.sub(lambda i: f"{i.group(1)}{i.group(2)}{i.group(3)}--paint{i.group(2)}"
+                      if i.group(3) in shared else i.group(0), tag, count=1)
+        return re.sub(r"""(href\s*=\s*["']#)([^"']*)""",  # degrade qui herite d'un autre
+                      lambda h: h.group(0) + "--paint" if h.group(2) in shared else h.group(0), tag)
+    svg = _TAG.sub(rename, svg)
+    return re.sub(r"""url\(\s*["']?#([^)"'\s]+)["']?\s*\)""",
+                  lambda u: f"url(#{u.group(1)}--paint)" if u.group(1) in shared else u.group(0), svg)
+
+
+def is_looping(text: str, span: int = 1200) -> bool:
+    """Le modele repete-t-il sans fin le meme court motif ? Il ne s'arrete alors qu'au plafond."""
+    tail = text[-span:]
+    if len(tail) < span:
+        return False
+    return any(tail == (tail[-period:] * (span // period + 1))[-span:] for period in range(1, span // 6))
+
+
 def _parse(svg: str) -> str:
     """SVG du modele -> SVG bien forme ; reparations minimales et seulement si necessaire."""
+    svg = separate_shared_ids(svg)
     try:
         ET.fromstring(svg)
         return svg

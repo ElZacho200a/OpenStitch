@@ -1380,6 +1380,10 @@ utilise `fill_satin_columns` au lieu de `fill_satin` :
 - **Séquence** L0, R0, L1, R1, … déterministe (chaque point cousu traverse la
   colonne). Un satin **sans barreaux** (manuel/legacy) retombe sur `fill_satin`.
 
+Un barreau est cousu exactement là où il est stocké : laissé derrière un rail déplacé, il tire les
+points hors de la colonne. Dans Studio, l'édition repose donc sur le rail tout barreau qui en est à
+moins de 0,05 mm (`rungsFollowingRail`, voir `docs/desktop-v2/42-audit-edition-satin.md`).
+
 Vérifié : espacement médian régulier, barreaux exacts, rails de longueurs
 différentes, déterminisme (`tests/unit/stitch/test_satin.cpp`) ; zigzag superposé
 dans les SVG `tests/golden/auto-satin/`.

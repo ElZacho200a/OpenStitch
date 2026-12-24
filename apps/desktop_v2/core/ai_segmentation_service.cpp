@@ -160,6 +160,9 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     // du modèle), total = 0 : l'interface affiche l'étape sans pourcentage inventé.
     const auto jobPath = job.path();
     const auto onProgress = [&task, &request, jobPath](const ai_segmentation::ProgressMsg& p) {
+        if (request.on_stage) {
+            request.on_stage(p.stage);
+        }
         if (p.preview && request.on_preview) {
             // Même garde que les masques : un aperçu ne se lit que dans le dossier de tâche.
             const std::filesystem::path rel(*p.preview);
@@ -193,9 +196,10 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
                          "Backend IA « " + name +
                              " » : aucun masque proposé — segmentation couleur (CIELAB).");
     }
-    // Un dessin qui ne ressemble pas à l'image (le modèle a mal compris) n'entre jamais dans le
-    // document : repli explicite sur la segmentation couleur, avec la mesure du backend.
-    if (outcome.bad_fraction && *outcome.bad_fraction > kPoorFidelity) {
+    // Un dessin qui ne ressemble pas à l'image ne devient jamais des régions : repli explicite sur
+    // la segmentation couleur, avec la mesure du backend. Demandé comme dessin, il est montré.
+    const bool poor = outcome.bad_fraction && *outcome.bad_fraction > kPoorFidelity;
+    if (poor && !(request.keep_poor_drawing && outcome.svg_artifact)) {
         return classical(
             source, request, task,
             "Backend IA « " + name + " » : dessin peu fidèle (" +
@@ -259,6 +263,14 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     if (outcome.svg_artifact) {
         std::ifstream svg(*outcome.svg_artifact, std::ios::binary);
         result.svg_layers.assign(std::istreambuf_iterator<char>(svg), {});
+    }
+    if (poor) {
+        result.approximate = true;
+        result.approximate_notice =
+            "Dessin approximatif : " +
+            std::to_string(static_cast<int>(std::lround(*outcome.bad_fraction * 100.0))) +
+            " % de l'image diffère. Corrigez les formes, ou annulez.";
+        result.notice += " " + result.approximate_notice;
     }
     result.working_width = working->width;
     result.working_height = working->height;

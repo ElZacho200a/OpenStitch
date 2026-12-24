@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "carry_settings.hpp"
 #include "op_registry.hpp"
 #include "openstitch/autodigitize/fill_angle.hpp"
 #include "openstitch/commands/composite_command.hpp"
@@ -1832,6 +1833,7 @@ OpSpec op_set_stitch_type() {
                 base, source->paths, static_cast<std::uint32_t>(id.value));
             label = "Type : remplissage directionnel";
         }
+        detail::apply_carried(detail::carried_settings(emb.params), params);
         refuse_area_on_open_line(ctx.project, emb, params);
         const std::size_t before = ctx.project.embroidery_objects.size();
         ctx.stack.execute(

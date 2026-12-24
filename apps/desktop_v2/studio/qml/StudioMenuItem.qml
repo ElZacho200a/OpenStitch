@@ -13,7 +13,8 @@ Controls.MenuItem {
         text: studioMenuItem.text
         font.family: Theme.fontFamily
         font.pixelSize: Theme.bodySize
-        color: studioMenuItem.enabled ? (studioMenuItem.pressed ? Theme.accentInk : studioMenuItem.hovered ? Theme.accentInk : Theme.foreground) : Theme.faint
+        // `accentInk` ne se lit que sur l'accent plein, pas sur le fond doux du survol.
+        color: !studioMenuItem.enabled ? Theme.faint : studioMenuItem.pressed ? Theme.accentInk : Theme.foreground
         horizontalAlignment: Text.AlignLeft
         verticalAlignment: Text.AlignVCenter
         leftPadding: Theme.gap
@@ -24,7 +25,7 @@ Controls.MenuItem {
     }
 
     background: Rectangle {
-        color: studioMenuItem.pressed ? Theme.accent : studioMenuItem.hovered ? Theme.accentSoft : "transparent"
+        color: studioMenuItem.pressed ? Theme.accent : studioMenuItem.hovered || studioMenuItem.highlighted ? Theme.accentSoft : "transparent"
         border.color: "transparent"
         radius: Theme.radius
     }

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "openstitch/stitch_render/raster.hpp"
@@ -349,4 +350,70 @@ TEST_CASE("raster timing with 100000 segments", "[stitch_render][!benchmark]") {
                 static_cast<long long>(
                     std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count()));
     CHECK(!img.rgba.empty());
+}
+
+namespace {
+
+// Bloc de satin en zigzag de 16 x 4 mm, fils à `angle` de l'horizontale, cousu dans un sens
+// (`forward`) ou dans l'autre : mêmes trous d'aiguille, ordre inversé.
+std::vector<ThreadSegment> satin_block(double spacing, double angle, bool forward) {
+    std::vector<std::pair<float, float>> holes;
+    const double c = std::cos(angle), s = std::sin(angle);
+    const int rows = static_cast<int>(16.0 / spacing);
+    for (int i = 0; i <= rows; ++i) {
+        for (const double side : {-2.0, 2.0}) {
+            const double x = side, y = -8.0 + i * spacing;
+            holes.emplace_back(static_cast<float>(20.0 + x * c - y * s),
+                               static_cast<float>(20.0 + x * s + y * c));
+        }
+    }
+    if (!forward) {
+        std::reverse(holes.begin(), holes.end());
+    }
+    std::vector<ThreadSegment> out;
+    for (std::size_t i = 0; i + 1 < holes.size(); ++i) {
+        out.push_back({holes[i].first,
+                       holes[i].second,
+                       holes[i + 1].first,
+                       holes[i + 1].second,
+                       {39, 103, 69}});
+    }
+    return out;
+}
+
+// Luminance moyenne d'un carré de 2 mm au coeur du bloc.
+double core_luma(const std::vector<ThreadSegment>& segments, const RenderParams& params) {
+    const auto img = render_threads(segments, params, plan_view({19, 19, 21, 21}, 30.0, 1'000'000));
+    double sum = 0.0;
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            sum += luma(pixel(img, x, y));
+        }
+    }
+    return sum / (img.width * img.height);
+}
+
+} // namespace
+
+TEST_CASE("a dense satin keeps its shade whatever its sewing direction", "[stitch_render]") {
+    // Défaut signalé : deux moitiés de feuille du même vert, l'une claire, l'autre presque noire.
+    // Seul le flanc non recouvert de chaque fil restait visible, éclairé ou non selon le sens.
+    RenderParams params;
+    params.fabric_texture = FabricTexture::Plain;
+    for (const double spacing : {0.25, 0.4}) {
+        double lo = 1e9, hi = 0.0;
+        for (const double degrees : {0.0, 45.0, 90.0, 135.0}) {
+            const double angle = degrees * 3.14159265358979 / 180.0;
+            const double a = core_luma(satin_block(spacing, angle, true), params);
+            const double b = core_luma(satin_block(spacing, angle, false), params);
+            INFO("ecart " << spacing << " angle " << degrees << " : " << a << " / " << b);
+            CHECK(std::min(a, b) / std::max(a, b) > 0.85);
+            lo = std::min({lo, a, b});
+            hi = std::max({hi, a, b});
+        }
+        // L'orientation du fil garde un effet (reflet du satin), sans changer la couleur perçue.
+        INFO("ecart " << spacing << " : " << lo << " a " << hi);
+        CHECK(lo / hi > 0.6);
+        CHECK(lo > 0.55 * 80.0); // 80 = luminance de la couleur du fil
+    }
 }

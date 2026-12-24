@@ -165,6 +165,36 @@ private slots:
                                                      QStringLiteral("Provided by the application"));
     }
 
+    // Check-up V1 (note d'usage) : à la dernière étape du parcours, la barre d'état propose
+    // l'export machine au lieu d'une « étape suivante » qui n'existe pas ; le bouton ouvre la
+    // fenêtre d'export.
+    void lastStepOffersTheMachineExport() {
+        {
+            // Projet sans objet brodé : rien à exporter, le bouton ne doit pas s'afficher.
+            Rig empty;
+            auto blank = project_ops::create_empty_project({});
+            QVERIFY(blank.has_value());
+            empty.session.replaceProject(std::move(*blank), true);
+            open(empty, false);
+            auto* emptyExport = named(empty.window, "exportStepButton");
+            QVERIFY(emptyExport);
+            QVERIFY(!emptyExport->isVisible());
+        }
+        Rig rig;
+        open(rig);
+        auto* next = named(rig.window, "nextStepButton");
+        auto* exportStep = named(rig.window, "exportStepButton");
+        QVERIFY(next && exportStep);
+        QVERIFY(!next->isVisible());
+        QTRY_VERIFY(exportStep->isVisible());
+        auto* dialog = rig.window->findChild<QObject*>(QStringLiteral("exportDialog"));
+        QVERIFY(dialog);
+        QVERIFY(!dialog->property("visible").toBool());
+        QVERIFY(mouseClick(rig.window, "exportStepButton"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
     // QA OBJ-028 : une sélection faite hors de la liste (canevas, bobine, arbre) amène la ligne
     // de l'objet à l'écran, dans les deux sens ; un objet déjà visible ne fait pas défiler.
     void objectListRevealsTheSelectedObject() {

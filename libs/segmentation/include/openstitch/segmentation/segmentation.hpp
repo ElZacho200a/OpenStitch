@@ -304,6 +304,16 @@ std::size_t merge_small_regions(Segmentation& seg, std::size_t min_px,
                                 double max_delta_e = 0.0, const DetailMask* detail_mask = nullptr,
                                 std::size_t detail_min_px = 0);
 
+// Nettoyage complet : après l'appel, plus aucune région de moins de `min_px` pixels. Chacune va
+// dans la voisine de couleur la plus proche si l'écart est d'au plus `close_delta_e`, sinon dans
+// celle qui partage la plus longue frontière. Une région sans voisine (seule dans le vide) est
+// supprimée : ses pixels passent au label 0. Déterministe.
+struct SmallRegionCleanup {
+    std::size_t merged{0};
+    std::size_t removed{0};
+};
+SmallRegionCleanup clear_small_regions(Segmentation& seg, std::size_t min_px, double close_delta_e);
+
 // Écart de couleur CIELAB (ΔE76, illuminant D65) entre deux couleurs sRGB 8 bits.
 [[nodiscard]] double cielab_delta_e(std::array<std::uint8_t, 3> a, std::array<std::uint8_t, 3> b);
 

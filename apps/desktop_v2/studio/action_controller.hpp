@@ -62,6 +62,9 @@ public:
     Q_INVOKABLE [[nodiscard]] QVariantList textFonts() const;
     // Identifiants et révision transmis comme chaînes pour garder toute leur précision en QML.
     Q_INVOKABLE [[nodiscard]] QVariantMap textDraft(const QString& vectorId = {}) const;
+    // Forme d'une lettre du texte sélectionné, à passer à `textDraft` ; "" si la sélection n'est
+    // pas un texte.
+    Q_INVOKABLE [[nodiscard]] QString selectedTextVector() const;
     Q_INVOKABLE [[nodiscard]] QVariantMap previewTextDraft(const QString& id,
                                                            const QVariantMap& changes) const;
     Q_INVOKABLE QString commitTextDraft(const QString& id, const QString& revision,

@@ -1,0 +1,119 @@
+id,outil,espace,famille,acces,motifs,attendu,justification
+espace.image,Espace Image,Global,Parcours,entete,space:image,5,Point d'entrée de tout projet issu d'une image
+espace.segmentation,Espace Segmentation,Global,Parcours,entete,space:segmentation,5,Étape obligatoire du parcours image vers broderie
+espace.vecteurs,Espace Vecteurs,Global,Parcours,entete,space:vector,5,Étape obligatoire du parcours
+espace.points,Espace Points,Global,Parcours,entete,space:points,5,Étape finale : contrôle et export
+etape.suivante,Étape suivante,Global,Parcours,barre-etat,click:nextStepButton,3,Raccourci de parcours ; les onglets d'étape font la même chose
+fichier.ouvrir,Ouvrir,Global,Fichier,entete,action:cmd.file.open;click:Ouvrir un fichier…;click:Ouvrir…;click:openProjectButton;click:Ouvrir un projet .osp;click:recentEntry*;key:Ctrl+O,5,Chaque séance commence par ouvrir un projet ou une image
+fichier.enregistrer,Enregistrer,Global,Fichier,entete,click:saveProjectButton;key:Ctrl+S;action:cmd.file.save;click:guardSave,5,Chaque séance se termine par un enregistrement
+fichier.menu,Menu Fichier,Global,Fichier,entete,click:fileMenuButton,4,Accès aux récents imports et exports
+fichier.importer-image,Importer une image,Global,Fichier,menu,action:cmd.file.import-image;click:imageImportButton;click:welcomeImportImage,4,Chaque nouveau projet part d'une image
+fichier.importer-vecteur,Importer SVG ou DXF,Global,Fichier,menu,action:file.import_svg;action:file.import_dxf;click:Un SVG ou un DXF…,2,Projets partant d'un logo vectoriel
+fichier.inserer,Insérer une broderie,Global,Fichier,menu,action:cmd.file.insert-design;action:file.insert_design,1,Assemblage de motifs existants
+fichier.nouveau,Nouveau projet,Global,Fichier,menu,click:newFileMenuEntry;action:cmd.file.new,2,Le plus souvent on ouvre une image plutôt qu'un projet vide
+export.machine,Exporter pour la machine,Global,Export,menu,click:exportStepButton;click:exportConfirm;click:confirmExportOptions;click:Pour la machine…;click:acceptOverflowExport;key:Ctrl+E,5,Aboutissement de chaque broderie
+export.photo,Exporter une photo réaliste,Global,Export,menu,click:exportPhotoEntry;click:Photo (lent);click:photoDone*;click:photoBackground,2,Présentation au client ou partage
+export.fiche,Fiche de production PDF,Global,Export,menu,click:Fiche de production (PDF)…,2,Utile en atelier ; pas à chaque projet
+cadre,Cadre (choix et réglage),Global,Document,entete,click:hoopButton;click:H — *;click:B — *;click:A — *;click:hoopSaveButton;click:hoopShape_*;click:applyHoopButton;click:checkHoopButton;click:hoopRotateButton;click:hoopMenuEntry,4,Vérifié à chaque projet ; changé moins souvent
+annuler,Annuler,Global,Édition,entete,key:Ctrl+Z;click:undoButton;click:undo;action:cmd.edit.undo,5,Geste réflexe
+retablir,Rétablir,Global,Édition,entete,click:redoButton;key:Ctrl+Y;key:Ctrl+Shift+Z;action:cmd.edit.redo,3,Moins fréquent qu'Annuler
+historique,Historique du document,Global,Édition,entete,click:historyToggle;click:historyStep_*,2,Retour arrière de plusieurs étapes
+supprimer,Supprimer,Global,Édition,raccourci,key:Del;action:cmd.edit.delete;click:opDelete_*,5,Nettoyage permanent des formes et objets
+tout-selectionner,Tout sélectionner,Global,Édition,raccourci,key:Ctrl+A;click:selectAllButton;action:cmd.select.all;click:regionSelectAll,4,Préalable aux opérations groupées
+copier-coller,Copier coller dupliquer,Global,Édition,raccourci,action:cmd.edit.copy;action:cmd.edit.cut;action:cmd.edit.paste;action:cmd.edit.duplicate;key:Ctrl+C;key:Ctrl+V;key:Ctrl+D,3,Répétition de motifs
+miroir-rotation,Miroir et rotation,Global,Édition,palette,action:cmd.edit.mirror-*;action:cmd.edit.rotate-*,2,Mise en place ponctuelle
+grouper,Grouper et dégrouper,Global,Édition,panneau,click:groupButton;click:ungroupButton;action:cmd.edit.group;action:cmd.edit.ungroup,2,Organisation des gros motifs
+ordre,Ordre de couture (monter descendre),Global,Édition,panneau,action:cmd.arrange.*;click:opUp_*;click:layerUpButton;click:layerDownButton;click:layerMoveHereButton,3,L'ordre de couture se corrige sur la plupart des motifs
+vue.ajuster,Ajuster et zoom,Global,Vue,canevas,key:F;click:fitToolButton;click:Ajuster;action:cmd.view.*;click:zoom100Button;click:zoomRectButton;click:zoomPreviousButton;key:Ctrl++;key:Ctrl+-,4,La molette fait l'essentiel du zoom ; Ajuster sert à chaque changement d'espace
+palette.commandes,Palette de commandes,Global,Aide,entete,click:paletteButton;key:Ctrl+K,2,Utilisateurs avancés
+preferences,Préférences et thèmes,Global,Réglages,entete,click:prefsButton;click:prefsClose;click:theme*;click:galleryTheme_*;click:densityChoice_*;click:themeChoice_*;click:galleryClose,1,Réglé une fois
+aide,Aide et raccourcis,Global,Aide,entete,click:helpButton;action:cmd.help*;key:F1,1,Prise en main puis rarement
+compagnon.ia,Compagnon IA,Global,IA,entete,click:companionButton;click:companionSend;click:companionBridgeToggle;click:companionClose;click:companionApprove;click:companionOpenClaudeCode;click:companionReset;action:cmd.companion*;key:Ctrl+J,2,Assistance ponctuelle
+panneaux,Menu Panneaux,Global,Vue,entete,click:panelsMenuButton;click:panelsMenu_*;click:*_detachButton;click:*_hideButton;click:*_resetButton;click:collapseAllSections;click:expandAllSections,1,Disposition réglée une fois
+mode.simple,Mode Simple ou Expert,Global,Réglages,barre-etat,click:modeSimpleButton;click:modeExpertButton,1,Choix de profil rare
+outil.selection,Sélection,Tous,Outil,rail,tool:select;click:selectToolButton;click:vectorSelectToolButton;key:V,5,Outil par défaut de tous les espaces
+outil.deplacer-vue,Déplacer la vue,Tous,Outil,rail,tool:pan;click:panToolButton;key:H,3,Espace ou clic molette font le plus souvent l'affaire
+outil.lasso,Lasso,Tous,Outil,rail,tool:select.lasso;click:tool_select.lasso;click:gesture_lasso,3,Sélection de zones irrégulières
+outil.recadrer,Recadrer,Image,Outil,rail,tool:crop;click:imageCropTool;click:imageTool_crop;click:cropApply,2,Une fois par image au plus
+outil.fond-transparent,Fond transparent,Image,Outil,rail,tool:pick;click:imageTool_pick,2,Images avec fond uni
+outil.regle,Règle,Tous,Outil,rail,tool:measure;click:imageTool_measure,1,Contrôle de dimensions ponctuel
+outil.pipette,Pipette,Tous,Outil,rail,tool:eyedropper;action:cmd.edit.eyedropper;key:I,2,Reprise de couleur ponctuelle
+outil.zones-detail,Zones de détail,Segmentation,Outil,rail,tool:detail;click:regionTool_detail;action:cmd.tool.detail-brush;key:Q,3,Protège les visages et petits détails à la segmentation
+outil.gomme-detail,Gomme de détail,Segmentation,Outil,rail,tool:detail.erase;click:regionTool_detailErase,2,Correction des zones de détail
+outil.traits-fins,Zones de traits fins,Segmentation,Outil,rail,tool:linework;click:regionTool_linework,2,Cordages et nervures
+outil.gomme-traits,Gomme de traits fins,Segmentation,Outil,rail,tool:linework.erase;click:regionTool_lineworkErase,1,Correction rare
+outil.regions,Régions (sélection),Segmentation,Outil,rail,tool:region.edit;click:regionTool_select;key:X,3,Sélection de régions à fusionner ou recolorer
+outil.pinceau-frontiere,Pinceau de frontière,Segmentation,Outil,rail,tool:region.brush;click:regionTool_brush;click:regionTool_erase;key:U,2,Retouche fine des frontières
+outil.lasso-regions,Lasso de régions,Segmentation,Outil,rail,click:regionTool_lasso,2,Sélection de groupes de régions
+outil.pipette-palette,Pipette de palette,Segmentation,Outil,panneau,tool:refpick;click:palettePick,3,Imposer une couleur exacte à la segmentation
+outil.rectangle,Rectangle,Vecteurs,Outil,rail,tool:draw.rectangle;key:R;click:tool_draw.rectangle,2,Formes simples hors image
+outil.ellipse,Ellipse,Vecteurs,Outil,rail,tool:draw.ellipse;action:cmd.tool.draw.ellipse;key:E;click:tool_draw.ellipse,2,Formes simples hors image
+outil.polygone,Polygone,Vecteurs,Outil,rail,tool:draw.polygon;key:Y,2,Formes anguleuses
+outil.polygone-regulier,Polygone régulier,Vecteurs,Outil,rail,tool:draw.polygon-regular;click:tool_draw.polygon-regular,1,Étoiles et hexagones ponctuels
+outil.plume,Plume (courbes),Vecteurs,Outil,rail,tool:draw.bezier;key:P;click:tool_draw.bezier,3,Redessin d'une forme mal vectorisée
+outil.crayon,Crayon (main levée),Vecteurs,Outil,rail,tool:draw.freeform;key:N;click:tool_draw.freeform,2,Retouche rapide
+outil.texte,Texte,Vecteurs,Outil,rail,tool:text;click:gesture_text;action:text.add;action:text.edit;click:textCanvasApply;click:textCanvasFontButton,3,Lettrage fréquent en broderie (prénoms logos)
+outil.noeuds,Nœuds du contour,Vecteurs,Outil,rail,tool:node.edit;key:B;click:tool_node.edit,3,Correction de contour
+outil.couteau,Couteau,Vecteurs,Outil,rail,tool:knife;click:tool_knife;key:K;control:knifeFreeCheck,3,Découpe d'une forme en zones de couture
+outil.deformation,Pinceau de déformation,Vecteurs,Outil,rail,tool:warp-brush;click:tool_warp-brush;key:W;control:warpRadius;control:warpStrength,2,Retouche organique des contours
+outil.pot,Pot de peinture,Vecteurs,Outil,rail,tool:bucket;click:tool_bucket,2,Recoloration rapide
+outil.colonne-satin,Colonne satin,Points,Outil,rail,tool:satin.column;click:gesture_satin;click:gesture_rungs;click:gesture_bars;key:S,3,Bordures et lettrage numérisés à la main
+outil.guide-direction,Guide de direction,Points,Outil,rail,tool:fill.direction-guide;click:gesture_guide;action:fill.guides;key:D,3,Orientation des remplissages
+outil.ligne-rupture,Ligne de rupture,Points,Outil,rail,tool:fill.break-line;click:gesture_break;click:quickBreak,2,Découpe d'un remplissage trop long
+outil.clic-broder,Clic-pour-broder,Points,Outil,rail,tool:click-to-stitch;key:A,2,Numérisation manuelle rapide
+outil.axe-fondu,Axe du fondu,Points,Outil,rail,tool:fade.axis;click:inspectorFadeEditAxis;key:L,1,Réglage avancé des fondus
+outil.point-zero,Point zéro de l'aiguille,Points,Outil,rail,tool:needle.origin;click:gesture_needle;click:needleResetButton;key:O,1,Réglé une fois par motif au plus
+outil.retouche-points,Retouche de points,Points,Outil,barre,tool:stitch.points;click:pointEditPanelButton;key:J,2,Correction point par point en fin de travail
+image.taille,Taille de l'image,Image,Image,panneau,click:imageScale_*,3,Mise à l'échelle avant segmentation
+image.preparer,Préparer l'image (débruiter réduire),Image,Image,panneau,click:prepApplyButton;click:prepPreviewButton;click:prepCancelButton;control:prepKind;action:image.denoise;action:image.reduce_colors;control:prepField_*,4,Améliore toute photo avant segmentation
+image.calques,Calques d'image,Image,Image,panneau,click:imageLayerVisibleToggle_*;control:segmentationLayerSelector;control:vectorImageLayerSelector;control:imageLayerSelector,1,Images à plusieurs calques
+image.guides,Guides et magnétisme,Tous,Vue,panneau,click:addHGuideButton;click:addVGuideButton;click:snapButton,1,Alignement de précision
+seg.segmenter,Segmenter (couleurs et tailles),Segmentation,Segmentation,panneau,click:segApplyButton;click:segPreviewButton;click:segmentImageButton;click:segmentAllLayersButton;click:segmentSelectedLayersButton;click:segmentEmptyButton;click:segCancelButton;control:segMaxColors;control:segMinRegion;control:segSmoothing;action:image.segment;control:segFineStructures;control:segPreserveLinework;control:segBlendZones,5,Cœur du parcours image
+seg.palette,Épingler les couleurs,Segmentation,Segmentation,panneau,click:palettePinned_*;click:paletteAuto_*;click:paletteAttach;click:paletteKeepSeparate;click:paletteGrow;click:paletteReplace;click:paletteClear;click:paletteUndo;click:paletteDismiss,3,Imposer des couleurs de fil précises
+seg.ia,Segmentation IA,Segmentation,Segmentation,onglet,click:aiRunButton;click:aiProbeButton;click:aiCancelButton;control:aiMaxColors;control:aiMinRegion;control:aiMaxThreads;control:aiEngineBox,2,Alternative pour les images difficiles
+seg.fusion,Fusionner des régions,Segmentation,Régions,panneau,click:regionMerge;click:regionMergeNeighbour;click:quickRegionMerge*;click:regionChooseMergeTarget;click:mergeButton,4,Nettoyage de presque toute segmentation
+seg.reduire-palette,Réduire la palette,Segmentation,Régions,panneau,click:regionReducePalette;control:regionPaletteColors;control:regionPaletteDistance;click:paletteMerge_*,3,Moins de couleurs donc moins de changements de fil
+seg.ilots,Nettoyer les îlots,Segmentation,Régions,panneau,click:regionCleanIslands;control:regionIslandPx,4,Supprime les miettes avant vectorisation
+seg.trous,Boucher les trous,Segmentation,Régions,panneau,click:regionFillHoles;control:regionHolePx,3,Fréquent sur les photos
+seg.meme-couleur,Sélectionner même couleur,Segmentation,Régions,panneau,click:regionSameColor;click:regionNeighbours,3,Préalable aux opérations par couleur
+seg.regenerer,Régénérer ou resegmenter,Segmentation,Régions,panneau,click:regionRegenerate;click:regionResegment;click:regionCancelTask,2,Reprise partielle
+seg.recolorer,Recolorer une région,Segmentation,Régions,panneau,click:regionRecolor;click:quickRegionRecolor;click:regionPickColor;click:paletteRecolor_*;click:quickRegionRestoreColor,2,Correction de teinte
+seg.scinder,Scinder ou supprimer une région,Segmentation,Régions,panneau,click:regionSplit;click:regionDelete,2,Cas particuliers
+seg.fondu-frontiere,Fondu de frontière,Segmentation,Régions,panneau,click:boundaryBlend*;control:boundaryBlend*;control:blendRowsCombo,2,Dégradés entre régions ; technique avancée
+seg.affichage,Affichage des régions (filtres),Segmentation,Vue,canevas,click:regionFilterReset;click:regionLayerToggle;click:regionColor*;control:regionMinArea;control:regionMaxArea;control:regionLayer*,2,Contrôle visuel
+vec.mettre-a-jour,Mettre à jour les formes,Vecteurs,Vectorisation,panneau,click:vectorUpdateButton;click:vectorUpdateConfirmButton;click:vectorUpdateAllButton;click:updateShapesButton;action:shape.convert_vectors,5,Passage des régions aux formes à chaque itération
+vec.precision,Précision des formes,Vecteurs,Vectorisation,panneau,control:vectorPrecisionSlider;control:vectorCurvesBox;control:vectorCurveToleranceSlider,3,Réglée par type d'image
+vec.convertir,Convertir en broderie,Vecteurs,Vectorisation,panneau,click:vectorConvertButton;click:vectorConvertConfirmButton;control:vectorConvert*,5,Passage des formes aux points à chaque itération
+vec.miettes,Absorber les miettes,Vecteurs,Formes,panneau,action:shape.absorb_crumbs;click:crumbAbsorbButton;click:crumbAllButton;control:crumbThreshold,3,Nettoyage avant conversion
+vec.combler,Combler les interstices,Vecteurs,Formes,panneau,action:shape.fill_gaps_between;click:gapFillButton,3,Évite les jours entre zones brodées
+vec.trous,Boucher les trous de forme,Vecteurs,Formes,panneau,click:fillHolesButton;action:shape.fill_holes,3,Formes plus simples à coudre
+vec.union,Union soustraction intersection,Vecteurs,Formes,panneau,click:quickUnion;click:unionButton;click:quickSubtract;click:intersectButton;action:shape.merge,4,Assemblage de formes courant
+vec.lisser,Lisser,Vecteurs,Formes,panneau,click:smoothButton,3,Contours plus propres
+vec.simplifier,Simplifier,Vecteurs,Formes,panneau,click:simplifyButton,3,Moins de nœuds donc moins de points parasites
+vec.courbes,Convertir en courbes,Vecteurs,Formes,panneau,click:toCurvesButton,2,Édition fine
+vec.decaler,Décaler le contour,Vecteurs,Formes,panneau,click:offsetOutButton,1,Bordures et appliqués
+vec.eclater,Éclater une forme,Vecteurs,Formes,panneau,click:breakApartButton;action:shape.break_apart,2,Cas particuliers
+vec.petites,Masquer ou retirer les petites formes,Vecteurs,Formes,panneau,click:hideSmallButton;action:shape.remove_small,2,Nettoyage
+vec.calques,Calques de formes,Vecteurs,Calques,sous-menu,click:layerAddButton;click:layerRenameButton;click:layerRemoveButton;click:layerIsolateButton;click:layerShowAllButton;click:vectorLayersTab,2,Organisation des gros motifs
+vec.origine,Aller à la région d'origine,Vecteurs,Navigation,panneau,click:vectorGoToRegionButton;click:vectorCompactOriginButton,1,Diagnostic ponctuel
+pts.vue,Panneau Vue (filtres calques),Points,Vue,barre,click:viewPanelButton;click:showAllButton;click:onlySelectedColourButton;click:onlySelectedTypeButton;click:colours*Button;control:filterLayer_*,4,Isoler une couleur ou un type pour contrôler
+pts.fils,Fils et couleurs,Points,Fils,barre,click:threadsPanelButton;click:threadSelectButton;click:threadTab_*;click:threadColorOk;click:threadColorCancel;click:Couleurs libres → fil le plus proche,4,Choix des fils réels à chaque projet
+pts.reduction-fils,Réduire le nombre de fils,Points,Fils,panneau,click:threadReductionPreview;click:threadReduceConfirm;control:threadReductionTarget;control:threadMergeBox,3,Limiter les changements de fil
+pts.analyse,Analyse et optimisation,Points,Analyse,barre,click:analysisPanelButton;click:fidelityButton;click:riskButton;click:diagnoseButton;click:densityButton;control:combo_strategy;control:strategyBox;control:Affiner;control:chartBox,3,Contrôle avant export
+pts.realiste,Rendu réaliste,Points,Vue,barre,click:realisticButton2;click:renderFabricButton;key:Ctrl+Shift+T;control:photo*;control:renderAdvancedBox;control:renderParam_*,4,Juger le rendu final
+pts.simulation,Simulation de couture,Points,Vue,panneau,click:simulationButton;click:simPlayButton;click:sim*,3,Vérifier l'ordre de couture
+pts.partition,Partition de couture,Points,Vue,barre,click:scoreButton;click:scorePlay;click:scoreSpool*;click:scoreStart;click:scoreAll;key:Ctrl+L,2,Lecture détaillée du passage des fils
+pts.type,Type de points,Points,Points,panneau,control:typeBox;click:applyRecipe;click:recipeFilter_*;click:bestSatin;action:satin.auto,5,Décision centrale de la numérisation
+pts.reglages,Réglages du type de points,Points,Points,panneau,control:slider_*;control:combo_*;click:reset_*;control:switch_*,4,Densité angle longueur à ajuster
+pts.couleur-objet,Couleur de l'objet,Points,Points,panneau,click:inspectorColourButton,3,Correction de fil d'un objet
+pts.fondu,Fondu multicolore,Points,Points,panneau,click:inspectorFade*;click:fadePanelButton;click:fade*;control:inspectorFade*,2,Effet spécial
+pts.satin,Panneau Satin,Points,Points,barre,click:satinPanelButton,2,Réglages satin avancés
+pts.corriger,Panneau Corriger,Points,Points,barre,click:fixPanelButton,2,Réparations ciblées
+pts.tirage,Panneau Tirage,Points,Points,barre,click:pullPanelButton,2,Compensation de tirage avancée
+pts.applique,Panneau Appliqué,Points,Points,barre,click:appliquePanelButton,1,Technique spécifique
+pts.script,Panneau Script,Points,Points,barre,click:scriptPanelButton;click:scriptApply;click:scriptHelpToggle,1,Automatisation experte
+pts.propositions,Propositions automatiques,Points,IA,panneau,click:proposeButton;click:applyProposalButton,2,Suggestions de réglage
+pts.prereglages,Préréglages,Points,Points,panneau,click:savePreset;click:applyPreset_*,2,Réutilisation de réglages maison
+pts.liste-arbre,Liste ou arbre des objets,Points,Navigation,panneau,click:treeModeButton;click:listModeButton,2,Préférence d'affichage
+pts.comparer,Comparer à l'image,Points,Vue,panneau,click:compareMode_*,2,Contrôle de fidélité
+reglages.avances,Bascule Réglages avancés ou Expert,Points,Réglages,panneau,control:advancedSwitch;control:expertSwitch,2,Accès aux réglages fins d'un type de points
