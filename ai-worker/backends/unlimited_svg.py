@@ -30,9 +30,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from backend import BackendError, Backend, Context, PredictRequest
+from backend import BackendError, Backend, Cancelled, Context, PredictRequest
 from common import pick_device, sha256_file
 from fidelity import border_color, fidelity, on_background
+from hiding_shapes import drop_hiding_shapes
 from svg_layers import SvgError, crop_to_image, extract_svg, is_looping, label_svg, repair_truncated_svg
 
 CANVAS = 2048
@@ -361,7 +362,20 @@ class UnlimitedSvgBackend(Backend):
             else:
                 warnings.append(f"SVG coupe a {max_tokens} jetons : formes completes gardees, les derniers "
                                 "details du premier plan peuvent manquer (augmenter --max-new-tokens)")
-        (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")
+        def render(text: str, side: int) -> bytes:
+            return bytes(resvg_py.svg_to_bytes(svg_string=text, width=side, height=side))
+
+        (job / "unlimited_svg.svg").write_text(svg, encoding="utf-8")  # sortie du modele, telle quelle
+        ctx.progress("checking_drawing", 0.95)
+        try:
+            svg, hiding = drop_hiding_shapes(svg, flat, (bx, by, bw, bh), CANVAS, paper, render,
+                                             ctx.check_cancelled)
+        except Cancelled:
+            raise
+        except Exception:   # resvg leve des types variables : le controle plus bas donnera l'erreur claire
+            hiding = 0
+        if hiding:
+            warnings.append(f"{hiding} formes retirees : elles cachaient une partie juste du dessin")
         # Artefact vectoriel : la vue recadree sur l'image, pour un import direct en objets.
         (job / ARTIFACT_SVG).write_text(crop_to_image(svg, (bx, by, bw, bh), CANVAS, (sw, sh)),
                                         encoding="utf-8")

@@ -96,6 +96,7 @@ private slots:
     void prepRefusalsAndBeforeAfterImages();
     void imageSpaceDrivesThePrepJourney();
     void aiWaitSaysWhatHappens();
+    void aiDrawingReplacesWhatCameFromTheImage();
 };
 
 void StudioImageTest::initTestCase() {
@@ -282,6 +283,59 @@ void StudioImageTest::aiWaitSaysWhatHappens() {
              QStringLiteral("Segmentation par IA — 37 %"));
     Rig rig;
     QVERIFY(rig.images.aiHint().isEmpty()); // rien hors analyse
+}
+
+// Le dessin IA remplace la numérisation de l'image (sinon tout est cousu deux fois), puis le
+// dessin précédent ; ce qui est dessiné à la main ou verrouillé reste.
+void StudioImageTest::aiDrawingReplacesWhatCameFromTheImage() {
+    Rig rig;
+    auto project = rig.session.project();
+    const auto generated = project.embroidery_objects.size();
+    QVERIFY(generated >= 3);
+    const auto shapeOf = [](document::Project& p, std::size_t i) -> document::VectorObject& {
+        return *std::find_if(p.vector_objects.begin(), p.vector_objects.end(), [&](const auto& v) {
+            return v.id == p.embroidery_objects[i].source_vector;
+        });
+    };
+    shapeOf(project, 0).source_region.reset(); // dessinée à la main
+    shapeOf(project, 0).name = "Mon étoile";
+    shapeOf(project, 1).locked = true;
+    const auto hand = project.embroidery_objects[0].id;
+    const auto locked = project.embroidery_objects[1].id;
+    rig.session.replaceProject(std::move(project), true);
+    QTRY_VERIFY_WITH_TIMEOUT(!rig.studio.busy(), 20'000);
+
+    AiSegmentationOutcome drawing;
+    drawing.engine_label = "Unlimited-SVG";
+    drawing.working_width = 160;
+    drawing.working_height = 120;
+    drawing.svg_layers =
+        R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120">)"
+        R"(<rect x="10" y="10" width="60" height="60" fill="#c81e28"/>)"
+        R"(<rect x="85" y="20" width="60" height="80" fill="#1ea03c"/></svg>)";
+    const double mmPerPx = rig.session.project().imageSource().mm_per_px.value;
+    const auto undoDepth = rig.session.undoNames().size();
+    QSignalSpy imported(&rig.images, &ImageController::aiDrawingImported);
+    const auto count = [&](ObjectId id) {
+        const auto& all = rig.session.project().embroidery_objects;
+        return std::count_if(all.begin(), all.end(), [&](const auto& e) { return e.id == id; });
+    };
+    for (int run = 0; run < 2; ++run) { // la seconde analyse remplace la première
+        QCOMPARE(rig.images.importAiDrawing(drawing, mmPerPx, 12), QString());
+        QCOMPARE(rig.session.project().embroidery_objects.size(), std::size_t{4});
+        QVERIFY(rig.session.project().vector_objects.back().name.rfind("Dessin IA ", 0) == 0);
+        QCOMPARE(count(hand), 1);
+        QCOMPARE(count(locked), 1);
+        QCOMPARE(imported.count(), run + 1);
+        QCOMPARE(imported.last().at(0).toInt(), 2);
+        QVERIFY2(rig.images.message().contains(QStringLiteral("2 autres objets sont gardés")),
+                 qPrintable(rig.images.message()));
+    }
+    // Une seule étape d'annulation par analyse, qui rend la numérisation d'origine.
+    QCOMPARE(rig.session.undoNames().size(), undoDepth + 2);
+    rig.session.undo();
+    rig.session.undo();
+    QCOMPARE(rig.session.project().embroidery_objects.size(), generated);
 }
 
 QTEST_MAIN(StudioImageTest)

@@ -266,10 +266,11 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     }
     if (poor) {
         result.approximate = true;
-        result.notice +=
-            " Dessin approximatif : " +
+        result.approximate_notice =
+            "Dessin approximatif : " +
             std::to_string(static_cast<int>(std::lround(*outcome.bad_fraction * 100.0))) +
             " % de l'image diffère. Corrigez les formes, ou annulez.";
+        result.notice += " " + result.approximate_notice;
     }
     result.working_width = working->width;
     result.working_height = working->height;

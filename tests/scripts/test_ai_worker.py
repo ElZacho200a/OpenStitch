@@ -353,6 +353,55 @@ class ModelQuirksTest(unittest.TestCase):
         cut = svg_layers.repair_truncated_svg(raw[:raw.index("</g>")])
         self.assertEqual(svg_layers.label_svg(cut)[1][0]["fill"], "#e8c58b")
 
+    def test_a_shape_that_hides_a_right_one_is_removed(self):
+        try:
+            import io
+            import numpy  # noqa: F401
+            from PIL import Image, ImageDraw
+            from hiding_shapes import drop_hiding_shapes
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        import xml.etree.ElementTree as ET
+
+        def render(svg, side):   # rectangles seuls, dans un carre de 100
+            image = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            for el in ET.fromstring(svg).iter():
+                if el.tag.endswith("rect"):
+                    x, y, w, h = (float(el.get(k)) * side / 100 for k in ("x", "y", "width", "height"))
+                    ImageDraw.Draw(image).rectangle((x, y, x + w - 1, y + h - 1), fill=el.get("fill"))
+            out = io.BytesIO()
+            image.save(out, "PNG")
+            return out.getvalue()
+
+        def rect(name, x, y, w, h, fill):
+            return f'<rect id="{name}" x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"/>'
+        head, tail = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g>', '</g></svg>'
+        good = rect("lune", 10, 10, 60, 60, "#f3df00") + rect("oeil", 20, 20, 12, 12, "#202020")
+        source = Image.open(io.BytesIO(render(head + good + tail, 400)))
+        flat = Image.new("RGB", source.size, (255, 255, 255))
+        flat.paste(source, mask=source.getchannel("A"))
+
+        def fix(shapes):
+            return drop_hiding_shapes(head + shapes + tail, flat, (0, 0, 100, 100), 100, (255, 255, 255), render)
+        # Un voile sombre pose entre la lune et son oeil : lui seul s'en va.
+        veil = rect("voile", 10, 10, 60, 60, "#303039")
+        fixed, count = fix(good.replace('<rect id="oeil"', veil + '<rect id="oeil"'))
+        self.assertEqual(count, 1)
+        self.assertNotIn("voile", fixed)
+        self.assertIn("lune", fixed)
+        self.assertIn("oeil", fixed)
+        # « Annuler » interrompt la verification au lieu d'etre avale.
+
+        class Stop(Exception):
+            pass
+
+        def stop():
+            raise Stop
+        with self.assertRaises(Stop):
+            drop_hiding_shapes(head + good + veil + tail, flat, (0, 0, 100, 100), 100, (255, 255, 255), render, stop)
+        # Un dessin juste ressort a l'octet pres.
+        self.assertEqual(fix(good), (head + good + tail, 0))
+
     def _server(self, code, **kwargs):
         sys.path.insert(0, str(ROOT / "ai-worker"))
         try:

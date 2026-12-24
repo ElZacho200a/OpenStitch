@@ -20,7 +20,7 @@ Chaque requête porte `id` (texte non vide) et `type` ; le client ajoute `"proto
 | `hello` | `protocol`, `backend_id`, `pid` |
 | `capabilities` | `id`, `protocol`, `backend` = {`backend_id`, `backend_revision`, `display_name`, `model_id`, `model_hash` (SHA-256 ou `null`), `prompts` [`automatic`\|`box`\|`point`\|`text`\|`exemplar`], `devices`, `license_code`, `license_weights`, `experimental`} |
 | `health` | `id`, `state` (`ready`\|`loading`\|`unavailable`\|`error`), `detail` |
-| `progress` | `id`, `stage`, `fraction`?, `preview`? (aperçu PNG du résultat en cours, relatif à `job_dir`) |
+| `progress` | `id`, `stage`, `fraction`?, `preview`? (aperçu PNG du résultat en cours, relatif à `job_dir`). `starting_server` annonce un démarrage de plusieurs minutes : l'interface l'explique |
 | `result` | `id`, `image_sha256`, `transform`, `masks`, `elapsed_ms`, `warnings`, `artifacts`?, `quality`? |
 | `cancelled` | `id`, `target_id` |
 | `unloaded`, `bye` | `id` |

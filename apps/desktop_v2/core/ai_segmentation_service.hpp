@@ -71,8 +71,9 @@ struct AiSegmentationOutcome {
     // Dessin vectoriel du backend (SVG dont la vue couvre l'image de travail), vide s'il n'en
     // fournit pas : le Studio peut l'importer directement en objets plutôt qu'en régions.
     std::string svg_layers;
-    bool approximate{false}; // dessin au-delà de `kPoorFidelity`, rendu parce que demandé
-    int working_width{0};    // taille de l'image de travail envoyée au backend (pixels)
+    bool approximate{false};        // dessin au-delà de `kPoorFidelity`, rendu parce que demandé
+    std::string approximate_notice; // l'écart mesuré, en clair (aussi contenu dans `notice`)
+    int working_width{0};           // taille de l'image de travail envoyée au backend (pixels)
     int working_height{0};
 };
 

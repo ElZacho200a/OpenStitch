@@ -171,6 +171,11 @@ public:
     // temps écoulé (jamais de pourcentage inventé).
     [[nodiscard]] static QString aiProgressLabel(const QString& stage, qint64 seconds,
                                                  std::size_t done, std::size_t total);
+    // Importe le dessin vectoriel du backend en objets colorés et découpés, superposés à l'image,
+    // À LA PLACE des objets déjà tirés de cette image (sinon elle serait cousue deux fois). Les
+    // objets dessinés à la main ou verrouillés restent. "" si c'est fait, sinon la raison du refus
+    // (le résultat retombe alors en régions).
+    QString importAiDrawing(const AiSegmentationOutcome& outcome, double mmPerPx, int maxThreads);
     [[nodiscard]] QUrl aiPreview() const { return aiPreview_; }
     [[nodiscard]] QString aiSettingsFile() const { return aiSettingsFile_; }
     void setAiSettingsFile(const QString& path);
@@ -223,9 +228,6 @@ signals:
 
 private:
     void setMessage(const QString& text, bool error = false);
-    // Importe le dessin vectoriel du backend en objets colorés et découpés, superposés à l'image ;
-    // "" si c'est fait, sinon la raison du refus (le résultat retombe alors en régions).
-    QString importAiDrawing(const AiSegmentationOutcome& outcome, double mmPerPx, int maxThreads);
     void setBusy(bool busy, const QString& label = {});
     void scheduleRefresh();
     void refreshNow();

@@ -975,7 +975,9 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: root.hasTools
-            sourceComponent: SegmentationPanels {}
+            sourceComponent: SegmentationPanels {
+                onShowDrawing: root.workspace.setCurrent("points")
+            }
         }
     }
 
