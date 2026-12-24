@@ -117,6 +117,12 @@ réussit du premier coup. Depuis que le cache
 `vcpkg-linux-v2-…` est rempli (209 Mo le 2026-11-20), ce dispositif ne sert qu'aux paquets absents du
 cache : changement de `vcpkg.json` ou de `VCPKG_COMMIT`, ou éviction après 7 jours sans accès.
 
+Le 2026-12-24, `windows-msvc` a échoué sur l'archive d'OpenCV (429 de github.com). Son cache était restauré,
+mais vcpkg n'en reprenait aucun paquet : il datait du 2026-11-29, sans doute d'un autre compilateur, et sa
+clé exacte empêchait de le réécrire. La clé `vcpkg-windows-v2-…` contient maintenant la version de l'image
+du runner. Le job utilise aussi `seed.sh` et `prefetch.sh`, et ses trois essais ont vraiment lieu (une
+erreur levée par `build.ps1` arrêtait l'étape au premier).
+
 ## 5. Pistes non implémentées
 
 | Piste | Gain attendu | Pourquoi pas ici |

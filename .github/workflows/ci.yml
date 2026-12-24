@@ -80,13 +80,23 @@ jobs:
           arch: win64_msvc2022_64
           modules: qtshadertools
 
+      # Une nouvelle image du runner peut changer le compilateur, donc l'ABI de tous les paquets : la
+      # version de l'image entre dans la clé, sinon un cache devenu inutile n'est jamais réécrit
+      # (2026-12-24 : cache restauré, 0 paquet repris, tout retéléchargé, 429 de GitHub).
+      - name: Read runner image version
+        id: runner-image
+        shell: bash
+        run: echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
-          restore-keys: vcpkg-windows-
+          key: vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.runner-image.outputs.version }}
+          restore-keys: |
+            vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-
+            vcpkg-windows-
 
       - name: Set up vcpkg
         shell: pwsh
@@ -135,6 +145,11 @@ jobs:
           }
           # vcpkg independently verifies the archive's SHA512 before using it.
 
+      # Mêmes copies que linux-core (voir .github/vcpkg-downloads/README.md).
+      - name: Seed vcpkg downloads with mirrored upstream patches
+        shell: bash
+        run: bash .github/vcpkg-downloads/seed.sh "$RUNNER_TEMP/vcpkg"
+
       - name: Configure and build Release
         shell: pwsh
         run: |
@@ -142,12 +157,17 @@ jobs:
           # vcpkg downloads can fail transiently (GitHub archive HTTP 503/504).
           # Retry the complete configure/build command; never skip compilation or tests.
           for ($attempt = 1; $attempt -le 3; $attempt++) {
-            ./scripts/build.ps1 -SkipBootstrap -Configuration Release
-            if ($LASTEXITCODE -eq 0) { break }
-            if ($attempt -eq 3) {
-              throw "Windows Release build failed after 3 attempts (exit $LASTEXITCODE)"
+            # build.ps1 signale un échec par `throw` : sans try/catch, l'étape s'arrêtait à l'essai 1.
+            try {
+              ./scripts/build.ps1 -SkipBootstrap -Configuration Release
+              break
+            } catch {
+              if ($attempt -eq 3) { throw }
+              Write-Warning "Release build attempt $attempt failed: $_"
             }
-            Write-Warning "Release build attempt $attempt failed; retrying after transient dependency download outage..."
+            # Chemin complet : `bash` seul peut désigner celui de WSL.
+            & "$env:ProgramFiles/Git/bin/bash.exe" .github/vcpkg-downloads/prefetch.sh "$env:RUNNER_TEMP/vcpkg"
+            if ($LASTEXITCODE -ne 0) { Write-Warning 'prefetch.sh failed; vcpkg will retry by itself' }
             Start-Sleep -Seconds 20
           }
 
@@ -159,7 +179,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
+          key: vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.runner-image.outputs.version }}
 
       # Disponible des la compilation, meme si les tests suivants echouent (build Release seul).
       # La publication stable reste conditionnee au succes de tous les jobs.
