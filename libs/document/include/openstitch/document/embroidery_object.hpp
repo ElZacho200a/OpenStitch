@@ -391,6 +391,10 @@ struct SatinParams {
     SatinJagged jagged{SatinJagged::None}; // HP-STI-022 : bord irrégulier
     Micrometers jagged_amplitude{1'500};   // raccourcissement max (1,5 mm), plage [0,2 ; 6] mm
     std::uint32_t jagged_seed{1};          // graine du hasard déterministe
+    // Colonne d'un seul tenant : rails et barreaux dessinés à la main (police importée) font foi.
+    // Le fil n'est jamais levé entre deux barreaux, même si les rails convergent ou tournent
+    // brusquement (bout arrondi, boucle). Faux = garde-fou historique, utile à l'auto-satin.
+    bool continuous{false};
 
     bool operator==(const SatinParams&) const = default;
 };

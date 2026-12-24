@@ -16,7 +16,9 @@ add_library(openstitch_formats
     src/dxf.cpp
     src/svg.cpp
     src/cut_svg.cpp
+    src/svg_geometry.cpp
     src/svg_import.cpp
+    src/inkstitch_svg.cpp
 )
 add_library(openstitch::formats ALIAS openstitch_formats)
 

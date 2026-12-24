@@ -40,7 +40,7 @@ MemberCounts memberCounts() {
     OS_COUNT_MEMBERS(DirectionalFillParams, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s,
                      t, u, v, w, x)
     OS_COUNT_MEMBERS(SatinParams, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v,
-                     w, x, y, z, A, B, C, D, E, F, G, H, I)
+                     w, x, y, z, A, B, C, D, E, F, G, H, I, J)
     OS_COUNT_MEMBERS(AutoSatinParams, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u,
                      v, w, x, y, z, A, B, C, D, E, F, G)
     OS_COUNT_MEMBERS(BlanketStitchParams, a, b, c, d)
@@ -56,7 +56,7 @@ MemberCounts memberCounts() {
     return {{{"running", 6},
              {"tatami", 19},
              {"directional", 24},
-             {"satin", 35},
+             {"satin", 36},
              {"auto_satin", 33},
              {"blanket", 4},
              {"contour_fill", 9},
@@ -213,8 +213,9 @@ TEST_CASE("every engine parameter field is exposed by param_spec or excluded wit
     CHECK(exposed + excluded == engineFields);
     // rail_a, rail_b, topology, border, palette, transition, stitch_angle, image_weights
     CHECK(excluded == 8);
-    CHECK(exposed == 189); // + tie_down_mm, couching_*_mm, scatter (STCH-CROS-01),
-                           // chord_tolerance_mm, smooth_field, contour_fill center_mm (FILL-CENTER)
+    CHECK(exposed == 190); // + tie_down_mm, couching_*_mm, scatter (STCH-CROS-01),
+                           // chord_tolerance_mm, smooth_field, contour_fill center_mm
+                           // (FILL-CENTER), satin continuous (HP-TXT-015)
 }
 
 TEST_CASE("every table row reads back from a default object, inside its own range",

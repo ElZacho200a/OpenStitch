@@ -55,6 +55,7 @@ Controls.Popup {
             }
             StudioButton {
                 text: qsTr("Importer…")
+                tooltip: qsTr("Police .ttf, .otf ou .osfont, ou le fichier font.json d'une police Ink/Stitch")
                 onClicked: {
                     menu.close()
                     menu.importRequested()

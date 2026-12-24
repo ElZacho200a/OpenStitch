@@ -663,14 +663,14 @@ void apply_corners(std::vector<Thread>& threads, const SatinConfig& config) {
 
 std::vector<SatinStation> satin_stations(const geometry::Path& rail_a, const geometry::Path& rail_b,
                                          const std::vector<SatinRungSeg>& rungs,
-                                         Micrometers density) {
+                                         Micrometers density, bool continuous) {
     std::vector<SatinStation> stations;
     const auto a = to_points(rail_a);
     auto b = to_points(rail_b);
     if (a.size() < 2 || b.size() < 2) {
         return stations;
     }
-    if (opposite_orientation(a, b)) {
+    if (!continuous && opposite_orientation(a, b)) {
         std::reverse(b.begin(), b.end());
     }
     const auto cumA = cumulative(a);
@@ -742,7 +742,7 @@ std::vector<SatinStation> satin_stations(const geometry::Path& rail_a, const geo
     for (std::size_t k = 0; k + 1 < anchors.size(); ++k) {
         const Anchor& a0 = anchors[k];
         const Anchor& a1 = anchors[k + 1];
-        if (non_ribbon_interval(a0.pa, a1.pa, a0.pb, a1.pb)) {
+        if (!continuous && non_ribbon_interval(a0.pa, a1.pa, a0.pb, a1.pb)) {
             // Saut : aucune station intermédiaire n'a de sens géométrique sur
             // cet intervalle (les deux rails divergent trop pour former un
             // ruban) -- le barreau suivant devient le point de reprise.
@@ -1145,7 +1145,7 @@ SatinResult fill_satin_columns(const geometry::Path& rail_a, const geometry::Pat
     if (rungs.size() < 2) {
         return fill_satin(rail_a, rail_b, config); // satin manuel / legacy
     }
-    const auto stations = satin_stations(rail_a, rail_b, rungs, config.density);
+    const auto stations = satin_stations(rail_a, rail_b, rungs, config.density, config.continuous);
     if (stations.size() < 2) {
         return fill_satin(rail_a, rail_b, config);
     }

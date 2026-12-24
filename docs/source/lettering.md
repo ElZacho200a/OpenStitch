@@ -108,7 +108,8 @@ ordre de couture, avec leurs réglages.
 ### Utiliser
 
 - Studio : outil Texte, liste des polices, catégorie « Polices de broderie » (la liste indique la
-  plage de tailles prévue), ou « Importer… » pour un fichier `.osfont`.
+  plage de tailles prévue), ou « Importer… » pour un fichier `.osfont` ou une police Ink/Stitch
+  (voir plus bas).
 - CLI, lots et MCP : `font_file` accepte un `.osfont` comme un `.ttf` (`add_text`, `set_text`).
 - Tout le reste du lettrage s'applique : base courbe, rotation, alignement, crénage, retouche d'une
   lettre, couleur par lettre, connecteurs, édition du texte.
@@ -150,6 +151,42 @@ l'enregistrer (les champs sont alors préremplis). En ligne de commande : `proje
 `project font-info` (voir *CLI projet*). Un fondu de couleurs est refusé (un seul fil), et les
 retouches de points d'un objet ne sont pas reprises (le compte est indiqué par la CLI).
 
+### Importer une police Ink/Stitch (HP-TXT-015)
+
+[Ink/Stitch](https://inkstitch.org) publie plus d'une centaine de polices numérisées à la main. Une
+police est un dossier contenant `font.json` et un ou plusieurs SVG. OpenStitch la convertit en
+`.osfont` : les lettres restent des objets modifiables, à toutes les tailles prévues par l'auteur.
+
+- Studio : outil Texte, liste des polices, « Importer… », choisir le fichier `font.json` du dossier.
+  Le compte rendu (lettres prêtes, tailles, lettres écartées, licence) s'affiche sous le texte.
+- CLI : `project font-import <dossier>` ; un dossier qui contient plusieurs polices les convertit
+  toutes (voir *CLI projet*).
+
+La police rejoint le dossier des polices de l'utilisateur. Une police déjà importée n'est pas
+remplacée, sauf avec `--replace` : des lettres ont pu y être retouchées.
+
+| Repris | Non repris |
+|---|---|
+| satin (rails, barreaux, densité, sous-couches, compensation, sens) | point de croix, tartan, méandres, ondulations, remplissage guidé ou découpé |
+| point droit, point multiple, tatami, contour | changements de fil d'une police multicolore : un seul fil, à recolorer par lettre |
+| ordre de couture, coupes, points d'entrée et de sortie | formes contextuelles et ligatures ; écritures liées comme l'arabe : police refusée |
+| chasses, crénage, plage de tailles, licence, description | texte de droite à gauche ou vertical : seul le dessin de gauche à droite est lu |
+
+Une lettre dont **un seul** tracé n'est pas reproductible est écartée en entier et nommée dans le
+compte rendu : elle n'est jamais cousue à moitié. Une police dont moins d'un quart des lettres passe
+est refusée.
+
+Mesuré sur les 150 polices du dépôt Ink/Stitch (révision `c3de16e5`) : 106 converties en entier, 2 en
+partie, 42 refusées (surtout le point de croix). Le rendu d'une vingtaine a été regardé ;
+**aucune n'a été brodée** depuis OpenStitch.
+
+**Licences** : chaque police garde la sienne, recopiée dans le `.osfont` avec son auteur. La plupart
+sont sous SIL Open Font License ; une dizaine interdisent l'usage commercial et une interdit les
+modifications, ce que l'import signale. Aucune n'est livrée avec OpenStitch.
+
+Code : `formats::decode_inkstitch_glyphs` (lecture des calques), `project_ops::import_inkstitch_font`
+(conversion). Les colonnes importées portent le réglage `continuous` (voir *Moteur de points*, §6.4).
+
 ### Format `.osfont` (version 1)
 
 JSON UTF-8, longueurs en µm, Y vers le haut, origine au début de la chasse sur la ligne de base.
@@ -165,7 +202,9 @@ JSON UTF-8, longueurs en µm, Y vers le haut, origine au début de la chasse sur
 `vectorObjects` et `embroideryObjects` ont exactement le schéma du `.osp`, relu avec les mêmes
 migrations (voir *Format de projet*) : tout type de point qu'un projet sait enregistrer peut servir
 dans une lettre. Une lettre sans point à coudre, hors dimensions ou illisible fait refuser la
-police avec le nom de la lettre. Le projet garde les lettres matérialisées : il s'ouvre et s'exporte
+police avec le nom de la lettre. OpenStitch écrit `kerning` puis `glyphs` en dernier : le menu
+des polices ne lit alors que la fiche ; un autre ordre reste valable, mais plus lent à lister.
+Le projet garde les lettres matérialisées : il s'ouvre et s'exporte
 sans la police, qui n'est nécessaire que pour modifier le texte. Code :
 `lettering::EmbroideryFont`, `project_ops::save_font_glyph`.
 

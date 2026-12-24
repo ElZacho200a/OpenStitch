@@ -58,6 +58,9 @@ inline constexpr const char* kEmbroideryFontExtension = ".osfont";
 // Lecture avec cache (chemin, date, taille) : l'aperçu d'un texte relit la police à chaque frappe.
 [[nodiscard]] Result<std::shared_ptr<const EmbroideryFont>>
 load_embroidery_font(const std::filesystem::path& path);
+// Fiche seule (nom, licence, tailles), sans les lettres ni le crénage : le menu des polices en lit
+// des dizaines, dont certaines pèsent plusieurs mégaoctets.
+[[nodiscard]] Result<EmbroideryFont> read_embroidery_font_header(const std::filesystem::path& path);
 // Écriture atomique (fichier temporaire puis renommage).
 [[nodiscard]] Result<void> save_embroidery_font(const std::filesystem::path& path,
                                                 const EmbroideryFont& font);

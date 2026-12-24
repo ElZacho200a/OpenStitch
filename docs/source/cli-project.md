@@ -371,6 +371,13 @@ modifier un objet puis exporter suffit, il n'y a rien à « régénérer » dans
 Fiche d'une police de broderie : nom, auteur, licence, caractères, paires de crénage, plage de
 hauteurs de capitale (`openstitch.font_info/1`).
 
+### `project font-import <source> [-o <police.osfont>] [--replace] [--json]`
+
+Convertit une police Ink/Stitch (dossier ou `font.json`) en police de broderie, rangée dans le
+dossier des polices de l'utilisateur ou dans `-o`. Un dossier contenant plusieurs polices les
+convertit toutes. `--replace` écrase une police déjà importée. Rapport `openstitch.font_import/1` :
+par police, lettres prêtes, lettres écartées et raisons, tailles, licence. Voir *Lettrage*.
+
 ### `project font-glyph <projet.osp> --font <police.osfont> --char X --cap-height MM`
 
 Enregistre des objets du projet comme une lettre de la police, créée si elle n'existe pas ; le

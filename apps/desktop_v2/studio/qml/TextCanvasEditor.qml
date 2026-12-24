@@ -23,6 +23,7 @@ FocusScope {
     property string recentFontFamily: ""
     property real recentHeight: 12
     property bool outsideArmed: false
+    property string notice: ""
     readonly property bool editing: Boolean(draft.id)
     readonly property string fontPath: changes.font_file ?? draft.font_file ?? ""
     readonly property string fontFamily: preview.fontFamily
@@ -42,6 +43,7 @@ FocusScope {
         insertion = Qt.point(x, y)
         outsideArmed = false
         error = ""
+        notice = ""
         preview = ({})
         details.checked = false
         const suggestedThread = threadController ? threadController.entries.find(entry => {
@@ -156,10 +158,16 @@ FocusScope {
     FileDialog {
         id: fontPicker
         title: qsTr("Choisir un fichier de police")
-        nameFilters: [qsTr("Polices et polices de broderie (*.ttf *.otf *.osfont)")]
+        nameFilters: [qsTr("Polices, polices de broderie et Ink/Stitch (*.ttf *.otf *.osfont font.json)")]
         onAccepted: {
-            root.setValue("font_file", root.actionController.textFontFile(selectedFile))
+            const imported = root.actionController.importTextFont(selectedFile)
+            if (imported.error) {
+                root.error = imported.error
+                return
+            }
+            root.setValue("font_file", imported.path)
             root.setValue("face_index", 0)
+            root.notice = imported.notes || ""
         }
         onVisibleChanged: if (!visible && root.visible) input.forceActiveFocus()
     }
@@ -283,6 +291,7 @@ FocusScope {
                     font.pixelSize: Theme.bodySize
                     onTextChanged: {
                         root.error = ""
+                        root.notice = ""
                         refresh.restart()
                     }
                 }
@@ -413,7 +422,7 @@ FocusScope {
                     wrapMode: Text.WordWrap
                     readonly property string diagnostic: root.error || (input.text.trim().length ? root.preview.error : "") || root.preview.warning || ""
                     color: diagnostic ? Theme.error : Theme.muted
-                    text: diagnostic || (input.text.length && root.preview.widthMm !== undefined
+                    text: diagnostic || root.notice || (input.text.length && root.preview.widthMm !== undefined
                           ? qsTr("%1 × %2 mm · Ctrl+Entrée pour appliquer")
                             .arg(Number(root.preview.widthMm).toLocaleString(Qt.locale(), "f", 1))
                             .arg(Number(root.preview.heightMm).toLocaleString(Qt.locale(), "f", 1))

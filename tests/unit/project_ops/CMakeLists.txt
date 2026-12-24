@@ -14,6 +14,7 @@ add_executable(test_project_ops
     test_params_geometry.cpp
     test_import_text.cpp
     test_embroidery_fonts.cpp
+    test_font_import.cpp
     test_quality.cpp
     test_render.cpp
     test_analysis.cpp
@@ -29,7 +30,7 @@ add_executable(test_project_ops
 target_link_libraries(test_project_ops
     PRIVATE openstitch::project_ops openstitch::project_io openstitch::commands openstitch::stitch_generation
             openstitch::autodigitize openstitch::segmentation openstitch::image openstitch::formats
-            Catch2::Catch2WithMain openstitch::warnings)
+            openstitch::lettering Catch2::Catch2WithMain openstitch::warnings)
 target_compile_definitions(test_project_ops
     PRIVATE OPENSTITCH_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
             OPENSTITCH_FONTS_DIR="${PROJECT_SOURCE_DIR}/resources/fonts")

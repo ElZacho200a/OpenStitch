@@ -259,7 +259,7 @@ void StudioInspectorTest::everySpecFieldIsExposedAndEditable() {
             }
         }
     }
-    QVERIFY(specFields == 183); // the complete table lists every engine setting of the 14 types
+    QVERIFY(specFields == 184); // the complete table lists every engine setting of the 14 types
     QCOMPARE(exposed, specFields);
     QCOMPARE(typesWithSpecs.size(), static_cast<std::size_t>(14));
 }

@@ -19,7 +19,9 @@
 #include "command_catalog.hpp"
 #include "edit_batch.hpp"
 #include "micro_satin_notice.hpp"
+#include "openstitch/lettering/embroidery_font.hpp"
 #include "openstitch/project_ops/embroidery_fonts.hpp"
+#include "openstitch/project_ops/font_import.hpp"
 #include "openstitch/project_ops/text_preview.hpp"
 #include "tool_registry.hpp"
 
@@ -355,8 +357,28 @@ QVariantList ActionController::fields(const QString& id) const {
     return list;
 }
 
-QString ActionController::textFontFile(const QUrl& url) const {
-    return url.toLocalFile();
+QVariantMap ActionController::importTextFont(const QUrl& url) {
+    const auto file = url.toLocalFile();
+    if (!file.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
+        return {{QStringLiteral("path"), file}};
+    }
+    const auto report = project_ops::import_inkstitch_font(
+        {.source = std::filesystem::path(file.toStdWString()), .output = {}, .replace = false});
+    if (!report) {
+        return {{QStringLiteral("error"), qs(report.error().message)}};
+    }
+    textFonts_.reset(); // la police convertie doit paraître au prochain menu
+    QStringList notes;
+    notes.append(tr("Police « %1 » : %2 lettres prêtes, de %3 à %4 mm.")
+                     .arg(qs(report->name))
+                     .arg(report->glyphs)
+                     .arg(std::lround(to_millimeters(report->min_cap_height).value))
+                     .arg(std::lround(to_millimeters(report->max_cap_height).value)));
+    for (const auto& note : report->notes) {
+        notes.append(qs(note));
+    }
+    return {{QStringLiteral("path"), QString::fromStdWString(report->font.wstring())},
+            {QStringLiteral("notes"), notes.join(QLatin1Char(' '))}};
 }
 
 QVariantList ActionController::textFonts() const {
@@ -378,9 +400,9 @@ QVariantList ActionController::textFonts() const {
             }
             seen.insert(name.toCaseFolded());
             QString detail;
-            if (const auto info = stitched ? project_ops::embroidery_font_info(
+            if (const auto info = stitched ? lettering::read_embroidery_font_header(
                                                  std::filesystem::path(path.toStdWString()))
-                                           : Result<project_ops::FontInfo>{}) {
+                                           : Result<lettering::EmbroideryFont>{}) {
                 detail = tr("Lettres déjà numérisées");
                 if (info->min_cap_height.value > 0 && info->max_cap_height.value > 0) {
                     detail = tr("Lettres déjà numérisées, de %1 à %2 mm")

@@ -303,6 +303,7 @@ void generate_satin(stitch::StitchSequence& sequence, const document::Embroidery
     config.push_start = params.push_start;
     config.push_end = params.push_end;
     config.auto_spacing = params.auto_spacing;
+    config.continuous = params.continuous;
     config.corner_mode = static_cast<SatinCornerMode>(static_cast<int>(params.corner_mode));
     config.corner_angle_deg = params.corner_threshold.radians * 180.0 / std::numbers::pi;
     config.jagged = static_cast<SatinJaggedMode>(static_cast<int>(params.jagged));

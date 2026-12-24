@@ -56,7 +56,9 @@ public:
     Q_INVOKABLE [[nodiscard]] QVariantList fields(const QString& id) const;
     // Validates then runs; returns "" on success, otherwise a readable refusal.
     Q_INVOKABLE QString run(const QString& id, const QVariantMap& values);
-    Q_INVOKABLE [[nodiscard]] QString textFontFile(const QUrl& url) const;
+    // Police choisie par l'utilisateur : `path`, ou `error`. Le font.json d'une police Ink/Stitch
+    // est d'abord converti (`notes` : ce qui n'a pas pu l'être, licence restrictive).
+    Q_INVOKABLE [[nodiscard]] QVariantMap importTextFont(const QUrl& url);
     Q_INVOKABLE [[nodiscard]] QVariantList textFonts() const;
     // Identifiants et révision transmis comme chaînes pour garder toute leur précision en QML.
     Q_INVOKABLE [[nodiscard]] QVariantMap textDraft(const QString& vectorId = {}) const;

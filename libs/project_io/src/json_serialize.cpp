@@ -447,6 +447,9 @@ json params_to_json(const document::StitchParams& params) {
                 if (p.auto_spacing) {
                     j["autoSpacing"] = true;
                 }
+                if (p.continuous) {
+                    j["continuous"] = true;
+                }
                 if (p.corner_mode != document::SatinCorner::None) {
                     j["cornerMode"] = static_cast<int>(p.corner_mode);
                 }
@@ -943,6 +946,7 @@ Result<document::StitchParams> params_from_json(const json& j) {
             static_cast<document::UnderlayMode>(std::clamp(j.value("underlayMode", 0), 0, 1));
         p.pull_mode = static_cast<document::PullMode>(std::clamp(j.value("pullMode", 0), 0, 3));
         p.auto_spacing = j.value("autoSpacing", false);
+        p.continuous = j.value("continuous", false);
         p.corner_mode =
             static_cast<document::SatinCorner>(std::clamp(j.value("cornerMode", 0), 0, 3));
         p.corner_threshold =

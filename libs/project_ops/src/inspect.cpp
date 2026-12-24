@@ -272,6 +272,7 @@ json params_json(const document::StitchParams& params, bool full) {
                 j["underlay_mode"] = underlay_mode_name(p.underlay_mode);
                 j["pull_mode"] = pull_mode_name(p.pull_mode);
                 j["auto_spacing"] = p.auto_spacing;
+                j["continuous"] = p.continuous;
                 j["corner_mode"] = corner_name(p.corner_mode);
                 j["rail_a"] = polyline_mm(p.rail_a);
                 j["rail_b"] = polyline_mm(p.rail_b);

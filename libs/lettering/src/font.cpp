@@ -120,8 +120,8 @@ bool is_blank(char32_t c) {
 std::vector<FontFaceInfo> inspect_font_file(const std::filesystem::path& path) {
     std::vector<FontFaceInfo> out;
     if (file_is_embroidery_font(path)) {
-        if (const auto font = load_embroidery_font(path)) {
-            out.push_back({0, (*font)->name, "Broderie"});
+        if (const auto font = read_embroidery_font_header(path)) {
+            out.push_back({0, font->name, "Broderie"});
         }
         return out;
     }

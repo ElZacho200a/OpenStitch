@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "openstitch.font_import/1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "openstitch.font_import/1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "imported": {
+      "type": "integer"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "fonts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "font": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "already_present": {
+            "type": "boolean"
+          },
+          "glyphs": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "skipped_characters": {
+            "type": "string"
+          },
+          "objects": {
+            "type": "integer"
+          },
+          "approximated": {
+            "type": "integer"
+          },
+          "cap_height_mm": {
+            "type": "number"
+          },
+          "min_cap_height_mm": {
+            "type": "number"
+          },
+          "max_cap_height_mm": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "ok",
+    "imported",
+    "failed",
+    "fonts"
+  ],
+  "additionalProperties": false
+}

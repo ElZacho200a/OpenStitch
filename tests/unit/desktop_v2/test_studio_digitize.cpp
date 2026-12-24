@@ -773,6 +773,36 @@ void StudioDigitizeTest::embroideryFontJourney() {
 
     values.insert(QStringLiteral("character"), QStringLiteral("gh"));
     QVERIFY(!rig.actions.run(QStringLiteral("text.save_glyph"), values).isEmpty());
+
+    // « Importer… » : un fichier de police est pris tel quel, le font.json d'une police Ink/Stitch
+    // est converti et rejoint la liste ; un autre JSON donne une raison.
+    const auto picked = [&](const QString& file) {
+        return rig.actions.importTextFont(QUrl::fromLocalFile(file));
+    };
+    QCOMPARE(picked(fontPath).value(QStringLiteral("path")).toString(), fontPath);
+    QTemporaryDir source;
+    const auto writeFile = [&](const QString& name, const QByteArray& bytes) {
+        QFile file(source.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(bytes);
+    };
+    writeFile(QStringLiteral("font.json"),
+              R"({"name":"Trait importé","size":15,"min_scale":0.5,"max_scale":2})");
+    QVERIFY(picked(source.filePath(QStringLiteral("font.json"))).contains(QStringLiteral("error")));
+    writeFile(QStringLiteral("ltr.svg"),
+              R"(<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" height="80">)"
+              R"(<g inkscape:label="GlyphLayer-I" style="display:none">)"
+              R"(<path d="M 5,20 V 80" style="fill:none;stroke:#000"/></g></svg>)");
+    const auto imported = picked(source.filePath(QStringLiteral("font.json")));
+    QVERIFY2(!imported.contains(QStringLiteral("error")),
+             qPrintable(imported.value(QStringLiteral("error")).toString()));
+    QVERIFY(
+        imported.value(QStringLiteral("notes")).toString().contains(QStringLiteral("8 à 32 mm")));
+    const auto listed = fontNamed(QStringLiteral("Trait importé"));
+    QVERIFY(listed.value(QStringLiteral("stitched")).toBool());
+    QCOMPARE(QFileInfo(listed.value(QStringLiteral("path")).toString()),
+             QFileInfo(imported.value(QStringLiteral("path")).toString()));
+    QVERIFY(!preview(listed, QStringLiteral("I")).value(QStringLiteral("shapes")).toList().empty());
     qunsetenv("OPENSTITCH_USER_FONTS_DIR");
 }
 
