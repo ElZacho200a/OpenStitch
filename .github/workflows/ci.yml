@@ -80,23 +80,23 @@ jobs:
           arch: win64_msvc2022_64
           modules: qtshadertools
 
-      # Une nouvelle image du runner peut changer le compilateur, donc l'ABI de tous les paquets : la
-      # version de l'image entre dans la clé, sinon un cache devenu inutile n'est jamais réécrit
-      # (2026-12-24 : cache restauré, 0 paquet repris, tout retéléchargé, 429 de GitHub).
-      - name: Read runner image version
-        id: runner-image
-        shell: bash
-        run: echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      # L'image du runner fait partie de la clé : ses outils (PowerShell, compilateur…) entrent dans
+      # l'empreinte de chaque paquet vcpkg. Sans elle, l'image du 2026-12-13 a rendu tous les paquets
+      # du cache inutilisables, et la clé inchangée empêchait de les remplacer (build-vcpkg-audit.md).
+      - name: Identify runner image
+        id: image
+        shell: pwsh
+        run: |
+          if (-not $env:ImageVersion) { throw 'ImageVersion absent' }
+          "version=$env:ImageVersion" | Out-File -Append -FilePath $env:GITHUB_OUTPUT
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.runner-image.outputs.version }}
-          restore-keys: |
-            vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-
-            vcpkg-windows-
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.image.outputs.version }}
+          restore-keys: vcpkg-windows-
 
       - name: Set up vcpkg
         shell: pwsh
@@ -145,41 +145,44 @@ jobs:
           }
           # vcpkg independently verifies the archive's SHA512 before using it.
 
-      # Mêmes copies que linux-core (voir .github/vcpkg-downloads/README.md).
+      # Mêmes copies de correctifs amont que linux-core (.github/vcpkg-downloads/README.md).
       - name: Seed vcpkg downloads with mirrored upstream patches
         shell: bash
         run: bash .github/vcpkg-downloads/seed.sh "$RUNNER_TEMP/vcpkg"
 
-      - name: Configure and build Release
+      # Seule la configuration (téléchargement et construction des dépendances) est reprise : les
+      # hôtes répondent 429/503 par intermittence. Les paquets déjà construits sont gardés d'une
+      # tentative à l'autre. Une erreur de compilation, elle, échoue du premier coup.
+      - name: Configure
         shell: pwsh
         run: |
           $env:QT_ROOT = $env:QT_ROOT_DIR
-          # vcpkg downloads can fail transiently (GitHub archive HTTP 503/504).
-          # Retry the complete configure/build command; never skip compilation or tests.
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-            # build.ps1 signale un échec par `throw` : sans try/catch, l'étape s'arrêtait à l'essai 1.
-            try {
-              ./scripts/build.ps1 -SkipBootstrap -Configuration Release
-              break
-            } catch {
-              if ($attempt -eq 3) { throw }
-              Write-Warning "Release build attempt $attempt failed: $_"
-            }
-            # Chemin complet : `bash` seul peut désigner celui de WSL.
+          $last = 5
+          for ($attempt = 1; $attempt -le $last; $attempt++) {
+            cmake --preset msvc
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($attempt -eq $last) { throw "CMake/vcpkg configuration failed after $last attempts" }
+            Write-Warning "Configure attempt $attempt failed; retrying external downloads..."
             & "$env:ProgramFiles/Git/bin/bash.exe" .github/vcpkg-downloads/prefetch.sh "$env:RUNNER_TEMP/vcpkg"
             if ($LASTEXITCODE -ne 0) { Write-Warning 'prefetch.sh failed; vcpkg will retry by itself' }
-            Start-Sleep -Seconds 20
+            Start-Sleep -Seconds (60 * $attempt)
           }
 
-      # Sauvegarde meme si la compilation echoue (les paquets vcpkg deja construits restent utiles) ;
-      # uniquement sur main pour ne pas saturer le quota de 10 Go du depot.
+      # Avant la compilation : une erreur de code ne fait pas perdre les dépendances construites.
+      # Uniquement sur main pour ne pas saturer le quota de 10 Go du depot.
       - name: Save vcpkg binary cache
         # success() : jamais d'enregistrement après une configuration ratée (cache vide figé).
         if: ${{ success() && github.ref == 'refs/heads/main' && steps.vcpkg-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-windows-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.runner-image.outputs.version }}
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.image.outputs.version }}
+
+      - name: Build Release
+        shell: pwsh
+        run: |
+          $env:QT_ROOT = $env:QT_ROOT_DIR
+          ./scripts/build.ps1 -SkipBootstrap -Configuration Release
 
       # Disponible des la compilation, meme si les tests suivants echouent (build Release seul).
       # La publication stable reste conditionnee au succes de tous les jobs.
@@ -320,6 +323,10 @@ jobs:
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
+      - name: Identify runner image
+        id: image
+        run: echo "version=${ImageVersion:?absent}" >> "$GITHUB_OUTPUT"
+
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         uses: actions/cache/restore@v4
@@ -329,7 +336,7 @@ jobs:
           # clé exacte empêchait toute réécriture, si bien que chaque job recompilait et
           # retéléchargeait toutes les dépendances (pannes 503/429 de GitHub). Repli sur le cache
           # du workflow de release (même preset) : vcpkg ne reprend que les paquets d'ABI identique.
-          key: vcpkg-linux-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
+          key: vcpkg-linux-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.image.outputs.version }}
           restore-keys: |
             vcpkg-linux-v2-
             vcpkg-release-linux-
@@ -395,7 +402,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-linux-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
+          key: vcpkg-linux-v2-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}-${{ steps.image.outputs.version }}
 
       - name: Build
         run: cmake --build --preset linux-core -j "$(nproc)"

@@ -6,15 +6,17 @@ familles d'adresses ont fait échouer `linux-core` trois configurations de suite
 - `https://github.com/<dépôt>/commit/<sha>.patch|.diff?full_index=1` : GitHub répond 503, par
   intermittence pour certains correctifs, durablement pour d'autres (le `.diff` d'opencv4 renvoyait
   503 même depuis un poste personnel) ;
-- les archives `…/-/archive/…` de gitlab.com et gitlab.freedesktop.org : réponses 429 ;
-- depuis le 2026-12-24, l'archive d'OpenCV sur github.com : 429 aussi, dans le job `windows-msvc`.
+- les archives `…/-/archive/…` de gitlab.com et gitlab.freedesktop.org : réponses 429.
+
+Le 2026-12-23 et le 2026-12-24, `windows-msvc` a échoué de la même façon (429 sur libtiff, puis sur
+l'archive opencv de github.com).
 
 Deux scripts préparent `downloads/` de vcpkg dans les jobs `linux-core` et `windows-msvc` de
 `.github/workflows/ci.yml` :
 
 1. `seed.sh`, avant la configuration (étape « Seed vcpkg downloads… »), dépose les copies de ce
    dossier listées dans `SHA512SUMS` ;
-2. `prefetch.sh`, appelé par l'étape de configuration après une tentative ratée seulement, précharge les
+2. `prefetch.sh`, appelé par l'étape Configure après une tentative ratée seulement, précharge les
    archives de `PREFETCH` avec curl, qui réessaie en respectant `Retry-After`. Quand le cache binaire
    fournit tous les paquets, aucune requête n'est faite.
 
