@@ -822,8 +822,10 @@ Result<FontImportReport> import_inkstitch_font(const FontImportRequest& request)
         Micrometers{std::max(0, units(number_of(meta, "horiz_adv_x_space", 0.0)).value)};
 
     // Crénage : « A V » (récent) prime sur « AV » (ancien) ; une valeur positive rapproche.
+    // Copie nommée : `items()` ne garde qu'une référence, un temporaire mourrait avant la boucle.
+    const json pairs = meta.value("kerning_pairs", json::object());
     for (const bool spaced : {true, false}) {
-        for (const auto& [key, value] : meta.value("kerning_pairs", json::object()).items()) {
+        for (const auto& [key, value] : pairs.items()) {
             const auto cps = lettering::decode_utf8(key);
             if (!value.is_number() || cps.size() != (spaced ? 3U : 2U) ||
                 (spaced && cps[1] != U' ')) {
