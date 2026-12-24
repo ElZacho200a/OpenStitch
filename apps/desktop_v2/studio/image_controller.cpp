@@ -246,10 +246,8 @@ ImageController::ImageController(StudioController& studio, QObject* parent)
             if (info.id != aiRunTask_) {
                 continue;
             }
-            const auto base = tr("Segmentation par IA");
-            setBusy(true, info.total > 0
-                              ? tr("%1 — %2 %").arg(base).arg(info.done * 100 / info.total)
-                              : tr("%1 — préparation du modèle").arg(base));
+            setBusy(true, aiProgressLabel(aiStage_, aiStageClock_.elapsed() / 1000, info.done,
+                                          info.total));
         }
     });
     token_ = studio_.session().subscribe([this](ChangeKind kind) {
@@ -932,7 +930,22 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
     emit aiChanged();
     setBusy(true, label);
     if (!classicalOnly) {
+        aiStage_.clear();
+        aiStageClock_.start();
         aiProgressTimer_.start();
+        request.on_stage = [this](std::string stage) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, stage = QString::fromStdString(stage)] {
+                    if (aiRunTask_ == 0 || stage == aiStage_) {
+                        return; // analyse finie ou annulée : message en retard
+                    }
+                    aiStage_ = stage;
+                    aiStageClock_.restart();
+                    emit aiPreviewChanged();
+                },
+                Qt::QueuedConnection);
+        };
         // Aperçu progressif : écrit dans un fichier temporaire propre à chaque image reçue (le
         // nom change, QML ne garde pas une ancienne version en cache), sur le fil de l'interface.
         request.on_preview = [this](std::vector<std::uint8_t> png) {
@@ -966,6 +979,7 @@ void ImageController::applyAiSegmentation(const QVariantMap& options) {
          maxThreads](Result<desktop_v2::AiSegmentationOutcome>&& result) {
             aiProgressTimer_.stop();
             aiRunTask_ = 0;
+            aiStage_.clear();
             aiPreview_.clear();
             emit aiPreviewChanged();
             aiBusy_ = false;
@@ -1080,6 +1094,28 @@ QString ImageController::importAiDrawing(const desktop_v2::AiSegmentationOutcome
     return {};
 }
 
+QString ImageController::aiProgressLabel(const QString& stage, qint64 seconds, std::size_t done,
+                                         std::size_t total) {
+    const auto base = tr("Segmentation par IA");
+    if (total > 0) {
+        return tr("%1 — %2 %").arg(base).arg(done * 100 / total);
+    }
+    const auto what = stage == QLatin1String("starting_server") ? tr("démarrage du moteur")
+                                                                : tr("préparation du modèle");
+    return QStringLiteral("%1 — %2, %3:%4")
+        .arg(base, what)
+        .arg(seconds / 60)
+        .arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString ImageController::aiHint() const {
+    return aiStage_ == QLatin1String("starting_server")
+               ? tr("Le premier lancement prend environ 3 minutes : le moteur charge son modèle. "
+                    "Les analyses suivantes démarrent tout de suite. Ne modifiez pas le projet en "
+                    "attendant : le résultat serait refusé.")
+               : QString();
+}
+
 void ImageController::cancelTask() {
     for (TaskId* id : {&refreshTask_, &prepTask_, &segTask_, &applyTask_, &aiTask_, &aiRunTask_}) {
         if (*id != 0) {
@@ -1087,6 +1123,10 @@ void ImageController::cancelTask() {
             *id = 0;
         }
     }
+    aiProgressTimer_.stop();
+    aiStage_.clear();
+    aiPreview_.clear();
+    emit aiPreviewChanged();
     aiBusy_ = false;
     setBusy(false);
     emit aiChanged();

@@ -99,6 +99,8 @@ private:
         }
     }
     void predict(const std::string& id, const std::string& req) {
+        push(R"({"id":")" + id + R"(","type":"progress","stage":"starting_server"})");
+        push(R"({"id":")" + id + R"(","type":"progress","stage":"generating_svg","fraction":0.5})");
         const std::filesystem::path job = field(req, "job_dir");
         auto input = image::load_image(job / "input.png");
         const auto p = req.find("\"points\":[[");

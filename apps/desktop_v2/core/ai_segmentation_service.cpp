@@ -160,6 +160,9 @@ Result<AiSegmentationOutcome> segmentWithAi(const document::ImageSource& source,
     // du modèle), total = 0 : l'interface affiche l'étape sans pourcentage inventé.
     const auto jobPath = job.path();
     const auto onProgress = [&task, &request, jobPath](const ai_segmentation::ProgressMsg& p) {
+        if (request.on_stage) {
+            request.on_stage(p.stage);
+        }
         if (p.preview && request.on_preview) {
             // Même garde que les masques : un aperçu ne se lit que dans le dossier de tâche.
             const std::filesystem::path rel(*p.preview);

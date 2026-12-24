@@ -165,8 +165,13 @@ TEST_CASE("an approximate drawing is shown when asked for, never turned into reg
     CHECK_FALSE(regions.used_backend);
     CHECK(has(regions.notice, "26 %"));
     // Dessin demandé (« Vecteurs ») : rendu, avec l'écart annoncé.
+    // Les étapes du moteur parviennent à l'interface, dans l'ordre (démarrage long compris).
+    std::vector<std::string> stages;
+    request.on_stage = [&](std::string stage) { stages.push_back(std::move(stage)); };
     request.keep_poor_drawing = true;
     const auto drawing = run("0.26");
+    CHECK(stages == std::vector<std::string>{"starting_server", "generating_svg"});
+    request.on_stage = nullptr;
     CHECK(drawing.used_backend);
     CHECK(drawing.approximate);
     CHECK(drawing.svg_layers == "<svg/>");

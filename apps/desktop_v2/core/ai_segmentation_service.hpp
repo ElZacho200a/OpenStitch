@@ -52,6 +52,9 @@ struct AiSegmentationRequest {
     // Aperçu progressif rendu par le backend (octets PNG), appelé depuis le fil de calcul : la
     // fonction doit rester sûre vis-à-vis des fils (pas d'accès direct à l'interface).
     std::function<void(std::vector<std::uint8_t>)> on_preview;
+    // Étape annoncée par le backend (« starting_server », « loading_model »…), depuis le fil de
+    // calcul, avec la même contrainte.
+    std::function<void(std::string)> on_stage;
 };
 
 // Part de l'image mal redessinée (mesure `quality.bad_fraction` du backend) au-delà de laquelle

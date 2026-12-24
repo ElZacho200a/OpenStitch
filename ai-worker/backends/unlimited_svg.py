@@ -153,16 +153,21 @@ class UnlimitedSvgBackend(Backend):
             return
         if not self.vllm_start:
             raise BackendError("BACKEND_UNAVAILABLE", f"serveur vLLM injoignable : {self.vllm_url}")
-        ctx.progress("loading_model")
+        ctx.progress("starting_server")   # plusieurs minutes : l'interface le dit
         # Detache : le serveur survit au worker (relance ~1-2 min evitee aux analyses suivantes).
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(self.vllm_start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=flags)
+        server = subprocess.Popen(self.vllm_start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, creationflags=flags)
         deadline = time.monotonic() + self.vllm_start_timeout
         while time.monotonic() < deadline:
             ctx.check_cancelled()
             if self._vllm_alive():
                 return
+            # Sortie en erreur : inutile d'attendre le delai entier. Une sortie 0 est normale, le
+            # script rend la main quand un autre lancement charge deja le modele.
+            if server.poll():
+                raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM s'est arrete au demarrage",
+                                   f"code {server.returncode}, commande : {' '.join(self.vllm_start)}")
             time.sleep(2)
         raise BackendError("BACKEND_UNAVAILABLE", "le serveur vLLM n'a pas demarre a temps",
                            f"{self.vllm_start_timeout} s, commande : {' '.join(self.vllm_start)}")

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -351,6 +352,38 @@ class ModelQuirksTest(unittest.TestCase):
         self.assertIn("url(#sea)", svg)         # rien d'autre n'est renomme
         cut = svg_layers.repair_truncated_svg(raw[:raw.index("</g>")])
         self.assertEqual(svg_layers.label_svg(cut)[1][0]["fill"], "#e8c58b")
+
+    def _server(self, code, **kwargs):
+        sys.path.insert(0, str(ROOT / "ai-worker"))
+        try:
+            from unlimited_svg import UnlimitedSvgBackend
+        except ImportError as exc:   # numpy ou Pillow absents
+            self.skipTest(str(exc))
+        stages = []
+
+        class Ctx:
+            def progress(self, stage, *_):
+                stages.append(stage)
+
+            def check_cancelled(self):
+                pass
+
+        # Port 9 : personne n'y ecoute, le serveur reste injoignable.
+        backend = UnlimitedSvgBackend("absent", vllm_url="http://127.0.0.1:9/v1",
+                                      vllm_start=[sys.executable, "-c", f"raise SystemExit({code})"], **kwargs)
+        with self.assertRaises(Exception) as caught:
+            backend._vllm_ensure(Ctx())
+        return stages, str(caught.exception)
+
+    def test_a_server_that_dies_at_startup_is_reported_at_once(self):
+        begin = time.monotonic()
+        stages, message = self._server(3, vllm_start_timeout=120)
+        self.assertLess(time.monotonic() - begin, 60)   # et non le delai entier
+        self.assertEqual(stages, ["starting_server"])
+        self.assertIn("arrete au demarrage", message)
+
+    def test_a_launcher_that_hands_over_is_not_a_failure(self):
+        self.assertIn("a temps", self._server(0, vllm_start_timeout=5)[1])
 
     def test_an_endless_repetition_is_recognised(self):
         self.assertTrue(svg_layers.is_looping('<path d="M0 192' + " 1024" * 900))

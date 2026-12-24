@@ -95,6 +95,7 @@ private slots:
     void prepIsOneUndoStepAndPreviewLeavesDocumentIntact();
     void prepRefusalsAndBeforeAfterImages();
     void imageSpaceDrivesThePrepJourney();
+    void aiWaitSaysWhatHappens();
 };
 
 void StudioImageTest::initTestCase() {
@@ -268,6 +269,19 @@ void StudioImageTest::imageSpaceDrivesThePrepJourney() {
     QCOMPARE(session.project().ops.size(), beforeParameterChange);
 
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+}
+
+// Le moteur met environ 3 minutes à démarrer la première fois : l'attente dit quoi et depuis quand.
+void StudioImageTest::aiWaitSaysWhatHappens() {
+    const auto label = &ImageController::aiProgressLabel;
+    QCOMPARE(label(QStringLiteral("starting_server"), 65, 0, 0),
+             QStringLiteral("Segmentation par IA — démarrage du moteur, 1:05"));
+    QCOMPARE(label(QStringLiteral("loading_model"), 7, 0, 0),
+             QStringLiteral("Segmentation par IA — préparation du modèle, 0:07"));
+    QCOMPARE(label(QStringLiteral("generating_svg"), 90, 370, 1000),
+             QStringLiteral("Segmentation par IA — 37 %"));
+    Rig rig;
+    QVERIFY(rig.images.aiHint().isEmpty()); // rien hors analyse
 }
 
 QTEST_MAIN(StudioImageTest)
