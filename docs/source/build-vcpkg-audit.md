@@ -117,6 +117,27 @@ réussit du premier coup. Depuis que le cache
 `vcpkg-linux-v2-…` est rempli (209 Mo le 2026-11-20), ce dispositif ne sert qu'aux paquets absents du
 cache : changement de `vcpkg.json` ou de `VCPKG_COMMIT`, ou éviction après 7 jours sans accès.
 
+### Image du runner dans la clé (2026-12-24)
+
+Le cache Windows ne servait plus depuis le passage de l'image `windows-2022` de `20261207.389.1` à
+`20261213.394.1`. Dans les journaux, avec le même `vcpkg.json` et le même `VCPKG_COMMIT` :
+
+| Run | Image | Paquets restaurés |
+|---|---|---|
+| `main` 2026-12-17 | `20261207.389.1` | 39 |
+| `main` 2026-12-19 à 2026-12-24 (4 runs) | `20261213.394.1` | 0 |
+
+Les empreintes ABI des 39 paquets changent entre les deux images et sont identiques d'un run à l'autre
+sur la même image. La clé, elle, ne changeait pas : le cache était « trouvé », donc jamais réécrit.
+Chaque run Windows retéléchargeait et recompilait tout, et un simple 429 le faisait échouer. De plus, la
+boucle de trois tentatives n'en faisait qu'une, car `build.ps1` lève une exception.
+
+- La clé contient `ImageVersion` : `vcpkg-<os>-<hash(vcpkg.json)>-<VCPKG_COMMIT>-<image>`. Une nouvelle
+  image repart du cache précédent (préfixe), puis `main` enregistre le sien.
+- `windows-msvc` configure avec cinq tentatives espacées et `prefetch.sh`, enregistre le cache, puis
+  compile une seule fois.
+- Le premier run Windows d'une nouvelle image reste à froid jusqu'au passage de `main`.
+
 ## 5. Pistes non implémentées
 
 | Piste | Gain attendu | Pourquoi pas ici |
