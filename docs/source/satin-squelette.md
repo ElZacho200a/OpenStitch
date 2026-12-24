@@ -964,7 +964,14 @@ M = axe médian.
 Le nettoyage borné ne vide plus un morceau connexe du graphe : une forme étranglée jusqu'au contact
 garde un axe de chaque côté.
 
-**Contreparties mesurées.** `trident` en axe médian : l'aiguille, laissée sans fil auparavant, est
+**Recette sur points émis** (`scripts/satin_recette.py`, 110 essais, `libs/auto_satin` seul changé) :
+mêmes statuts, 12 mesures en mieux, 15 en moins bien selon ses tolérances, dont 8 sont un nombre de
+points. Bande dentée au squelette : 17 colonnes → 1, 33 sauts → 2, couverture 98,4 → 99,95 %, rotation p95
+30,1 → 15,2 °/mm. Pire p95 du corpus : 35,0 → 16,1 °/mm.
+
+**Contreparties mesurées.** Axe médian : `biseau` et `rail_partiel` couvrent maintenant leur pointe
+(98,9 → 100 %, 96,0 → 99,9 %) mais les fils y tournent (p95 0 → 6,7 et 1,7 → 8,0 °/mm) ;
+`courbe_serree` perd 0,6 point de couverture. Débordement : au plus +1,2 point. `trident` en axe médian : l'aiguille, laissée sans fil auparavant, est
 brodée, mais un petit coin reste vide à la jonction (98,2 → 97,5 % de couverture). Bande ondulée :
 le squelette gagne ou perd 0,1 point selon le nombre de points. Un coin de 53° à 90° n'est plus une
 branche.
