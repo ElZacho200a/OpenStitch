@@ -23,12 +23,8 @@ namespace openstitch::thread_palette {
 // (import CSV, voir chart_import.hpp).
 [[nodiscard]] ThreadChart generic_basic_chart();
 
-// Vrai pour un nuancier intégré dont les données sont des valeurs fictives de
-// développement (source_note commençant par « DONNEES PLACEHOLDER »).
-[[nodiscard]] bool is_demo_chart(const ThreadChart& chart) noexcept;
-
-// Bibliothèque de fils active de l'application : nuanciers intégrés (générique
-// d'abord, puis les nuanciers compilés de `all_charts()`) suivis des nuanciers
+// Bibliothèque de fils active de l'application : nuanciers intégrés
+// (ceux de `all_charts()` : le générique) suivis des nuanciers
 // importés par l'utilisateur, dans leur ordre d'ajout. Type valeur, sans E/S :
 // l'application charge les fichiers utilisateur et appelle `add_chart`.
 // Déterministe (aucun conteneur non ordonné).

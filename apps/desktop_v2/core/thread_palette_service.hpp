@@ -18,6 +18,7 @@
 
 #include "document_services.hpp"
 #include "openstitch/core/error.hpp"
+#include "openstitch/thread_palette/thread_library.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -41,6 +42,8 @@ struct ThreadChoice {
 };
 
 [[nodiscard]] std::vector<ChartInfo> chartInfos();
+// Nuanciers intégrés et importés réunis, pour nommer les fils d'un export.
+[[nodiscard]] thread_palette::ThreadLibrary activeThreadLibrary();
 
 // --- Nuanciers de l'utilisateur (les cartes de marques ne sont pas fournies : on charge les
 // siennes) --- Lit un `.csv` ou `.json` (formats de `project_io::thread_chart_io`), le copie dans

@@ -39,3 +39,4 @@ claude.env
 # Graphify : environnement et index propres au worktree
 /.venv/
 /graphify-out/
+packaging/windows/dist/

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.27)
 
 project(OpenStitchStudio
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Logiciel libre de numérisation pour broderie machine"
     LANGUAGES CXX)
 
@@ -34,6 +34,7 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(OpenStitchBuildOpt)
+include(OpenStitchRuntime)
 
 add_subdirectory(libs/core)
 add_subdirectory(libs/geometry)

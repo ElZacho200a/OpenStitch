@@ -26,7 +26,7 @@ DocumentSession newSession() {
 
 TEST_CASE("charts are listed and threads are found by name or reference", "[desktop_v2][palette]") {
     const auto charts = chartInfos();
-    REQUIRE(charts.size() >= 2);
+    REQUIRE_FALSE(charts.empty());
     for (const auto& c : charts) {
         CHECK_FALSE(c.id.empty());
         CHECK(c.count > 0);

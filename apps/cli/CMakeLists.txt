@@ -19,3 +19,5 @@ if(TARGET openstitch_scripting)
     target_compile_definitions(openstitch-cli PRIVATE OPENSTITCH_HAS_SCRIPTING)
     openstitch_deploy_python(openstitch-cli)
 endif()
+
+openstitch_deploy_msvc_runtime(openstitch-cli)

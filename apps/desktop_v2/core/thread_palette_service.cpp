@@ -89,6 +89,15 @@ std::vector<ChartInfo> chartInfos() {
     return out;
 }
 
+tp::ThreadLibrary activeThreadLibrary() {
+    auto library = tp::ThreadLibrary::with_builtin();
+    for (const auto& chart : userCharts()) {
+        // Déjà validé à l'import : un refus ne prive que ce nuancier de ses noms.
+        static_cast<void>(library.add_chart(chart));
+    }
+    return library;
+}
+
 Result<ChartInfo> importThreadChart(const std::filesystem::path& file,
                                     const std::filesystem::path& directory) {
     auto chart = project_io::read_thread_chart_file(file);

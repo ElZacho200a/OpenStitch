@@ -172,6 +172,8 @@ endif()
 qt_add_resources(openstitch_v2_studio studio_qml PREFIX "/studio" FILES ${studio_qml_files})
 # SCRIPT-01 : bibliothèque standard Python à côté de openstitch.exe (<exe>/python/Lib).
 openstitch_deploy_python(openstitch_v2_studio)
+openstitch_deploy_msvc_runtime(openstitch_v2_studio)
+openstitch_deploy_licenses(openstitch_v2_studio)
 
 # Thèmes livrés à côté de l'exécutable (<exe>/themes) : données seulement, chargées sans
 # compilation par le moteur de thèmes.
@@ -203,7 +205,7 @@ if(TARGET openstitch-mcp)
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            $<TARGET_RUNTIME_DLLS:openstitch-mcp>
+            $<TARGET_RUNTIME_DLLS:openstitch-mcp> ${OPENSTITCH_MSVC_RUNTIME}
             "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMAND_EXPAND_LISTS
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")

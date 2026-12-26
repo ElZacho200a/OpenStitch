@@ -11,8 +11,7 @@
 ; MyAppVersion est passé par la ligne de commande (/DMyAppVersion=X.Y.Z)
 ; depuis le workflow, dérivé du tag git -- ne PAS confondre avec
 ; `openstitch::kAppVersion` (libs/core/include/openstitch/core/app_info.hpp),
-; la version interne affichée par l'application elle-même (--version,
-; à propos), maintenue séparément.
+; la version affichée par l'application ; release.yml refuse un tag qui en diffère.
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0-dev"
 #endif
@@ -80,7 +79,9 @@ Root: HKA; Subkey: "Software\Classes\OpenStitchStudio.Project\shell\open\command
 ; Tout le contenu déployé par windeployqt (exe + DLL Qt/plugins) --
 ; recursif, jamais une liste de fichiers maintenue à la main (fragile dès
 ; qu'une dépendance Qt change).
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Le runtime Visual C++ et les licences y sont déjà (cmake/OpenStitchRuntime.cmake). Exclus : restes de
+; compilation et exécutables renommés d'un poste de développement.
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "*.lib,*.exp,*.pdb,*.ilk,openstitch.old-*.exe,openstitch.running-*.exe"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 
 ; Compagnon IA : serveur MCP et notice (données transmises, licences). Optionnels côté usage : sans

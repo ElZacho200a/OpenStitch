@@ -40,21 +40,11 @@ Registre (`include/openstitch/thread_palette/catalog.hpp`) :
 - `search_by_name(needle)` — sous-chaîne insensible à la casse, résultats dans
   l'ordre du registre.
 
-Deux nuanciers de fabricant sont chargés aujourd'hui, dans cet ordre de
-déclaration : **Madeira Polyneon** (`madeira_polyneon`) puis **Isacord 40**
-(`isacord_40`).
-
-> **DONNÉES PLACEHOLDER.** Les deux fichiers de données
-> (`libs/thread_palette/data/madeira_polyneon.cpp`,
-> `libs/thread_palette/data/isacord_40.cpp`) contiennent actuellement des
-> entrées **inventées** (codes, noms, RGB plausibles mais fictifs), pas une
-> transcription du vrai nuancier publié par le fabricant : l'environnement
-> d'implémentation initial n'avait pas d'accès web pour sourcer les valeurs
-> réelles selon S1-POLICY-1. Chaque `source_note` le dit explicitement et
-> pointe vers la page officielle à consulter. **À faire avant toute
-> utilisation hors développement/test** : remplacer ces deux fichiers par une
-> transcription réelle depuis la carte de couleurs officielle de chaque
-> fabricant.
+Un seul nuancier est livré : **Générique** (`generic`, 28 couleurs usuelles nommées pour ce
+projet). Les cartes Madeira et Isacord présentes avant la version 1.0.0 contenaient des
+références inventées : elles ont été retirées, parce qu'une référence fausse fait acheter la
+mauvaise bobine. Un projet qui les cite s'ouvre toujours : l'objet garde sa couleur et la
+référence enregistrée.
 
 Procédure pour ajouter un nuancier (S1-POLICY-1/2/3) :
 
@@ -62,13 +52,12 @@ Procédure pour ajouter un nuancier (S1-POLICY-1/2/3) :
    par le fabricant lui-même** — jamais depuis une table déjà agrégée par un
    logiciel ou plugin tiers. Seuls les faits (code, nom commercial, RGB
    publié) sont repris.
-2. Ajouter `libs/thread_palette/data/<nuancier>.cpp`, qui définit une factory
-   `detail::make_<nuancier>_chart()` déclarée dans `src/chart_data.hpp` et
-   retournant un `ThreadChart` construit depuis un tableau de `Thread`
-   compilé (pas de lecture JSON/CSV à l'exécution, C-S1-02).
-3. Enregistrer l'appel de la factory dans `src/catalog.cpp` (`registry()`),
-   dans l'ordre de déclaration souhaité, et ajouter la ligne CMake du nouveau
-   fichier `.cpp` dans `libs/thread_palette/CMakeLists.txt`.
+2. Ajouter une fonction qui retourne un `ThreadChart` construit depuis un
+   tableau de `Thread` compilé, sur le modèle de `generic_basic_chart()` (pas
+   de lecture JSON/CSV à l'exécution, C-S1-02).
+3. L'appeler dans `src/catalog.cpp` (`registry()`), dans l'ordre de
+   déclaration souhaité, et ajouter le fichier `.cpp` à
+   `libs/thread_palette/CMakeLists.txt`.
 4. Remplir `source_note` : fabricant, gamme, URL source, date de
    consultation. Ajouter la ligne correspondante dans la sous-section
    « Nuanciers de fils » de `THIRD_PARTY_LICENSES.md` (une ligne par
@@ -100,10 +89,9 @@ paie pas le coût de la conversion couleur) :
 ## Bibliothèque de fils active (`ThreadLibrary`)
 
 `include/openstitch/thread_palette/thread_library.hpp` — type valeur, sans E/S,
-déterministe. `ThreadLibrary::with_builtin()` contient, dans l'ordre : le
-nuancier **Générique** (`generic_basic_chart()`, 28 couleurs usuelles sans
-marque, libres de droits), puis les nuanciers compilés de `all_charts()`
-(Madeira/Isacord, **données de démonstration fictives**, `is_demo_chart`).
+déterministe. `ThreadLibrary::with_builtin()` contient les nuanciers de
+`all_charts()`, c'est-à-dire le **Générique** (`generic_basic_chart()`, 28
+couleurs usuelles sans marque, libres de droits).
 `add_chart` ajoute un nuancier utilisateur (identifiant unique, codes uniques,
 jamais de remplacement silencieux) ; `remove_chart` ne retire que les
 nuanciers utilisateur. `search(needle, chart_id, limit)` cherche dans le code, le
@@ -114,8 +102,7 @@ distance CIEDE2000 (tous les nuanciers si `chart_id` est vide).
 
 Les cartes de couleurs des fabricants ne sont **pas redistribuées** : l'application
 ne livre que le nuancier Générique (valeurs choisies pour ce projet) et laisse
-l'utilisateur charger les siennes. Madeira/Isacord intégrés restent des données
-fictives tant qu'une transcription sourcée n'existe pas (HP-THR-002 reste partiel).
+l'utilisateur charger les siennes (HP-THR-002 reste partiel).
 
 **Format d'import** (menu *Fils ▸ Importer un nuancier*, `project_io::
 read_thread_chart_file`, extension `.csv` ou `.json`, UTF-8) :
@@ -268,9 +255,8 @@ sélection (objets de broderie sélectionnés, ou ceux des formes sélectionnée
   pipette dans l'IHM (cœur livré, HP-THR-012) ;
 - les noms/références de fils sont portés par le `.osp`, la liste CSV et la future fiche
   de production ; **aucun format machine implémenté (DST) ne les porte** ;
-- aucune carte de marque réelle n'est livrée (licences) : seuls le nuancier Générique
-  et deux nuanciers de démonstration fictifs sont intégrés, les autres marques citées par
-  HP-THR-002 (Robison-Anton, Sulky, Gunold, Marathon, Floriani, Coats, Brother, Janome,
+- aucune carte de marque réelle n'est livrée (licences) : seul le nuancier Générique
+  est intégré, les marques citées par HP-THR-002 (Madeira, Isacord, Robison-Anton, Sulky, Gunold, Marathon, Floriani, Coats, Brother, Janome,
   Pantone approximé…) passent par l'import utilisateur.
 
 ## Conséquence pour le DST
@@ -287,9 +273,6 @@ des arrêts « changement de fil ». L'ordre des couleurs est porté par le docu
   `src/catalog.cpp` — registre et recherche.
 - `libs/thread_palette/include/openstitch/thread_palette/color_distance.hpp`
   et `src/color_distance.cpp` — sRGB→CIELAB, CIEDE2000, `nearest_threads`.
-- `libs/thread_palette/data/madeira_polyneon.cpp`,
-  `libs/thread_palette/data/isacord_40.cpp` — nuanciers compilés (données
-  placeholder, voir avertissement ci-dessus).
 - `libs/thread_palette/include/openstitch/thread_palette/thread_stock.hpp` et
   `src/thread_stock.cpp` — Mes fils (stock, nuancier personnel, JSON).
 - `libs/thread_palette/include/openstitch/thread_palette/eyedropper.hpp` et

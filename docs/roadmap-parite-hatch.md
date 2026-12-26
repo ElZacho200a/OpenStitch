@@ -556,6 +556,9 @@ des nuanciers de fabricants : c'est ce que l'utilisateur achète en magasin.
   pas redistribuées, l'utilisateur charge les siennes ; les deux nuanciers placeholder sont
   signalés « données de démonstration fictives » dans l'interface. L'entrée reste ◐ tant
   que les cartes officielles ne sont pas transcrites.
+- 2026-12-26 : les deux nuanciers inventés sont **retirés** pour la version 1.0.0
+  (`libs/thread_palette/data/` n'existe plus). Restent le Générique et l'import CSV/JSON. Un
+  projet qui cite un ancien fil de démonstration garde sa couleur et sa référence.
 - Reste (hors entrée) : transcription réelle des deux nuanciers (ci-dessus) ;
   les autres nuanciers de la liste Hatch (Robison-Anton, Sulky, Gunold,
   Marathon, Floriani, Coats, Brother, Janome, Pantone approximé) restent à
@@ -3927,6 +3930,12 @@ release « latest » publiée par la CI (`ci.yml`) ; installateur non signé.
   l'installateur Inno sur un tag `vX.Y.Z` (notes générées) ; `ci.yml` publie une release
   « latest » (zip) ; `windeployqt` branché ; désinstallation propre. Manquent : signature de code,
   associations de fichiers, runtime MSVC, et une release taguée effectivement publiée.
+- 2026-12-26 (préparation de la 1.0.0) : l'installateur est construit et essayé par la CI de `main`
+  (installation, démarrage, mise à jour, désinstallation) ; `release.yml` publie ce même fichier sur
+  le tag. Runtime Visual C++, licences et association `.osp` inclus. Essai réussi dans
+  Windows Sandbox (Windows 11 vierge), une fois Smart App Control coupé dans cette machine jetable :
+  actif, il **bloque** l'installateur non signé. Reste : la signature de code et la publication du
+  tag `v1.0.0`.
 - À faire : installateur produit par la CI (Release), Qt déployé
   (`windeployqt`), runtime MSVC, signature de code (sinon SmartScreen bloque
   l'utilisateur), associations de fichiers (HP-FILE-005), désinstallation

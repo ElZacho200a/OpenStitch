@@ -58,13 +58,8 @@ ThreadChart generic_basic_chart() {
     return chart;
 }
 
-bool is_demo_chart(const ThreadChart& chart) noexcept {
-    return chart.source_note.starts_with("DONNEES PLACEHOLDER");
-}
-
 ThreadLibrary ThreadLibrary::with_builtin() {
     ThreadLibrary lib;
-    lib.charts_.push_back(generic_basic_chart());
     for (const ThreadChart& chart : all_charts()) {
         lib.charts_.push_back(chart);
     }

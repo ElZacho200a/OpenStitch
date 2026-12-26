@@ -253,6 +253,39 @@ jobs:
       - name: Test (Release)
         run: ctest --preset msvc-release --output-on-failure
 
+      # L'installateur publié par release.yml est celui-ci, jamais une recompilation.
+      - name: Build and test the Windows installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installation de Inno Setup impossible' }
+          }
+          ./packaging/windows/build-installer.ps1
+          $setup = Get-Item packaging/windows/dist/OpenStitchStudio-Setup-*.exe
+          $version = $setup.BaseName -replace '^OpenStitchStudio-Setup-', ''
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/test-installer.ps1 `
+            -Setup $setup.FullName -Version $version -OutputDir dist/installer-test `
+            -Project (Resolve-Path dist/studio-screenshots/tentabrode-300mm.osp).Path
+          if ($LASTEXITCODE -ne 0) { throw 'Installateur refuse' }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: openstitch-setup-windows-x64
+          if-no-files-found: error
+          retention-days: 90
+          path: packaging/windows/dist/*
+
+      - name: Upload installer test captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openstitch-setup-test-captures
+          if-no-files-found: warn
+          retention-days: 30
+          path: dist/installer-test/*.png
+
       - name: Package and smoke-test Windows MCP (Release)
         shell: pwsh
         run: |
@@ -567,7 +600,7 @@ jobs:
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz \
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz.sha256 \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Dernier build (main)" \
+              --title "Dernier build (main)" --latest=false \
               --notes "Build automatique généré depuis le commit ${{ github.sha }}." \
               --target "${{ github.sha }}"
           fi
