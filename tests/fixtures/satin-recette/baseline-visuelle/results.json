@@ -1087,7 +1087,7 @@
       "strategy": "skeleton",
       "top": 184,
       "visual": {
-        "break_ratio": 0.019,
+        "break_ratio": 0.01,
         "defects": [
           "gap_mm",
           "break_ratio"
