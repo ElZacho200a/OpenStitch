@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLocale>
 #include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -15,6 +16,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 #include <filesystem>
+#include <memory>
 
 #include "action_controller.hpp"
 #include "edit_controller.hpp"
@@ -169,6 +171,12 @@ private:
 private slots:
     void initTestCase() {
         QStandardPaths::setTestModeEnabled(true);
+        // Sous « offscreen », rien ne tient COM. Qt garde en cache un objet WinRT au premier
+        // uiLanguages() ; si un fil de calcul d'OpenCV (ConcRT) tenait COM à ce moment-là, puis
+        // s'arrête, Windows décharge la DLL et le chargement QML suivant plante. Appelé avant tout
+        // calcul, Qt garde COM ouvert lui-même. L'application n'est pas concernée : le module
+        // d'affichage Windows tient COM, et l'interface est chargée avant tout calcul.
+        (void)QLocale::system().uiLanguages();
         QQuickStyle::setStyle(QStringLiteral("Basic"));
         QQuickWindow::setSceneGraphBackend(QStringLiteral("software"));
         qmlRegisterType<GpuCanvas>("OpenStitch.Studio", 1, 0, "GpuCanvas");
@@ -301,6 +309,8 @@ private slots:
         // Clavier : les flèches défilent, la broderie sélectionnée ne bouge pas.
         auto* flick = rig.named("sheetFlick");
         QTRY_VERIFY(flick->hasActiveFocus());
+        // Les pages prennent leur hauteur au rendu suivant : avant, il n'y a rien à défiler.
+        QTRY_VERIFY(flick->property("contentHeight").toDouble() > flick->height());
         QTest::keyClick(rig.window, Qt::Key_Down);
         QTRY_VERIFY(flick->property("contentY").toDouble() > 0.0);
         QCOMPARE(rig.session.undoNames().size(), steps);
@@ -333,6 +343,64 @@ private slots:
         // Une seconde ouverture repart d'une fiche fraîche.
         QVERIFY(QMetaObject::invokeMethod(rig.named("simpleSheetButton"), "click"));
         QTRY_VERIFY_WITH_TIMEOUT(rig.opened() && rig.sheet.pageCount() == 1, 15'000);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    // Fermer Studio ou la fiche pendant le calcul : rien ne reste en suspens.
+    void closingDuringTheCalculationIsSafe() {
+        int interrupted = 0;
+        for (int i = 0; i < 8; ++i) {
+            auto rig = std::make_unique<Rig>();
+            rig->adopt(fixture(60));
+            open(*rig, i % 2 == 0 ? "expert" : "simple");
+            auto* files = rig->window->findChild<QObject*>(QStringLiteral("filePanel"));
+            QVERIFY(files && QMetaObject::invokeMethod(files, "openProductionSheet"));
+            QTRY_VERIFY(rig->sheet.active());
+            QTest::qWait(i * 15);
+            if (i % 4 >= 2) { // la fiche d'abord, rouverte aussitôt, puis l'application
+                QVERIFY(QMetaObject::invokeMethod(rig->dialog(), "close"));
+                QTRY_VERIFY(!rig->sheet.active());
+                QVERIFY(!rig->sheet.busy() && rig->sheet.document() == nullptr);
+                QVERIFY(QMetaObject::invokeMethod(files, "openProductionSheet"));
+                QTRY_VERIFY(rig->sheet.active());
+            }
+            interrupted += rig->sheet.busy() ? 1 : 0;
+            QVERIFY2(rig->warnings.isEmpty(), qPrintable(rig->warnings.join('\n')));
+            rig.reset(); // même ordre que l'application : l'interface, puis les contrôleurs
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(interrupted > 0);
+    }
+
+    // Grand motif : la fenêtre est ouverte avant les pages. Le clavier marche dès leur arrivée.
+    void keyboardWorksWhenPagesArriveAfterOpening() {
+        Rig rig;
+        open(rig, "expert");
+        auto* files = rig.window->findChild<QObject*>(QStringLiteral("filePanel"));
+        QVERIFY(files && QMetaObject::invokeMethod(files, "openProductionSheet"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.opened() && rig.ready(), 15'000);
+        auto* flick = rig.named("sheetFlick");
+        QCOMPARE(rig.sheet.pageCount(), 0);
+        QVERIFY2(flick->hasActiveFocus(), "avant les pages");
+        rig.adopt(fixture(40));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.ready() && rig.sheet.pageCount() > 0, 15'000);
+        QTRY_VERIFY(flick->property("contentHeight").toDouble() > flick->height());
+        const auto* focused = rig.window->activeFocusItem();
+        QVERIFY2(flick->hasActiveFocus(),
+                 qPrintable(QStringLiteral("clavier sur : ") +
+                            (focused ? focused->objectName() + QLatin1Char(' ') +
+                                           QString::fromLatin1(focused->metaObject()->className())
+                                     : QStringLiteral("rien"))));
+        QTest::keyClick(rig.window, Qt::Key_Down);
+        QTRY_VERIFY(flick->property("contentY").toDouble() > 0.0);
+        // Rien n'atteint la broderie sélectionnée derrière la fiche.
+        rig.studio.selectObject(QString::number(12));
+        const auto steps = rig.session.undoNames().size();
+        QTest::keyClick(rig.window, Qt::Key_Delete);
+        QTest::keyClick(rig.window, Qt::Key_Left);
+        QCOMPARE(rig.session.undoNames().size(), steps);
+        QTest::keyClick(rig.window, Qt::Key_Escape);
+        QTRY_VERIFY(!rig.opened() && !rig.sheet.active());
         QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 

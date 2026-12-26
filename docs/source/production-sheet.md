@@ -95,6 +95,15 @@ La fiche de Studio est distincte de celle décrite plus haut (`desktop_v2/core/p
   est une image de 4 à 12 pixels par millimètre selon le cadre : il finit par s'adoucir à 300 %.
 - Un fichier machine (DST, PES…) a maintenant une fiche remplie ; elle était vide auparavant.
 
+La zone des pages reste visible même vide : un élément caché ne reçoit pas le clavier, et les
+flèches ne feraient plus défiler un grand motif dont les pages arrivent après l'ouverture.
+
+**Banc de test « offscreen »** : appeler `QLocale::system().uiLanguages()` avant tout calcul. Qt
+garde en cache un objet WinRT ; si un fil d'OpenCV (ConcRT) tenait COM à ce moment puis s'arrête,
+Windows décharge la DLL et le `QQmlApplicationEngine::load()` suivant plante dans
+`QSystemLocale::query`. L'application charge son interface une seule fois, avant tout calcul, et le
+module d'affichage Windows de Qt tient COM : elle n'est pas concernée.
+
 Test : `tests/unit/desktop_v2/test_studio_production_sheet.cpp`. Capture sans affichage :
 `openstitch.exe projet.osp --screenshot fiche.png --open-panels fiche` (`simple,fiche` en mode
 Simple).
