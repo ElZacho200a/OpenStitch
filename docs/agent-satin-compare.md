@@ -159,16 +159,20 @@ au moteur satin de `main` f8d38682, mesuré avec les seuils ci-dessus ; l'ancien
 
 | Sans défaut | Avant `improve_satins` | Après |
 |---|---|---|
-| formes uniques de plus de 10 mm² | 1 641 sur 2 670 (61 %) | 2 434 sur 2 638 (92 %) |
-| formes uniques de 1 à 10 mm² | 1 948 sur 2 315 (84 %) | 2 221 sur 2 295 (97 %) |
-| tous les satins de 1 mm² ou plus | 11 621 sur 14 062 (83 %) | 13 418 sur 14 062 (95 %) |
-| projets sans aucun défaut | 82 sur 265 | 136 sur 265 |
+| formes uniques de plus de 10 mm² | 1 641 sur 2 670 (61 %) | 2 449 sur 2 638 (93 %) |
+| formes uniques de 1 à 10 mm² | 1 948 sur 2 315 (84 %) | 2 224 sur 2 295 (97 %) |
+| tous les satins de 1 mm² ou plus | 11 621 sur 14 062 (83 %) | 13 443 sur 14 062 (96 %) |
+| projets sans aucun défaut | 82 sur 265 | 142 sur 265 |
 
-Aucun projet ne recule et aucun satin sans défaut au départ n'en a un ensuite. Un contour resté en
-escalier de pixels est lissé (écart d'environ un pixel) si le satin y gagne nettement, jamais sur
-une forme verrouillée ou partagée. Les autres formes ne changent pas.
+Aucun projet ne recule. Un seul satin sans défaut au départ en a un ensuite (`oblique_ratio` 0,14 →
+0,16) : ni sa forme ni ses réglages n'ont changé, mais son voisin recousu déplace le départ du fil.
 
-Restent surtout des formes très ramifiées (le fil change de sens aux jonctions, quelques poches
+Le contour n'est retouché que si le satin devient sans défaut ou si sa gravité est divisée par
+deux, jamais sur une forme verrouillée ou partagée : un escalier de pixels est lissé (écart d'environ
+un pixel), puis les branches latérales sont séparées de leur tronc par une coupe de 20 µm. Les autres
+formes ne changent pas.
+
+Restent surtout des formes que la découpe aux jonctions ne suffit pas à nettoyer (le fil change de sens aux jonctions, quelques poches
 nues), des satins guidés à la main, que l'opération ne touche pas, et des filets d'environ 0,3 mm
 de large, trop fins pour un satin : ils ne produisent aucun point. Essai abandonné : recoudre les
 poches nues par de petites colonnes ajoutées (+24 satins propres sur 5 212, mais 43 dégradés et des
