@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -12,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "openstitch/auto_satin/branch_split.hpp"
 #include "openstitch/auto_satin/edge_pairing.hpp"
 #include "openstitch/auto_satin/satin_strategy.hpp"
 #include "openstitch/core/parallel.hpp"
@@ -251,23 +253,37 @@ std::optional<double> pixel_step_um(const std::vector<geometry::PathSet>& paths)
     return edges > kMinEdges && 10 * aligned >= 9 * edges ? std::optional(step) : std::nullopt;
 }
 
-// Contour lissé d'un escalier de pixels, que seul ce satin utilise et que rien ne verrouille.
-std::optional<std::vector<geometry::PathSet>>
-smoothed_staircase(const document::Project& project, const document::VectorObject& shape) {
-    const auto users = std::count_if(
-        project.embroidery_objects.begin(), project.embroidery_objects.end(),
-        [&](const document::EmbroideryObject& e) { return e.source_vector == shape.id; });
-    const auto step = pixel_step_um(shape.paths);
-    if (!step || users != 1 || project.shapeEditLocked(shape.id)) {
-        return std::nullopt;
+// Contours lissés d'un escalier de pixels ; inchangés si ce n'en est pas un.
+std::vector<geometry::PathSet> smooth_staircase(const std::vector<geometry::PathSet>& paths) {
+    const auto step = pixel_step_um(paths);
+    if (!step) {
+        return paths;
     }
     // 1,2 pixel : en dessous, l'ajustement suit les marches (`geometry::CurveFitOptions`).
     const auto tolerance = static_cast<std::int32_t>(std::min(1.2 * *step, 500.0));
     std::vector<geometry::PathSet> out;
-    for (const auto& set : shape.paths) {
+    for (const auto& set : paths) {
         out.push_back(geometry::smooth_path_set(set, Micrometers{tolerance}));
     }
     return out;
+}
+
+// Branches latérales séparées de leur tronc ; inchangés si aucune jonction ne s'y prête.
+std::vector<geometry::PathSet> split_junctions(const std::vector<geometry::PathSet>& paths) {
+    std::vector<geometry::PathSet> out;
+    for (const auto& set : paths) {
+        auto pieces = auto_satin::split_branches(set);
+        std::move(pieces.begin(), pieces.end(), std::back_inserter(out));
+    }
+    return out;
+}
+
+// Seul ce satin utilise la forme, et rien ne la verrouille.
+bool contour_is_free(const document::Project& project, const document::VectorObject& shape) {
+    const auto users = std::count_if(
+        project.embroidery_objects.begin(), project.embroidery_objects.end(),
+        [&](const document::EmbroideryObject& e) { return e.source_vector == shape.id; });
+    return users == 1 && !project.shapeEditLocked(shape.id);
 }
 
 } // namespace
@@ -303,22 +319,38 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     }
     std::optional<AutoSatinPlan> kept;
     double to_beat = look_severity(*now);
-    const auto consider = [&](const document::Project& source,
-                              std::optional<std::vector<geometry::PathSet>> contour) {
-        auto best = plan_best_auto_satin(source, shape->id, request);
-        if (best && best->accepted && look_severity(*best) + kSameLook <= to_beat) {
-            to_beat = look_severity(*best);
-            best->restored_contour = std::move(contour);
-            kept = std::move(*best);
-        }
+    const auto is_clean = [](const AutoSatinPlan& plan) {
+        return plan.visual && stitch_analysis::satin_defects(*plan.visual).empty();
     };
-    consider(project, std::nullopt);
-    // Des marches de pixels laissent des coins nus et cassent les colonnes, quelle que soit la
-    // méthode : le contour lissé n'est gardé que s'il se voit.
-    if (auto smooth = to_beat >= 1.0 ? smoothed_staircase(project, *shape) : std::nullopt) {
-        document::VectorObject smoothed = *shape;
-        smoothed.paths = *smooth;
-        consider(solo_project(project, std::move(smoothed)), std::move(smooth));
+    if (auto best = plan_best_auto_satin(project, shape->id, request);
+        best && best->accepted && look_severity(*best) + kSameLook <= to_beat) {
+        to_beat = look_severity(*best);
+        kept = std::move(*best);
+    }
+    if (!contour_is_free(project, *shape)) {
+        return kept;
+    }
+    // Des marches de pixels ou une jonction cassent les colonnes quelle que soit la méthode.
+    // Toucher au dessin se mérite : le satin devient sans défaut, ou sa gravité est divisée par
+    // deux.
+    // Les retouches s'enchaînent, même si la première seule ne suffit pas.
+    document::VectorObject retouched = *shape;
+    for (const auto retouch : {smooth_staircase, split_junctions}) {
+        if (kept && is_clean(*kept)) {
+            break;
+        }
+        auto contour = retouch(retouched.paths);
+        if (contour == retouched.paths) {
+            continue;
+        }
+        retouched.paths = std::move(contour);
+        auto best = plan_best_auto_satin(solo_project(project, retouched), shape->id, request);
+        if (best && best->accepted && look_severity(*best) + kSameLook <= to_beat &&
+            (is_clean(*best) || 2.0 * look_severity(*best) <= to_beat)) {
+            to_beat = look_severity(*best);
+            kept = std::move(*best);
+            kept->restored_contour = retouched.paths;
+        }
     }
     return kept;
 }

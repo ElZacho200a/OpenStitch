@@ -1361,13 +1361,13 @@ OpStatus op_improve_satins(OpContext& ctx) {
         const auto& contour = (*better)->restored_contour;
         if (contour) {
             group->add(std::make_unique<commands::SetVectorPathsCommand>(
-                object.source_vector, *contour, "Contour lissé"));
+                object.source_vector, *contour, "Contour adapté au satin"));
         }
         changed.push_back(
             {{"id", object.id.value},
              {"strategy", std::string(document::auto_satin_strategy_id(params.strategy))},
              {"columns", (*better)->columns},
-             {"contour_smoothed", contour.has_value()}});
+             {"contour_changed", contour.has_value()}});
         group->add(
             std::make_unique<commands::SetStitchParamsCommand>(object.id, params, "Type : satin"));
     }
@@ -1564,8 +1564,9 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
         "improve_satins",
         "Reprend tous les auto-satins visibles qui ont un défaut visible (trou, débord, cassure, "
         "surépaisseur, fils couchés) : chaque méthode est cousue, la meilleure n'est gardée que "
-        "si elle fait nettement mieux. Un contour en escalier de pixels peut être lissé. Réglages, "
-        "autres formes et satins guidés à la main inchangés.",
+        "si elle fait nettement mieux. S'il reste un défaut, un contour en escalier de pixels peut "
+        "être lissé et les branches séparées de leur tronc, sauf forme verrouillée ou partagée. "
+        "Réglages, autres formes et satins guidés à la main inchangés.",
         {},
         R"({"op":"improve_satins"})",
         op_improve_satins});

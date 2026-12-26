@@ -14,6 +14,7 @@
 #include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/commands/undo_stack.hpp"
 #include "openstitch/document/project.hpp"
+#include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/inspect.hpp"
@@ -1065,7 +1066,7 @@ TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou
         const auto r = env.run("improve_satins", json::object());
         REQUIRE(r.ok);
         REQUIRE(r.result["changed"].size() == 1);
-        CHECK(r.result["changed"][0]["contour_smoothed"] == true);
+        CHECK(r.result["changed"][0]["contour_changed"] == true);
         const auto& after = env.project.findObject(vector)->paths;
         REQUIRE(after.size() == 1);
         CHECK(after.front().outer.nodes.size() < before.front().outer.nodes.size());
@@ -1085,6 +1086,43 @@ TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou
         REQUIRE(env.run("improve_satins", json::object()).ok);
         CHECK(env.project.findObject(vector)->paths == before);
     }
+}
+
+TEST_CASE("improve_satins separe les branches d'une lettre A",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    Env env;
+    const auto added = env.run(
+        "add_shape",
+        json{{"points_mm",
+              {{0, 0}, {1.4, 0}, {2.1, 1}, {3.9, 1}, {4.6, 0}, {6, 0}, {3.9, 6}, {2.1, 6}}}});
+    INFO(added.error.message);
+    REQUIRE(added.ok);
+    const ObjectId id = env.project.embroidery_objects.back().id;
+    geometry::Path hole;
+    hole.closed = true;
+    for (const auto& [x, y] : {std::pair{2400, 2000}, {3000, 4400}, {3600, 2000}}) {
+        hole.nodes.push_back({{Micrometers{x}, Micrometers{y}}});
+    }
+    env.project.findObject(env.project.findEmbroidery(id)->source_vector)
+        ->paths.front()
+        .holes.push_back(hole);
+    REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "skeleton"}}).ok);
+    const ObjectId vector = env.project.findEmbroidery(id)->source_vector;
+    const auto before = env.project.findObject(vector)->paths;
+    REQUIRE(before.front().holes.size() == 1);
+    const auto r = env.run("improve_satins", json::object());
+    REQUIRE(r.ok);
+    REQUIRE(r.result["changed"].size() == 1);
+    CHECK(r.result["changed"][0]["contour_changed"] == true);
+    const auto& after = env.project.findObject(vector)->paths;
+    CHECK(after != before);
+    double area = 0.0;
+    for (const auto& piece : after) {
+        area += geometry::path_set_area_um2(piece);
+    }
+    CHECK(area > 0.98 * geometry::path_set_area_um2(before.front())); // rien n'est perdu
+    env.stack.undo(env.project);
+    CHECK(env.project.findObject(vector)->paths == before);
 }
 
 TEST_CASE("un bord irregulier voulu n'est pas mesure comme un trou",
