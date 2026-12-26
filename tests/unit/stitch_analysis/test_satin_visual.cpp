@@ -118,6 +118,23 @@ TEST_CASE("Satin visuel : un bout nu est un trou de profondeur connue", "[satin-
     CHECK(sa::satin_defects(*r) == Defects{"gap_mm"});
 }
 
+TEST_CASE("Satin visuel : un disque cousu droit est un satin parfait", "[satin-visual]") {
+    for (const double radius : {1.0, 2.0, 5.0}) {
+        CAPTURE(radius);
+        std::vector<Mm> outline;
+        for (int k = 0; k < 96; ++k) {
+            const double a = k * std::numbers::pi / 48.0;
+            outline.push_back({radius * std::cos(a), radius * std::sin(a)});
+        }
+        const auto half = [radius](double x) { return std::sqrt(radius * radius - x * x); };
+        const auto m = sa::satin_visual(
+            band(0.2 - radius, radius - 0.2, 0.4, half, [&](double x) { return -half(x); }),
+            shape(outline));
+        REQUIRE(m);
+        CHECK(sa::satin_defects(*m).empty());
+    }
+}
+
 TEST_CASE("Satin visuel : une pointe plus fine que le fil n'est pas un trou", "[satin-visual]") {
     const auto tip = [](double end) {
         return *sa::satin_visual(band(

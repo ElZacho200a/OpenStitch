@@ -381,12 +381,16 @@ double density_peak(const Grid& g) {
     return median > 0.0 ? smooth[std::min(smooth.size() - 1, rank)] / median : 0.0;
 }
 
-// Près d'un angle du contour, le côté le plus favorable compte : pas de faux positif.
+// Près d'un angle du contour, le côté le plus favorable compte : pas de faux positif. Le premier et
+// le dernier fil d'une colonne longent forcément le bout de la forme : ignorés.
 double oblique_ratio(const std::vector<Seg>& threads, const std::vector<Pt>& direction,
                      const std::vector<Seg>& edges) {
     std::size_t total = 0;
     std::size_t low = 0;
-    for (std::size_t i = 0; i < threads.size(); ++i) {
+    for (std::size_t i = 1; i + 1 < threads.size(); ++i) {
+        if (threads[i - 1].b != threads[i].a || threads[i].b != threads[i + 1].a) {
+            continue;
+        }
         for (const Pt p : {threads[i].a, threads[i].b}) {
             const double closest = edge_distance(p, edges);
             if (closest > kEdgeReach) {

@@ -34,14 +34,15 @@ struct SatinVisualLimit {
     double SatinVisual::*value;
     double limit;
 };
-// Seuils provisoires, à caler sur un essai brodé. 1,5 de densité : un satin radial parfait donne
-// déjà 1,4 dans un virage serré.
+// Seuils provisoires, à caler sur un essai brodé. Débord : une compensation de tirage courante en
+// demande déjà 0,25 mm. Densité : un satin radial parfait donne déjà 1,4 dans un virage serré.
+// Fils couchés : un disque cousu droit, satin parfait, en a 13 % (arc à moins de 30° des fils).
 inline constexpr std::array<SatinVisualLimit, 5> kSatinVisualLimits{{
     {"gap_mm", &SatinVisual::gap_mm, 0.2},
-    {"spill_mm", &SatinVisual::spill_mm, 0.2},
+    {"spill_mm", &SatinVisual::spill_mm, 0.3},
     {"break_ratio", &SatinVisual::break_ratio, 0.01},
     {"density_peak", &SatinVisual::density_peak, 1.5},
-    {"oblique_ratio", &SatinVisual::oblique_ratio, 0.1},
+    {"oblique_ratio", &SatinVisual::oblique_ratio, 0.15},
 }};
 
 // Mesure UN objet (commandes dans l'ordre de couture). Absent sans traversée ou sans surface.

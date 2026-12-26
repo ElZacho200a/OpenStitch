@@ -124,10 +124,10 @@ cherche le **pire endroit**, à partir des points de `osp2svg --only` et du cont
 | Mesure | Ce qu'elle voit | Seuil provisoire |
 |---|---|---|
 | `gap_mm` | profondeur du plus grand trou, là où un fil peut tenir | 0,2 mm |
-| `spill_mm` | plus grande sortie de l'axe du fil hors du contour | 0,2 mm |
+| `spill_mm` | plus grande sortie de l'axe du fil hors du contour (compensation de tirage comprise) | 0,3 mm |
 | `break_ratio` | part de surface où le fil tourne de plus de 25° en 0,5 mm (reflet cassé) | 1 % |
 | `density_peak` | 95e centile / médiane de l'épaisseur de fil lissée sur 1 mm (paquets) | 1,5 |
-| `oblique_ratio` | part des bouts de fil à moins de 45° du bord (bord en escalier) | 10 % |
+| `oblique_ratio` | part des bouts de fil à moins de 30° du bord (bord en escalier), bouts de colonne exclus | 15 % |
 
 `run` les ajoute à chaque essai (clé `visual`, colonnes du CSV), `compare` signale leurs
 régressions, et `measure` les applique aux satins de vrais projets, sans les modifier :
