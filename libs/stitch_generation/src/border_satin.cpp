@@ -57,7 +57,7 @@ std::vector<V> offset_corner(V v, V n0, V n1, double cr, double dt, double len0,
     }
     const double d = 1.0 + dt; // 1 + cos(phi)
     const bool outer = dist * cr < 0.0;
-    if (outer && std::abs(cr) > kStraightAngle) {
+    if (outer && (std::abs(cr) > kStraightAngle || dt < 0.0)) { // dt < 0 : demi-tour
         if (round) {
             const double phi = std::atan2(cr, dt); // angle de virage signé
             const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(phi) / kArcStep)));
@@ -82,6 +82,10 @@ std::vector<V> offset_corner(V v, V n0, V n1, double cr, double dt, double len0,
         if (t > lim && t > 1e-9) {
             m = m * (lim / t);
         }
+    }
+    // Demi-tour : les normales s'opposent et l'onglet partirait à l'infini.
+    if (const double reach = kMiterLimit * std::abs(dist); norm(m) > reach) {
+        m = m * (reach / norm(m));
     }
     return {v + m};
 }
@@ -199,8 +203,15 @@ std::optional<document::SatinParams> border_satin_from_path(const geometry::Path
         }
     }
     if (closed) {
-        // Fermeture : les rails reviennent EXACTEMENT à leur premier point (sans barreau
-        // supplémentaire : les extrémités de rail sont des ancres du moteur satin).
+        // Fermeture : un barreau juste avant le premier, sinon la dernière arête n'est pas cousue
+        // (le moteur ne remplit qu'entre deux barreaux). Pas SUR le premier : il s'y confondrait.
+        const double gap = std::min(150.0, 0.5 * len[edges - 1]);
+        const V back = dir[edges - 1] * gap;
+        const Station end{stations.front().a - back, stations.front().b - back};
+        addNode(params.rail_a, end.a);
+        addNode(params.rail_b, end.b);
+        params.rungs.push_back({to_um(end.a), to_um(end.b), std::nullopt});
+        // Puis les rails reviennent EXACTEMENT à leur premier point.
         params.rail_a.nodes.push_back(params.rail_a.nodes.front());
         params.rail_b.nodes.push_back(params.rail_b.nodes.front());
     }
