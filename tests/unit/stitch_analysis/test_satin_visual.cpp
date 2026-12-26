@@ -189,6 +189,48 @@ TEST_CASE("Satin visuel : l'aller-retour d'un zigzag étroit n'est pas une cassu
     CHECK(m->break_ratio == 0.0);
 }
 
+TEST_CASE("Satin visuel : un anneau serré tourne sans casser", "[satin-visual]") {
+    // Rayon intérieur 0,5 mm : à 0,5 mm de distance, les fils ont déjà tourné de plus de 25°.
+    std::vector<Mm> outer;
+    std::vector<Mm> inner;
+    std::vector<Mm> threads;
+    constexpr int kSteps = 32;
+    for (int k = 0; k <= kSteps; ++k) {
+        const double a = 2.0 * std::numbers::pi * k / kSteps;
+        const Mm in{0.5 * std::cos(a), 0.5 * std::sin(a)};
+        const Mm out{2.0 * std::cos(a), 2.0 * std::sin(a)};
+        threads.push_back(in);
+        threads.push_back(out);
+        if (k < kSteps) {
+            inner.push_back(in);
+            outer.push_back(out);
+        }
+    }
+    auto region = shape(outer);
+    region.front().holes.push_back(ring(inner));
+    Commands turning;
+    sew(turning, threads);
+    const auto m = sa::satin_visual(turning, region);
+    REQUIRE(m);
+    CHECK(m->break_ratio < 0.01);
+
+    // Cousu d'un seul tenant, un changement brusque de direction reste une cassure.
+    std::vector<Mm> bend;
+    for (int k = 0; k <= 25; ++k) {
+        bend.push_back({0.4 * k, 0.0});
+        bend.push_back({0.4 * k, 4.0});
+    }
+    for (int k = 0; k <= 10; ++k) {
+        bend.push_back({10.4, 0.4 * k});
+        bend.push_back({20.0, 0.4 * k});
+    }
+    Commands sharp;
+    sew(sharp, bend);
+    const auto broken = sa::satin_visual(sharp, kRect);
+    REQUIRE(broken);
+    CHECK(broken->break_ratio > 0.02);
+}
+
 TEST_CASE("Satin visuel : points d'arrêt, sous-couche et fil fractionné", "[satin-visual]") {
     Commands noisy;
     sew(noisy, {{0, 2}, {10, 2}, {20, 2.1}}, StitchPass::Underlay);

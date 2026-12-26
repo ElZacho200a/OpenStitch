@@ -14,7 +14,9 @@ namespace {
 constexpr double kThreadRadius = 0.2;  // mm, comme toutes les longueurs de ce fichier
 constexpr double kBreakDeg = 25.0;     // cassure : plus de 25° d'écart...
 constexpr double kBreakDistance = 0.5; // ... à 0,5 mm de distance
-constexpr double kObliqueDeg = 30.0;   // sous 30°, la dent du bord dépasse 1,7 espacement
+constexpr std::size_t kFanThreads =
+    12;                              // fils consécutifs qui peuvent tourner ensemble sans cassure
+constexpr double kObliqueDeg = 30.0; // sous 30°, la dent du bord dépasse 1,7 espacement
 constexpr double kEdgeReach = 0.3; // extrémité plus loin du bord : intérieure (couture, jonction)
 constexpr double kSmallArea = 10.0; // mm² : en dessous, grille deux fois plus fine
 constexpr double kDeg = 180.0 / std::numbers::pi;
@@ -315,7 +317,49 @@ double spill(const std::vector<Seg>& threads, const std::vector<Seg>& edges) {
     return worst;
 }
 
-double break_ratio(const Grid& g, const std::vector<Pt>& direction) {
+// Virage régulier : suite de fils d'un seul tenant dont chacun s'écarte peu du précédent. Un anneau
+// serré tourne, il ne casse pas.
+struct Turn {
+    std::size_t first{0};
+    std::size_t last{0};
+    bool closed{false}; // anneau : le dernier fil rejoint le premier
+};
+
+std::vector<Turn> smooth_turns(const std::vector<Seg>& threads, const std::vector<Pt>& direction) {
+    const double limit = std::cos(2.0 * kBreakDeg / kDeg);
+    const auto close = [&](std::size_t a, std::size_t b) {
+        return direction[a].x * direction[b].x + direction[a].y * direction[b].y >= limit;
+    };
+    std::vector<Turn> out(threads.size());
+    for (std::size_t i = 0; i < threads.size();) {
+        Turn turn{i, i};
+        while (turn.last + 1 < threads.size() && threads[turn.last].b == threads[turn.last + 1].a &&
+               close(turn.last, turn.last + 1)) {
+            ++turn.last;
+        }
+        const std::size_t count = turn.last - turn.first + 1;
+        turn.closed = count > 2 * kFanThreads && close(turn.first, turn.last) &&
+                      distance(threads[turn.last].b, threads[turn.first]) < kBreakDistance;
+        std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(i), count, turn);
+        i = turn.last + 1;
+    }
+    return out;
+}
+
+// Deux fils voisins dans un même virage régulier.
+bool turn_together(const std::vector<Turn>& turns, std::size_t a, std::size_t b) {
+    const Turn& turn = turns[a];
+    if (b < turn.first || b > turn.last) {
+        return false;
+    }
+    const std::size_t apart = a < b ? b - a : a - b;
+    return apart <= kFanThreads ||
+           (turn.closed && turn.last - turn.first + 1 - apart <= kFanThreads);
+}
+
+double break_ratio(const Grid& g, const std::vector<Seg>& threads,
+                   const std::vector<Pt>& direction) {
+    const auto turns = smooth_turns(threads, direction);
     const int reach = static_cast<int>(std::lround(kBreakDistance / g.step));
     const double limit = std::cos(2.0 * kBreakDeg / kDeg);
     std::size_t sewn = 0;
@@ -332,7 +376,8 @@ double break_ratio(const Grid& g, const std::vector<Pt>& direction) {
                     return false;
                 }
                 const int b = g.top[g.at(oi, oj)];
-                if (b < 0) {
+                if (b < 0 || turn_together(turns, static_cast<std::size_t>(a),
+                                           static_cast<std::size_t>(b))) {
                     return false;
                 }
                 const Pt u = direction[static_cast<std::size_t>(a)];
@@ -447,7 +492,7 @@ std::optional<SatinVisual> satin_visual(const std::vector<stitch::StitchCommand>
     const auto direction = directions(threads);
     lay_threads(grid, threads);
     return SatinVisual{gap(grid, threads, edges), spill(threads, edges),
-                       break_ratio(grid, direction), density_peak(grid),
+                       break_ratio(grid, threads, direction), density_peak(grid),
                        oblique_ratio(threads, direction, edges)};
 }
 
