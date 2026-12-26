@@ -204,11 +204,15 @@ endif()
 # commande copiée visait un fichier inexistant et le pont ne répondait jamais.
 if(TARGET openstitch-mcp)
     add_dependencies(openstitch_v2_studio openstitch-mcp)
+    # Windows : le dossier entier. vcpkg y a mis aussi les DLL dont dépendent les DLL (z, tiff,
+    # jpeg...), que TARGET_RUNTIME_DLLS ignore ; sans elles, le serveur installé ne démarre pas.
+    if(WIN32)
+        set(mcp_copy copy_directory_if_different "$<TARGET_FILE_DIR:openstitch-mcp>")
+    else()
+        set(mcp_copy copy_if_different "$<TARGET_FILE:openstitch-mcp>")
+    endif()
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            $<TARGET_RUNTIME_DLLS:openstitch-mcp> ${OPENSTITCH_MSVC_RUNTIME}
-            "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND_EXPAND_LISTS
+        COMMAND ${CMAKE_COMMAND} -E ${mcp_copy} "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")
 endif()
