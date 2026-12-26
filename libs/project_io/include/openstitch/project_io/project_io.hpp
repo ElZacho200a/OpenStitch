@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -71,6 +73,13 @@ struct LoadInfo {
 // ressort en Result d'erreur (InvalidFile).
 [[nodiscard]] Result<document::Project> load_project(const std::filesystem::path& path,
                                                      LoadInfo* info = nullptr);
+
+// Projet lu depuis les octets d'un .osp, sans fichier ni écriture, pour le DESSINER seulement
+// (vignettes de l'Explorateur) : les objets et leurs réglages suffisent à `effective_sequence`.
+// Images, étiquettes de segmentation et masques ne sont pas décompressés et manquent au résultat :
+// ne jamais réenregistrer ce projet. project.json est borné à `kMaxDesignJsonBytes`.
+inline constexpr std::int64_t kMaxDesignJsonBytes = std::int64_t{64} * 1024 * 1024;
+[[nodiscard]] Result<document::Project> load_project_design(std::span<const std::uint8_t> archive);
 
 // Chemin de la copie de sécurité d'un fichier migré : `<nom>.v<N>.osp.bak`.
 [[nodiscard]] std::filesystem::path migration_backup_path(const std::filesystem::path& path,
