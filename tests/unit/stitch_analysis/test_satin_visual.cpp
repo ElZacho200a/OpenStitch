@@ -189,6 +189,17 @@ TEST_CASE("Satin visuel : l'aller-retour d'un zigzag étroit n'est pas une cassu
     CHECK(m->break_ratio == 0.0);
 }
 
+TEST_CASE("Satin visuel : une colonne d'un seul fil couvre le tissu", "[satin-visual]") {
+    // Bande cousue jusqu'à x = 19,2 mm, puis un fil isolé, après un saut, au bord.
+    Commands sewn = band(0, 19.2);
+    CHECK(sa::satin_visual(sewn, kRect)->gap_mm > 0.5);
+    sew(sewn, {{19.7, 0.0}, {19.7, 4.0}});
+    const auto m = sa::satin_visual(sewn, kRect);
+    REQUIRE(m);
+    CHECK(m->gap_mm < 0.2);
+    CHECK(sa::satin_defects(*m).empty());
+}
+
 TEST_CASE("Satin visuel : un anneau serré tourne sans casser", "[satin-visual]") {
     // Rayon intérieur 0,5 mm : à 0,5 mm de distance, les fils ont déjà tourné de plus de 25°.
     std::vector<Mm> outer;

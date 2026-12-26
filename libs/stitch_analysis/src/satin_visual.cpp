@@ -113,7 +113,9 @@ std::vector<Seg> crossings(const std::vector<stitch::StitchCommand>& commands) {
     }
     std::vector<Seg> out;
     for (std::size_t i = 0; i < threads.size(); ++i) {
-        if (crossing[i] != 0) {
+        // Colonne d'un seul fil, entre deux sauts : pas de demi-tour, mais un fil bien visible.
+        const bool alone = joined[i] == 0 && (i + 1 == threads.size() || joined[i + 1] == 0);
+        if (crossing[i] != 0 || (alone && threads.size() > 1)) {
             out.push_back(threads[i]);
         }
     }
