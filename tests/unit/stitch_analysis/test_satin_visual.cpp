@@ -78,7 +78,7 @@ const auto kRect = shape({{0, 0}, {20, 0}, {20, 4}, {0, 4}});
 
 } // namespace
 
-TEST_CASE("Satin visuel : une bande propre n'a aucun défaut", "[satin-visual]") {
+TEST_CASE("Satin visuel : une bande propre n'a aucun defaut", "[satin-visual]") {
     const auto m = sa::satin_visual(band(0, 20), kRect);
     REQUIRE(m);
     CHECK(sa::satin_defects(*m).empty());
@@ -146,7 +146,7 @@ TEST_CASE("Satin visuel : une pointe plus fine que le fil n'est pas un trou", "[
     CHECK(tip(6.8).gap_mm > 0.2);
 }
 
-TEST_CASE("Satin visuel : débord, cassure, paquet et fil couché", "[satin-visual]") {
+TEST_CASE("Satin visuel : debord, cassure, paquet et fil couche", "[satin-visual]") {
     const auto wide = sa::satin_visual(band(0, 20, 0.4, [](double) { return 4.5; }), kRect);
     REQUIRE(wide);
     CHECK(wide->spill_mm == Approx(0.5).margin(0.01));
@@ -180,7 +180,7 @@ TEST_CASE("Satin visuel : débord, cassure, paquet et fil couché", "[satin-visu
     CHECK(oblique->oblique_ratio > 0.8);
 }
 
-TEST_CASE("Satin visuel : l'aller-retour d'un zigzag étroit n'est pas une cassure",
+TEST_CASE("Satin visuel : l'aller-retour d'un zigzag etroit n'est pas une cassure",
           "[satin-visual]") {
     // 1 mm de large : aller et retour à 22° l'un de l'autre, reflet pourtant uniforme.
     const auto m = sa::satin_visual(band(0, 10, 0.4, [](double) { return 1.0; }),
@@ -200,7 +200,7 @@ TEST_CASE("Satin visuel : une colonne d'un seul fil couvre le tissu", "[satin-vi
     CHECK(sa::satin_defects(*m).empty());
 }
 
-TEST_CASE("Satin visuel : un anneau serré tourne sans casser", "[satin-visual]") {
+TEST_CASE("Satin visuel : un anneau serre tourne sans casser", "[satin-visual]") {
     // Rayon intérieur 0,5 mm : à 0,5 mm de distance, les fils ont déjà tourné de plus de 25°.
     std::vector<Mm> outer;
     std::vector<Mm> inner;
@@ -242,7 +242,7 @@ TEST_CASE("Satin visuel : un anneau serré tourne sans casser", "[satin-visual]"
     CHECK(broken->break_ratio > 0.02);
 }
 
-TEST_CASE("Satin visuel : points d'arrêt, sous-couche et fil fractionné", "[satin-visual]") {
+TEST_CASE("Satin visuel : points d'arret, sous-couche et fil fractionne", "[satin-visual]") {
     Commands noisy;
     sew(noisy, {{0, 2}, {10, 2}, {20, 2.1}}, StitchPass::Underlay);
     sew(noisy, {{0, 2}, {0.8, 2}, {0, 2}, {0.8, 2}, {0, 2}});
@@ -255,7 +255,7 @@ TEST_CASE("Satin visuel : points d'arrêt, sous-couche et fil fractionné", "[sa
     CHECK(sa::satin_visual(noisy, kRect) == sa::satin_visual(band(0, 20), kRect));
 }
 
-TEST_CASE("Satin visuel : le fil qui part d'un point d'arrêt compte", "[satin-visual]") {
+TEST_CASE("Satin visuel : le fil qui part d'un point d'arret compte", "[satin-visual]") {
     // Finition du projet : arrêt inséré après le premier point, sur le trajet du premier fil.
     auto commands = band(0, 20);
     const auto lock = [](double y) {
@@ -275,7 +275,7 @@ TEST_CASE("Satin visuel : un trou de la forme n'est pas un trou du satin", "[sat
     CHECK(m->gap_mm < 0.05);
 }
 
-TEST_CASE("Satin visuel : rien à mesurer", "[satin-visual]") {
+TEST_CASE("Satin visuel : rien a mesurer", "[satin-visual]") {
     CHECK_FALSE(sa::satin_visual({}, kRect));
     CHECK_FALSE(sa::satin_visual(band(0, 20), {}));
 }

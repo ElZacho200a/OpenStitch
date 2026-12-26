@@ -2705,11 +2705,9 @@
       "top": 184,
       "visual": {
         "break_ratio": 0.0,
-        "defects": [
-          "gap_mm"
-        ],
+        "defects": [],
         "density_peak": 1.054,
-        "gap_mm": 0.47,
+        "gap_mm": 0.116,
         "oblique_ratio": 0.056,
         "spill_mm": 0.001
       }
@@ -3207,9 +3205,8 @@
         "unmeasured": 0
       },
       "parallel_sweep": {
-        "clean": 20,
+        "clean": 21,
         "defects": {
-          "gap_mm": 1,
           "oblique_ratio": 1
         },
         "empty": 0,
