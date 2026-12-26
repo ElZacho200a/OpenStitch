@@ -15,6 +15,7 @@
 #include "image_prep.hpp"
 #include "openstitch/commands/calque_commands.hpp"
 #include "openstitch/commands/command.hpp"
+#include "openstitch/commands/composite_command.hpp"
 #include "openstitch/document/project.hpp"
 #include "openstitch/image/ops.hpp"
 #include "studio_controller.hpp"
@@ -251,11 +252,11 @@ double ImageSpaceController::mmPerPx() const {
 }
 
 double ImageSpaceController::imageWidthMm() const {
-    return images_.imageWidth() * mmPerPx();
+    return imageWidthPx() * mmPerPx();
 }
 
 double ImageSpaceController::imageHeightMm() const {
-    return images_.imageHeight() * mmPerPx();
+    return imageHeightPx() * mmPerPx();
 }
 
 bool ImageSpaceController::canResize() const {
@@ -264,7 +265,7 @@ bool ImageSpaceController::canResize() const {
 }
 
 QString ImageSpaceController::scaleImage(double percent) {
-    if (!hasImage() || images_.imageWidth() <= 0) {
+    if (!hasImage() || imageWidthPx() <= 0) {
         const auto text = tr("Importez d'abord une image.");
         setMessage(text);
         return text;
@@ -278,8 +279,8 @@ QString ImageSpaceController::scaleImage(double percent) {
         return text;
     }
     const double next = mmPerPx() * percent / 100.0;
-    const double width = images_.imageWidth() * next;
-    const double height = images_.imageHeight() * next;
+    const double width = imageWidthPx() * next;
+    const double height = imageHeightPx() * next;
     constexpr double kMinMm = 1.0;
     constexpr double kMaxMm = 5000.0;
     if (!(percent > 0.0) || std::min(width, height) < kMinMm || std::max(width, height) > kMaxMm) {
@@ -300,7 +301,7 @@ QString ImageSpaceController::scaleImage(double percent) {
 }
 
 QString ImageSpaceController::setImageWidthMm(double widthMm) {
-    if (images_.imageWidth() <= 0 || !(widthMm > 0.0)) {
+    if (imageWidthPx() <= 0 || !(widthMm > 0.0)) {
         const auto text = tr("Largeur invalide.");
         setMessage(text);
         return text;
@@ -309,7 +310,7 @@ QString ImageSpaceController::setImageWidthMm(double widthMm) {
 }
 
 QString ImageSpaceController::setImageHeightMm(double heightMm) {
-    if (images_.imageHeight() <= 0 || !(heightMm > 0.0)) {
+    if (imageHeightPx() <= 0 || !(heightMm > 0.0)) {
         const auto text = tr("Hauteur invalide.");
         setMessage(text);
         return text;
@@ -317,12 +318,24 @@ QString ImageSpaceController::setImageHeightMm(double heightMm) {
     return scaleImage(heightMm / imageHeightMm() * 100.0);
 }
 
+// Taille lue dans le document, pas dans l'aperçu : celui-ci se calcule en tâche de fond et
+// donnerait un instant l'ancienne taille après un recadrage.
+std::pair<int, int> ImageSpaceController::workingSize() const {
+    const auto& project = studio_.session().project();
+    if (!project.hasActiveImage()) {
+        return {0, 0};
+    }
+    const auto& source = project.imageSource();
+    return dimensionsAfter(source.ops, source.original.width, source.original.height)
+        .value_or(std::pair{images_.imageWidth(), images_.imageHeight()});
+}
+
 int ImageSpaceController::imageWidthPx() const {
-    return images_.imageWidth();
+    return workingSize().first;
 }
 
 int ImageSpaceController::imageHeightPx() const {
-    return images_.imageHeight();
+    return workingSize().second;
 }
 
 void ImageSpaceController::setCompareMode(int mode) {
@@ -702,6 +715,28 @@ QString ImageSpaceController::applyCrop() {
                          .arg(targets.size())
                    : tr("Image recadrée (Ctrl+Z pour annuler)."));
     return {};
+}
+
+bool ImageSpaceController::cropToMotif(int x, int y, int w, int h) {
+    const auto& project = studio_.session().project();
+    if (!canResize() || !lockedLayerRefusal().isEmpty()) {
+        return false;
+    }
+    const auto& source = project.imageSource();
+    const auto size = dimensionsAfter(source.ops, source.original.width, source.original.height);
+    if (!size || w < 8 || h < 8 || x < 0 || y < 0 || x + w > size->first || y + h > size->second) {
+        return false;
+    }
+    const double factor =
+        std::min(static_cast<double>(size->first) / w, static_cast<double>(size->second) / h);
+    auto step = std::make_unique<commands::CompositeCommand>("Recadrer sur le motif");
+    step->add(std::make_unique<AppendOpToSourcesCommand>(
+        std::vector<ObjectId>{project.imageSourceId()}, image::CropOp{x, y, w, h}));
+    step->add(std::make_unique<SetMmPerPxCommand>(factor));
+    studio_.session().execute(std::move(step));
+    publishLayer();
+    emit changed();
+    return true;
 }
 
 QString ImageSpaceController::tool() const {

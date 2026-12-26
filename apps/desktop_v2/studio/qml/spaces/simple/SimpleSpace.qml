@@ -9,7 +9,8 @@ import "../.."
 // Mode Simple (UX-NOVICE-01) : un parcours guidé image -> broderie -> export sur le MÊME document
 // que le mode Expert. Un canevas, un panneau qui change selon l'étape :
 //   rien d'ouvert            SimpleStartCard       choisir une image, un texte ou un fichier
-//   vue Image                SimpleCreatePanel     taille, détail, « Créer la broderie »
+//   vue Image                SimpleCreatePanel     taille, détail
+//   étape des couleurs       SimpleColourPanel     rôle de chaque couleur, « Créer la broderie »
 //   vue Broderie             SimpleDesignPanel     résumé, cadre, couleurs, texte
 //   zones sélectionnées      SimpleSelectionPanel  couleur, points, forme, taille, copie
 //   découpe en cours         SimpleCutPanel        une consigne et « Annuler »
@@ -24,6 +25,7 @@ Item {
     readonly property var sourceController: typeof imageSpace !== "undefined" ? imageSpace : null
     readonly property var images: typeof imageTools !== "undefined" ? imageTools : null
     readonly property var maker: typeof regionTools !== "undefined" ? regionTools : null
+    readonly property var plan: typeof colourPlan !== "undefined" ? colourPlan : null
     readonly property var viewer: typeof view !== "undefined" ? view : null
     readonly property var threadController: typeof threads !== "undefined" ? threads : null
     readonly property var colourController: typeof inspector !== "undefined" ? inspector : null
@@ -248,7 +250,13 @@ Item {
 
     // --- Couleurs ------------------------------------------------------------------------------
     // `thread` : rang du fil à remplacer partout ; -1 : couleur de la sélection.
+    function pickPlanColour(rank, colour) {
+        colourDialog.planRank = rank
+        colourDialog.selectedColor = colour
+        colourDialog.open()
+    }
     function pickThread(thread, colour) {
+        colourDialog.planRank = -1
         colourDialog.thread = thread
         colourDialog.openedRevision = colourController ? colourController.revision : -1
         colourDialog.selectedColor = colour
@@ -262,8 +270,14 @@ Item {
         objectName: "simpleColourDialog"
         property int thread: -1
         property int openedRevision: -1
-        title: thread >= 0 ? qsTr("Remplacer ce fil partout") : qsTr("Couleur de la sélection")
+        property int planRank: -1 // couleur du plan à changer (étape des couleurs)
+        title: planRank >= 0 ? qsTr("Fil de cette couleur")
+               : thread >= 0 ? qsTr("Remplacer ce fil partout") : qsTr("Couleur de la sélection")
         onAccepted: {
+            if (planRank >= 0) {
+                root.plan.setColour(planRank, selectedColor.toString())
+                return
+            }
             if (thread < 0) {
                 // La sélection a changé derrière la boîte : ne rien recolorer par erreur.
                 if (root.canColour && openedRevision === root.colourController.revision)
@@ -309,24 +323,38 @@ Item {
 
     // --- Création depuis l'image ---------------------------------------------------------------
     readonly property var detailLevels: {
-        const presets = maker ? maker.digitizePresets : []
-        const named = name => presets.find(preset => preset.name === name)
-        const levels = [
-            { id: "simple", preset: named("Aplats simples"), label: qsTr("Simple"), hint: qsTr("grandes zones") },
-            { id: "standard", preset: named("Standard"), label: qsTr("Équilibré"), hint: qsTr("le plus courant") },
-            { id: "fine", preset: named("Détails fins"), label: qsTr("Détaillé"), hint: qsTr("plus long à coudre") }
-        ]
-        return levels.filter(level => level.preset !== undefined).map(level =>
-            ({ id: level.id, label: level.label, preset: level.preset,
-               hint: qsTr("Jusqu'à %1 couleurs, %2").arg(level.preset.max_colors).arg(level.hint) }))
+        const names = { simple: [qsTr("Simple"), qsTr("grandes zones")],
+                        standard: [qsTr("Équilibré"), qsTr("le plus courant")],
+                        fine: [qsTr("Détaillé"), qsTr("plus long à coudre")] }
+        return (plan ? plan.levels : []).map(level =>
+            ({ id: level.id, label: names[level.id][0],
+               hint: qsTr("Jusqu'à %1 couleurs, %2").arg(level.colours).arg(names[level.id][1]) }))
     }
     property string detailLevel: "standard"
-    readonly property bool working: maker !== null && maker.busy
-    readonly property bool canCreate: maker !== null && images !== null && hasImage && !working
+    readonly property bool working: (maker !== null && maker.busy) || (plan !== null && plan.busy)
+    readonly property bool canCreate: maker !== null && plan !== null && images !== null && hasImage && !working
                                       && !images.busy && !studio.busy
     property bool confirmCreate: false
     property bool createdHere: false
     property string createError: ""
+    // Une image en calques est cousue calque par calque, sans étape des couleurs.
+    readonly property bool layered: images !== null && images.imageLayers.length > 1
+    property bool colourStep: false
+    readonly property bool showColours: showSource && colourStep && plan !== null && (plan.ready || plan.busy)
+    property bool createWhenReady: false
+
+    function chooseColours(count) {
+        if (!canCreate || layered)
+            return
+        createError = ""
+        confirmCreate = false
+        colourStep = true
+        plan.prepare(detailLevel, count || 0)
+    }
+    // Deux de plus ou de moins que ce qu'on voit : un pas d'une couleur se remarque à peine.
+    function nextColourCount(direction) {
+        return Math.max(2, Math.min(24, plan.sewnCount + 2 * direction))
+    }
 
     function requestCreate() {
         createError = ""
@@ -348,22 +376,29 @@ Item {
         confirmCreate = false
         createError = ""
         createdHere = true
-        // Couleurs épinglées en Expert : respectées ici aussi.
-        const settings = { max_colors: level.preset.max_colors, min_region_px: level.preset.min_region_px,
-                           smoothing_radius_px: level.preset.smoothing_radius_px,
-                           references: images.paletteReferences }
-        // Déjà confirmé ci-dessus. Une image en calques est cousue calque par calque.
-        if (images.imageLayers.length > 1)
-            maker.regenerateAllLayers(true, settings)
-        else
-            maker.regenerate(true, true, settings)
+        // Déjà confirmé ci-dessus.
+        if (layered) {
+            maker.regenerateAllLayers(true, plan.automaticSettings(level.id))
+        } else if (colourStep ? plan.ready : plan.prepare(level.id)) {
+            maker.regenerate(true, true, plan.settings())
+        } else {
+            createWhenReady = true // les couleurs d'abord, avec les rôles proposés
+            return
+        }
         if (!maker.busy) // refus immédiat : l'image de travail est introuvable
             finishCreate(-1)
     }
     function cancelCreate() {
+        const creating = createdHere
         createdHere = false
+        createWhenReady = false
+        if (plan.busy) {
+            plan.cancel()
+            colourStep = false
+        }
         maker.cancelTask()
-        host.showFeedback(qsTr("Création annulée"), "info")
+        if (creating)
+            host.showFeedback(qsTr("Création annulée"), "info")
     }
     function finishCreate(count) {
         if (!createdHere)
@@ -385,6 +420,27 @@ Item {
         target: root.maker
         function onRegenerated(before, after) { root.finishCreate(after) }
         function onMessageChanged() { if (root.maker.messageIsError && !root.maker.busy) root.finishCreate(-1) }
+    }
+
+    Connections {
+        target: root.plan
+        function onPrepared() {
+            Qt.callLater(root.fit) // les marges vides ont pu être retirées
+            if (root.createWhenReady) {
+                root.createWhenReady = false
+                root.create()
+            }
+        }
+        function onFailed() {
+            root.colourStep = false
+            root.createWhenReady = false
+            root.createdHere = false
+            root.createError = root.plan.error
+        }
+        function onChanged() {
+            if (root.colourStep && !root.plan.ready && !root.plan.busy)
+                root.colourStep = false // autre image, autre taille : le plan ne vaut plus
+        }
     }
 
     // --- Vue -----------------------------------------------------------------------------------
@@ -438,6 +494,10 @@ Item {
     function cancelTool() {
         if (confirmCreate) {
             confirmCreate = false
+            return true
+        }
+        if (showColours && !working) {
+            colourStep = false
             return true
         }
         if (cutting) {
@@ -499,6 +559,8 @@ Item {
             root.createError = ""
             root.confirmCreate = false
             root.createdHere = false
+            root.createWhenReady = false
+            root.colourStep = false
             if (colourDialog.visible)
                 colourDialog.close()
             Qt.callLater(root.fit)
@@ -637,7 +699,7 @@ Item {
                     editor: root.showSource || root.simulating || studio.busy || root.working ? null : root.host.editController
                     // Le couteau seulement : jamais les nœuds de contour de l'Expert.
                     tools: root.cutting ? root.host.toolController : null
-                    layers: ({ sourceImage: root.showSource,
+                    layers: ({ sourceImage: root.showSource && !planPreview.visible,
                                regions: false, vectors: false,
                                stitches: !root.showSource,
                                // Le cadre à poignées montre déjà une zone seule ; un rectangle par
@@ -647,6 +709,30 @@ Item {
                                                   && root.host.editController.selectedEmbroideryCount <= 40 })
                     visible: !root.empty || root.writing
                     focus: true
+                }
+                // L'image réduite aux fils choisis, à l'échelle de la caméra ; le tissu reste nu.
+                Image {
+                    id: planPreview
+                    objectName: "simplePlanPreview"
+                    property int cameraTick: 0
+                    readonly property var cam: { cameraTick; return simpleCanvas.viewState() }
+                    readonly property real wMm: root.sourceController ? root.sourceController.imageWidthMm : 0
+                    readonly property real hMm: root.sourceController ? root.sourceController.imageHeightMm : 0
+                    visible: root.showColours && root.plan.ready
+                    enabled: false
+                    cache: false
+                    smooth: true
+                    mipmap: true
+                    fillMode: Image.Stretch
+                    source: visible ? "image://prepare/colourplan?rev=" + root.plan.revision : ""
+                    width: wMm * cam.zoom
+                    height: hMm * cam.zoom
+                    x: parent.width / 2 + (-wMm / 2 - cam.centerX) * cam.zoom
+                    y: parent.height / 2 + (-hMm / 2 - cam.centerY) * cam.zoom
+                    Connections {
+                        target: simpleCanvas
+                        function onViewChanged() { planPreview.cameraTick++ }
+                    }
                 }
                 TransformHandles {
                     anchors.fill: parent
@@ -705,7 +791,7 @@ Item {
                     }
                     Loader {
                         width: scroll.availableWidth - (Theme.panelPadding - 6)
-                        sourceComponent: root.showSource ? createPanel : root.cutting ? cutPanel : root.selectionActive ? selectionPanel : designPanel
+                        sourceComponent: root.showColours ? colourPanel : root.showSource ? createPanel : root.cutting ? cutPanel : root.selectionActive ? selectionPanel : designPanel
                     }
                 }
                 SimpleCreateAction {
@@ -721,6 +807,7 @@ Item {
         }
     }
     Component { id: createPanel; SimpleCreatePanel { space: root } }
+    Component { id: colourPanel; SimpleColourPanel { space: root } }
     Component { id: designPanel; SimpleDesignPanel { space: root } }
     Component { id: cutPanel; SimpleCutPanel { space: root } }
     Component { id: selectionPanel; SimpleSelectionPanel { space: root } }

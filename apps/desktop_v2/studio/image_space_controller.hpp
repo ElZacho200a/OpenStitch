@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <utility>
 
 #include "layers/source_image_layer.hpp"
 
@@ -123,6 +124,9 @@ public:
     Q_INVOKABLE QString scaleImage(double percent);
     Q_INVOKABLE void beginCrop();
     Q_INVOKABLE void cancelCrop();
+    // Recadre sur le motif et l'agrandit pour qu'il tienne dans la place qu'occupait l'image : la
+    // taille demandée devient celle du motif. Une seule étape d'annulation. Faux si refusé.
+    bool cropToMotif(int x, int y, int w, int h);
     Q_INVOKABLE void setCrop(double x, double y, double w, double h);
     // Multi-calques : le cadre s'applique à tous les calques image de même taille de travail que
     // le calque actif (la toile commune d'un `.ora`), en UNE étape ; les autres ne bougent pas.
@@ -148,6 +152,7 @@ signals:
     void toolChanged();
 
 private:
+    [[nodiscard]] std::pair<int, int> workingSize() const;
     void refresh();
     void publishLayer();
     void trackSegmentation();
