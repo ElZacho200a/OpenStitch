@@ -69,6 +69,36 @@ remplira sans changement de format dès que les blocs porteront leur clé de fil
   aucun calcul dans l'interface.
 - `openstitch-cli production` : voir [ligne de commande](cli.md).
 
+## Dans OpenStitch Studio
+
+La fiche se lit dans la fenêtre, sans passer par un PDF :
+
+- mode Expert : **Fichier ▸ Fiche de production…** ;
+- mode Simple : bouton **Fiche de production…** du panneau « Votre broderie », visible quand aucune
+  zone n'est sélectionnée.
+
+La vue montre les pages A4 telles qu'elles seront exportées : aperçu, dimensions, cadre, points,
+durée, coupes, sauts, puis les fils dans l'ordre de couture avec leur référence. Zoom par les
+boutons ou Ctrl + molette, défilement à la molette ou aux flèches, fermeture par Échap ou la croix.
+**Exporter en PDF…** écrit le fichier depuis cette vue. Studio n'imprime pas lui-même : imprimer
+passe par le PDF.
+
+La fiche de Studio est distincte de celle décrite plus haut (`desktop_v2/core/production_sheet`,
+800 points/min, sans notes, consommation ni avertissements). Fonctionnement :
+
+- `studio/production_sheet_document.*` met la fiche en page **une seule fois** et la peint. Le PDF
+  et la vue appellent la même fonction : ils ne peuvent pas diverger.
+- `ProductionSheetController` calcule en tâche de fond, seulement quand la vue est ouverte. Une
+  modification du document relance le calcul ; l'ancienne fiche reste affichée avec « Mise à
+  jour… » jusqu'au résultat. Un échec efface la fiche et affiche la raison.
+- Texte et tableaux sont repeints à l'échelle affichée, donc nets à tout zoom. L'aperçu du motif
+  est une image de 4 à 12 pixels par millimètre selon le cadre : il finit par s'adoucir à 300 %.
+- Un fichier machine (DST, PES…) a maintenant une fiche remplie ; elle était vide auparavant.
+
+Test : `tests/unit/desktop_v2/test_studio_production_sheet.cpp`. Capture sans affichage :
+`openstitch.exe projet.osp --screenshot fiche.png --open-panels fiche` (`simple,fiche` en mode
+Simple).
+
 ## Limites
 
 - Le PDF n'est produit que par le bureau (Qt) ; le CLI écrit du HTML autonome (aperçu SVG
