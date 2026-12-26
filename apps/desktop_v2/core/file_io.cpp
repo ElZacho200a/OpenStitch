@@ -18,6 +18,7 @@
 #include "openstitch/stitch_analysis/thread_usage.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/thread_palette/thread_library.hpp"
+#include "thread_palette_service.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -205,7 +206,7 @@ ServiceResult exportThreadListCsv(const document::Project& project,
     if (sequence->commands.empty()) {
         return {false, "Aucun point généré : rien à exporter."};
     }
-    const auto library = thread_palette::ThreadLibrary::with_builtin();
+    const auto library = activeThreadLibrary();
     const auto usage = stitch_analysis::thread_usage(project, *sequence, &library);
     const std::string csv = stitch_analysis::thread_usage_csv(usage);
     std::ofstream out(file, std::ios::binary | std::ios::trunc);

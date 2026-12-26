@@ -236,6 +236,7 @@ private slots:
     void preferencesPersistAndRestore();
     void experienceModePersistsIndependently();
     void experienceModeSwitchPreservesDocument();
+    void firstLaunchAsksForTheModeOnce();
     void simpleEditsAreUndoable();
     void helpIsGeneratedFromDefinitions();
     void companionApproveIsOneUndoStep();
@@ -620,6 +621,48 @@ void StudioCompanionTest::experienceModeSwitchPreservesDocument() {
         QCOMPARE(rig.session.revision(), revision);
         QVERIFY(rig.session.undoNames() == undo);
         QVERIFY(rig.session.selection().targets() == selection);
+    }
+}
+
+// Premier lancement : la question reste posée tant que personne n'a répondu, même si d'autres
+// réglages ont été écrits entre-temps ; choisir le mode déjà affiché compte comme une réponse.
+void StudioCompanionTest::firstLaunchAsksForTheModeOnce() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = std::filesystem::path(dir.path().toStdWString());
+    {
+        PreferencesController prefs(path);
+        QVERIFY(!prefs.experienceModeChosen());
+        prefs.setReducedMotion(true);
+    }
+    {
+        PreferencesController prefs(path);
+        QVERIFY(!prefs.experienceModeChosen());
+        prefs.setExperienceMode(QStringLiteral("expert"));
+        QVERIFY(prefs.experienceModeChosen());
+    }
+    QVERIFY(PreferencesController(path).experienceModeChosen());
+
+    for (const bool simple : {true, false}) {
+        Rig rig;
+        open(rig);
+        auto* dialog = rig.window->findChild<QObject*>(QStringLiteral("modeChoiceDialog"));
+        QVERIFY(dialog);
+        QVERIFY(!dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(rig.window, "askExperienceMode"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTest::keyClick(rig.window, Qt::Key_Escape);
+        QVERIFY(dialog->property("opened").toBool()); // une réponse est attendue
+        auto* button =
+            deepItem(rig.window->contentItem(), simple ? QStringLiteral("modeChoiceSimple")
+                                                       : QStringLiteral("modeChoiceExpert"));
+        QVERIFY(button);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(rig.window, Qt::LeftButton, {},
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(rig.window->property("simpleMode").toBool(), simple);
+        QVERIFY(rig.prefs.experienceModeChosen());
     }
 }
 

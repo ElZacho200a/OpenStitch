@@ -1,153 +1,94 @@
 # Guide de prise en main
 
-Public : utilisateur débutant. Ce tutoriel suit un flux réaliste, **adapté à ce
-qui est réellement implémenté**. Il n'a qu'une voie pour débuter : **image →
-numérisation automatique → auto-satin sur les bandes fines → export DST**. Le
-détail de chaque menu est dans le [Guide utilisateur détaillé](user-guide.md) ;
-l'installation (sans compiler) est dans [Installation](installation.md).
+Public : utilisateur débutant. Ce tutoriel mène d'une image à un fichier de broderie avec
+**OpenStitch Studio**. L'installation est décrite dans [Installation](installation.md).
 
-Important : le fichier produit **n'a pas encore été validé sur une machine à
-broder réelle** (voir [Limitations](limitations.md)). Faites un essai sur chute de
-tissu avant tout ouvrage.
+Important : les fichiers produits n'ont **pas encore été validés sur une machine à broder
+réelle** (voir [Limitations](limitations.md)). Faites un essai sur une chute de tissu avant tout
+ouvrage.
 
-## Vue d'ensemble
+## Deux modes
 
-Image → préparation → segmentation en régions de couleur → **numérisation
-automatique** (objets éditables) → **satin automatique** pour les formes allongées
-→ vérification (analyse, simulation) → export DST. Tout est annulable
-(**Ctrl+Z**) et le projet `.osp` conserve l'image, les régions et les objets
-éditables, ce que le DST ne fait pas.
+Au premier lancement, Studio demande quel mode utiliser. Le choix se change ensuite avec
+**Simple / Expert**, en bas à gauche de la fenêtre.
 
-## 1. Ouvrir une image
+- **Simple** : l'essentiel, guidé pas à pas (image, broderie, export). Commencez par là.
+- **Expert** : les quatre espaces **Image**, **Segmentation**, **Vecteurs** et **Points**, avec
+  tous les outils.
 
-**Fichier → Importer une image ou un SVG…** (Ctrl+Maj+I ; Ctrl+O ouvre aussi une image, un projet ou un fichier de broderie). Choisissez un PNG, JPEG, BMP, TIFF ou
-SVG. Un logo simple à quelques couleurs franches donne les meilleurs résultats.
-Les fichiers récents sont dans **Fichier → Récents**.
+On passe de l'un à l'autre à tout moment, sur le même projet.
 
-## 2. Choisir les dimensions physiques
+## 1. Choisir un point de départ
 
-Un dialogue d'import demande la **taille physique** en millimètres (largeur et
-hauteur), avec l'option « conserver les proportions ». La valeur par défaut
-suppose 96 dpi. C'est ici que se fixe la résolution de travail (mm par pixel) —
-elle ne changera plus ensuite.
+L'écran d'accueil propose une image, un texte ou un prénom, un projet ou un fichier de broderie
+existant, ou une forme toute prête. On peut aussi glisser un fichier dans la fenêtre. Un logo à
+quelques couleurs franches donne les meilleurs résultats.
 
-Conseil : visez une taille qui tient dans le cadre affiché (100 × 100 mm par
-défaut, réglable par **Affichage → Taille du cadre…**) ; sinon le motif dépassera
-du tambour.
+## 2. Régler la taille et le cadre
 
-## 3. Préparer l'image
+Dans la vue **Image** :
 
-Menu **Image** : niveaux de gris, luminosité/contraste (avec aperçu), débruitage,
-symétries, rotations 90°, recadrage (par sélection au rectangle) et quantification
-des couleurs. Toutes ces opérations sont **non destructives** : l'original est
-conservé, chaque opération s'annule (Ctrl+Z).
+- **Taille finale** : la largeur ou la hauteur de la broderie, en millimètres. Les proportions sont
+  conservées ;
+- **Cadre** : *Changer…* pour choisir celui de votre machine, puis *Ajuster au cadre* si l'image
+  dépasse ;
+- **Niveau de détail** : *Simple* (grandes zones), *Équilibré* (le plus courant) ou *Détaillé*
+  (plus long à coudre).
 
-## 4. Segmenter en régions
+## 3. Créer la broderie
 
-**Segmentation → Segmenter l'image…** : choisissez le nombre maximal de couleurs
-et la taille minimale de région ; l'**aperçu** affiché sur l'image se met à jour à
-chaque réglage, et rien n'est créé avant de cliquer **Segmenter**. Le logiciel quantifie
-en espace perceptuel CIELAB puis extrait les **régions connexes**. Activez **Afficher la carte des
-régions** pour les visualiser. Cliquez une région pour la sélectionner (ses
-infos s'affichent dans la barre d'état) ; vous pouvez la **supprimer** (elle
-redevient du fond), la **recolorer** ou la **fusionner** avec une voisine
-(« Fusionner avec… » puis clic sur la cible).
+Cliquez sur **Créer la broderie**. L'image est découpée en zones de couleur, puis les points de
+chaque zone sont calculés. Le calcul peut être annulé. Si le résultat ne convient pas, revenez à la
+vue Image, changez le niveau de détail et relancez : une confirmation est demandée avant de refaire
+les zones.
 
-## 5. Numériser automatiquement
+## 4. Retoucher
 
-**Broderie → Numérisation automatique** crée d'un coup les objets éditables de
-toutes les régions. Le dialogue propose :
+Dans la vue **Broderie** :
 
-- **Ignorer la plus grande région** : cochée d'office seulement si elle ressemble
-  à un fond quasi blanc qui encadre le motif (la couleur et la part de l'image
-  sont affichées pour vous laisser trancher) ;
-- la stratégie **Formes pleines** (remplissages) ou **Contours (dessin au
-  trait)**, pour un dessin fait de traits ;
-- un curseur de détail.
+- cliquez sur une zone pour changer sa couleur, sa taille ou sa place, la tourner, la dupliquer ou
+  la supprimer ;
+- cliquez sur une couleur du panneau pour remplacer ce fil partout ;
+- ajoutez un texte ou une forme ;
+- **Réduire au cadre** si le motif est trop grand.
 
-Les zones remplissables deviennent des **tatamis**, les petites formes des
-contours cousus. Le satin n'est **pas** posé automatiquement : on le demande
-région par région, à l'étape suivante. Pour comprendre ce qui se passe, voir
-[Numérisation automatique](auto-numerisation.md).
+Chaque geste s'annule avec **Ctrl+Z**.
 
-## 6. Auto-satin pour les bandes fines
+## 5. Regarder la couture
 
-Pour une forme allongée (lettre, trait épais, bordure), sélectionnez la forme
-puis **Broderie → Créer un satin automatique…**. Le logiciel construit la
-colonne par **squelette** de la forme, **sans que vous posiez de rails** :
-l'aperçu annonce le nombre de colonnes et la couverture estimée. S'il **refuse**
-la forme (disque, forme compacte…), il explique pourquoi et propose un tatami à
-la place. Réglages : espacement, compensation de tirage, sous-couche,
-fractionnement des traversées longues.
+**Lecture** rejoue la broderie point par point. C'est le moyen le plus rapide de repérer un ordre de
+couture étrange ou un long fil sauté.
 
-L'entrée voisine **Convertir automatiquement en satin (expérimental)…** utilise
-le même moteur avec des réglages par défaut et une simple confirmation.
+## 6. Exporter pour la machine
 
-> Limitation : l'auto-satin par squelette est **expérimental et non validé sur
-> machine**. Vérifiez l'aperçu et la simulation avant de broder, et préférez un
-> tatami en cas de doute (clic droit ▸ Type de points).
+**Exporter pour la machine…** ouvre le choix du format : DST (Tajima), PES (Brother), JEF (Janome),
+VP3 (Husqvarna, Pfaff) ou EXP (Melco). Studio signale un motif qui dépasse le cadre avant d'écrire
+le fichier.
 
-On change ensuite le type d'une forme par **clic droit ▸ Type de points**, et on
-règle l'orientation d'un tatami à la souris (poignée de rotation) ou par
-**Orientation du remplissage…**.
+Un fichier machine ne contient que des points. Enregistrez aussi votre projet `.osp` (**Ctrl+S**) :
+lui seul garde l'image, les formes et les réglages.
 
-## 7. Régler les points et les couleurs
+## Aller plus loin en mode Expert
 
-Les points se régénèrent automatiquement à chaque changement ; l'**inspecteur**
-(à droite) expose les paramètres de couture de l'objet sélectionné (densité,
-longueur, compensation, sous-couche…). La couleur d'un objet reprend celle de sa
-région : le logiciel gère des couleurs **RGB libres**, pas encore des références
-de fils de fabricant (voir [Palettes et fils](palettes-and-threads.md)).
+| Espace | Raccourci | À quoi il sert |
+|---|---|---|
+| Image | Ctrl+1 | recadrer, régler la lumière, nettoyer l'image |
+| Segmentation | Ctrl+2 | choisir les couleurs, corriger les régions |
+| Vecteurs | Ctrl+3 | reprendre les contours |
+| Points | Ctrl+4 | choisir le type de point de chaque objet, ses réglages et l'ordre de couture |
 
-## 8. Organiser l'ordre de couture
+**Ctrl+K** ouvre la palette de commandes : tapez ce que vous cherchez. Le bouton d'aide donne les
+raccourcis, l'aide de l'outil actif et un résumé de ce guide.
 
-Le panneau **Ordre de couture** liste les objets ; vous pouvez les monter/descendre,
-les verrouiller, et appliquer une stratégie automatique (par couleur, par
-proximité) avec une estimation de coût.
+L'auto-satin par squelette est **expérimental et non validé sur machine** : vérifiez l'aperçu avant de
+broder, et préférez un tatami en cas de doute.
 
-## 9. Simuler et analyser
+## Un problème ?
 
-La **barre de simulation** rejoue la couture point par point (lecture/pause,
-curseur). **Analyse → Analyser le motif** (F5) liste les problèmes détectés
-(points trop courts/longs, sauts trop longs, hors cadre) ; un double-clic centre
-la vue sur le problème.
-
-## 10. Exporter en DST
-
-**Fichier → Exporter une broderie machine…** (Ctrl+E ; DST, PES, JEF ou EXP) : un résumé (dimensions, points, coupes,
-changements de couleur) s'affiche avant l'écriture. Le DST **ne conserve pas**
-les objets éditables : gardez aussi votre projet `.osp` (**Ctrl+S**). Le seuil
-de coupe de fil, la coupe avant changement de couleur et les points d'arrêt se
-règlent dans **Broderie → Options de génération…** ; le fichier se termine par
-une coupe finale. Ces coupes sont **à tester sur votre machine** (voir
-[Format DST](dst-format.md)).
-
-## 11. Vérifier le fichier
-
-En ligne de commande : `openstitch-cli stats motif.dst` affiche points, sauts,
-dimensions et longueur de fil estimée ; `openstitch-cli dst2svg motif.dst
-apercu.svg` produit un aperçu vectoriel. Voir [Ligne de commande](cli.md).
-
-Si la machine ne lit pas le fichier ou si quelque chose ne va pas :
-[Dépannage](troubleshooting.md).
-
-## Avancé : colonne satin à rails manuels
-
-Réservé aux besoins que l'auto-satin ne couvre pas. **Cette voie est en partie
-archivée** (voir [Colonne satin](satin.md) : seules certaines parties sont encore
-maintenues). L'outil **Colonne satin** (touche `S` dans la palette) trace deux
-rails à la main. Pour une colonne satin sélectionnée, **Broderie ▸ Modifier la
-colonne satin (rails + guides)…** (`Maj+E`) affiche les nœuds des rails et les
-barreaux d'orientation : glissez une extrémité le long de son rail pour infléchir
-localement les points ; **Ajouter un guide satin** (`Maj+G`) partage le plus grand
-intervalle ; le logiciel garde au moins deux guides et chaque geste est annulable.
-Le sous-menu **Remodelage satin (avancé)** n'affiche que les rails ou que les
-guides.
+Voir [Dépannage](troubleshooting.md) et [Limitations](limitations.md).
 
 ## Implémentation associée
 
-- `apps/desktop/main_window.cpp` — tous les menus et actions ci-dessus.
-- `apps/desktop/main_window_satin_auto.cpp` — « Créer un satin automatique ».
-- `apps/desktop/import_dialog.cpp` — dialogue de taille physique.
-- `libs/autodigitize/src/autodigitize.cpp` — numérisation automatique.
-- `apps/cli/main.cpp` — `stats`, `dst2svg`.
+- `apps/desktop_v2/studio/qml/spaces/simple/` — mode Simple.
+- `apps/desktop_v2/studio/qml/Main.qml` — en-tête, espaces, bascule Simple / Expert.
+- `apps/desktop_v2/studio/qml/FilePanel.qml` — menu Fichier et exports.

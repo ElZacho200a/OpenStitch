@@ -10,7 +10,7 @@ des sources, des tests et des configurations.
 | Élément | Valeur | Source |
 |---|---|---|
 | Nom | OpenStitch Studio (temporaire, remplaçable) | `libs/core/include/openstitch/core/app_info.hpp` (`kAppName`) |
-| Version | 0.1.0 | même fichier (`kAppVersion`), `CMakeLists.txt` (`project(... VERSION 0.1.0)`) |
+| Version | 1.0.0 | même fichier (`kAppVersion`), `CMakeLists.txt` (`project(... VERSION 1.0.0)`) |
 | Licence | Apache-2.0 | `LICENSE`, `docs/phase0/03-bibliotheques-licences.md` (ADR-002) |
 | Langage principal | C++23 | `CMakeLists.txt` (`CMAKE_CXX_STANDARD 23`) |
 | Plateforme | Windows 10/11 (cœur portable Linux) | `CMakePresets.json` (presets `msvc`, `linux-core`) |

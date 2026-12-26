@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
-#include "chart_data.hpp"
+#include "openstitch/thread_palette/thread_library.hpp"
 
 namespace openstitch::thread_palette {
 
@@ -13,13 +13,12 @@ namespace {
 // Registre construit une seule fois (static locale à la fonction), dans
 // l'ordre textuel fixe des appels ci-dessous (AD-S1-2) : pas de
 // std::unordered_map, pas de scan de répertoire, pas d'ordre dépendant du
-// système de fichiers. Output 0 = Madeira Polyneon, output 1 = Isacord 40
-// (S1-POLICY-3).
+// système de fichiers. Seul le nuancier générique est livré : les cartes de
+// marques viennent de l'utilisateur (import CSV/JSON).
 const std::vector<ThreadChart>& registry() {
     static const std::vector<ThreadChart> charts = [] {
         std::vector<ThreadChart> v;
-        v.push_back(detail::make_madeira_polyneon_chart());
-        v.push_back(detail::make_isacord_40_chart());
+        v.push_back(generic_basic_chart());
         return v;
     }();
     return charts;

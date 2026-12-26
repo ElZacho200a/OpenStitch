@@ -27,11 +27,14 @@ Sur la page *Releases* du dépôt, trois sortes de téléchargements existent :
 | `openstitch-cli-linux-x86_64.tar.gz` | release « Dernier build (main) » et artefacts CI après tests verts | client en ligne de commande Linux, sans interface graphique |
 
 **Avec l'installeur** : lancez-le, choisissez la langue et le dossier, puis
-démarrez *OpenStitch Studio* depuis le menu Démarrer.
+démarrez *OpenStitch Studio* depuis le menu Démarrer. Pour mettre à jour, lancez
+l'installeur de la nouvelle version par-dessus l'ancienne : vos projets et vos réglages
+sont conservés. Chaque installeur est accompagné d'un fichier `.sha256` pour vérifier le
+téléchargement (`Get-FileHash OpenStitchStudio-Setup-X.Y.Z.exe`).
 
 **Avec un ZIP** : **décompressez tout le ZIP** (clic droit → *Extraire tout* ; ne
 lancez pas l'exécutable depuis l'aperçu de l'archive), puis lancez
-`desktop_v2\studio\Release\openstitch.exe` (Studio ; la V1 optionnelle est `desktop\Release\openstitch-v1.exe`). Le dossier contient les DLL et les plugins Qt
+`desktop_v2\studio\Release\openstitch.exe`. Le dossier contient les DLL et les plugins Qt
 dont l'application a besoin : **ne déplacez pas `openstitch.exe` seul**. L'outil
 en ligne de commande `openstitch-cli.exe` est dans `cli\Release\` (voir
 [Ligne de commande](cli.md)).
@@ -96,52 +99,55 @@ lancement, Windows SmartScreen peut afficher « Windows a protégé votre PC » 
 « Éditeur inconnu » : cliquez sur **Informations complémentaires**, puis
 **Exécuter quand même**. Si vous préférez ne pas faire confiance au binaire,
 compilez depuis les sources (section 5) : le code est entièrement public. Un
-antivirus peut aussi mettre en quarantaine un ZIP téléchargé ; rien n'est
-envoyé sur Internet par l'application (100 % local, sans compte ni télémétrie).
+antivirus peut aussi mettre en quarantaine un ZIP téléchargé. L'application n'envoie rien
+sur Internet, sauf si vous activez vous-même le [compagnon IA](ai-companion.md) avec votre
+clé.
+
+### Smart App Control bloque l'installation
+
+Sur certains Windows 11 récemment installés, **Smart App Control** refuse tout programme non signé,
+sans bouton pour continuer (« Une stratégie de contrôle d'application a bloqué ce fichier »). Le
+réglage est dans *Sécurité Windows ▸ Contrôle des applications et du navigateur ▸ Smart App
+Control*. Le désactiver réduit la protection de tout l'ordinateur, et Windows peut ne pas permettre
+de le réactiver sans réinstallation. Nous ne conseillons pas de le faire seulement pour OpenStitch :
+utilisez plutôt un autre ordinateur, ou attendez une version signée.
 
 ### Si une DLL est introuvable
 
 « Le programme ne peut pas démarrer car `Qt6Core.dll` (ou `opencv_*.dll`,
 `VCRUNTIME140.dll`…) est introuvable » signifie en général que l'exécutable a été
 copié **sans ses voisins** ou lancé depuis l'archive non extraite. Extrayez le
-ZIP en entier, ou réinstallez avec l'installeur. Pour `VCRUNTIME140*.dll` /
-`MSVCP140.dll`, installez le *Microsoft Visual C++ Redistributable 2015-2022
-(x64)*.
+ZIP en entier, ou réinstallez avec l'installeur. Le runtime Visual C++
+(`VCRUNTIME140*.dll`, `MSVCP140*.dll`) est livré avec l'application depuis la version 1.0.0.
 
 ## 2. Premier démarrage
 
-Lancez `openstitch.exe`. La fenêtre principale s'ouvre sur un **canevas** vide,
-avec des règles graduées en millimètres et un **cadre** de broderie de
-100 × 100 mm par défaut. L'écran d'accueil propose **Ouvrir une image**, **Ouvrir
-un projet** et **Importer un DST**. Continuez avec le
-[Guide de prise en main](getting-started.md).
+Lancez *OpenStitch Studio*. L'écran d'accueil propose de partir d'une image, d'un texte, d'un
+fichier ou d'une forme. Continuez avec le [Guide de prise en main](getting-started.md).
 
 ## 3. Où l'application range ses données
 
 | Quoi | Où (Windows) | Contenu |
 |---|---|---|
-| Vos fichiers | là où vous les enregistrez | projets `.osp`, DST exportés : **jamais** ailleurs sans votre accord |
-| Préférences (QSettings) | registre, clé `HKEY_CURRENT_USER\Software\OpenStitch\OpenStitch Studio` | disposition des panneaux, géométrie de fenêtre, thème, densité, navigation, projets récents, préférences IA, accrochage des nœuds |
-| Sauvegarde automatique | `%APPDATA%\OpenStitch\OpenStitch Studio\autosave\` (sous `%USERPROFILE%\AppData\Roaming`) | un instantané `<empreinte>.osp` + un petit fichier `.json` (chemin d'origine, horodatage) par document modifié |
-| Journaux | sortie d'erreur de la console uniquement | **aucun fichier de log** n'est écrit : lancez `openstitch.exe` depuis un terminal pour voir les messages |
+| Vos fichiers | là où vous les enregistrez | projets `.osp` et fichiers machine exportés |
+| Réglages | `%APPDATA%\OpenStitch Studio\` | préférences, projets récents, disposition, cadres, thèmes et nuanciers importés |
+| Sauvegarde automatique | `%APPDATA%\OpenStitch Studio\autosave\` | une copie du document modifié, écrite chaque minute |
+| Journal d'usage | `%LOCALAPPDATA%\OpenStitch\usage\` | outils et commandes utilisés, **sur votre ordinateur seulement** ; se désactive dans *Préférences ▸ Usage* (voir [Journal d'usage](usage-log.md)) |
+| Clé du compagnon IA | Gestionnaire d'identifiants Windows | seulement si vous en enregistrez une |
 
-**Sauvegarde automatique** : toutes les 2 minutes, si le document est modifié et
-non vide. Elle est supprimée à la fermeture normale de l'application ;
-après un arrêt anormal, un dialogue **Récupération après un arrêt anormal**
-propose de **Récupérer** ou d'**Ignorer** au démarrage suivant.
+Après un arrêt anormal, Studio propose au démarrage suivant de **récupérer** le travail interrompu.
 
-**Réinitialiser les préférences** : fermez l'application et supprimez la clé de
-registre ci-dessus (`reg delete "HKCU\Software\OpenStitch" /f`). **Remettre la
-disposition** : menu Affichage ▸ Panneaux ▸ Réinitialiser la disposition.
+**Réinitialiser les réglages** : fermez l'application et renommez le dossier
+`%APPDATA%\OpenStitch Studio`.
 
 ## 4. Désinstaller
 
 - **Installeur** : *Paramètres → Applications → Applications installées* →
   OpenStitch Studio → Désinstaller.
 - **ZIP** : supprimez le dossier extrait.
-- Dans les deux cas, supprimez si vous le souhaitez la clé de registre
-  `HKCU\Software\OpenStitch` et le dossier `%APPDATA%\OpenStitch` (préférences et
-  sauvegardes automatiques). Vos projets `.osp` ne sont jamais supprimés.
+- La désinstallation retire aussi la clé du compagnon IA. Elle conserve vos réglages : supprimez si
+  vous le souhaitez les dossiers `%APPDATA%\OpenStitch Studio`, `%APPDATA%\OpenStitch` et
+  `%LOCALAPPDATA%\OpenStitch`. Vos projets `.osp` ne sont jamais supprimés.
 
 ## 5. Compiler depuis les sources (développeurs)
 
@@ -214,9 +220,10 @@ réussis** ; `openstitch-cli.exe --version` affiche la version ;
 
 - `.github/workflows/ci.yml`, `.github/workflows/release.yml` — builds bêta,
   release « latest » et installeur.
-- `packaging/windows/installer.iss` — installeur Inno Setup (par utilisateur).
-- `apps/desktop/main.cpp` — nom d'organisation et d'application (clé QSettings).
-- `apps/desktop/autosave.cpp`, `apps/desktop/recent_files.cpp` — sauvegarde
-  automatique et projets récents.
+- `packaging/windows/installer.iss` — installeur Inno Setup (par utilisateur) ;
+  `build-installer.ps1` le construit, `test-installer.ps1` l'essaie sur une machine jetable.
+- `cmake/OpenStitchRuntime.cmake` — runtime Visual C++ et licences livrés avec l'application.
+- `apps/desktop_v2/studio/main.cpp` — nom d'application et dossier des réglages.
+- `apps/desktop_v2/core/workspace_state.cpp` — sauvegarde automatique et projets récents.
 - `scripts/build.ps1` — voie rapide ; `CMakePresets.json` — presets `msvc` et
   `linux-core` ; `vcpkg.json` — dépendances verrouillées par baseline.

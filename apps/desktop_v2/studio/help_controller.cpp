@@ -85,7 +85,8 @@ QVariantList HelpController::guide() const {
 
 QString HelpController::aboutText() const {
     return QStringLiteral("OpenStitch Studio %1\nNumérisation de broderie machine libre — licence "
-                          "Apache-2.0.\nAucun code GPL ni AGPL.")
+                          "Apache-2.0.\nInterface réalisée avec Qt 6 (LGPL-3.0). Les licences des "
+                          "bibliothèques sont dans le dossier « licenses » de l'application.")
         .arg(QCoreApplication::applicationVersion().isEmpty()
                  ? QStringLiteral("(développement)")
                  : QCoreApplication::applicationVersion());

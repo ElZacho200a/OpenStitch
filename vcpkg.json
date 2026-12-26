@@ -1,6 +1,6 @@
 {
   "name": "openstitch-studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Logiciel libre de numérisation pour broderie machine (nom temporaire)",
   "builtin-baseline": "4e82e29f14eac2b3422f18f72c7524d04f19924e",
   "dependencies": [

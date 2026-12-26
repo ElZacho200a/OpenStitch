@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <memory>
 
+#include "openstitch/core/app_info.hpp"
+
 #include "action_controller.hpp"
 #include "analysis_controller.hpp"
 #include "applique_controller.hpp"
@@ -67,7 +69,7 @@ int main(int argc, char** argv) {
     QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("OpenStitch Studio"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.1 experimental"));
+    QCoreApplication::setApplicationVersion(QString::fromUtf8(openstitch::kAppVersion));
     QIcon appIcon;
     for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
         appIcon.addFile(QStringLiteral(":/studio/brand/icone-neo-%1.png").arg(size),
@@ -75,7 +77,7 @@ int main(int argc, char** argv) {
     }
     QGuiApplication::setWindowIcon(appIcon);
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Prototype Qt Quick / canevas GPU OpenStitch"));
+    parser.setApplicationDescription(QStringLiteral("Numérisation libre pour broderie machine"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Projet .osp à ouvrir"));
@@ -297,6 +299,10 @@ int main(int argc, char** argv) {
         auto* digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
         for (const auto& raw : names) {
             const auto name = raw.trimmed().toLower();
+            if (name == QStringLiteral("premier-lancement")) {
+                QMetaObject::invokeMethod(window, "askExperienceMode");
+                continue;
+            }
             if (name.startsWith(QStringLiteral("simple"))) {
                 window->setProperty("simpleMode", true);
                 auto* steps = new QTimer(&app);
@@ -579,6 +585,10 @@ int main(int argc, char** argv) {
     if (!startupPath.isEmpty()) {
         files.openPath(startupPath);
         window->setProperty("startupOpening", controller.busy() || files.busy());
+    }
+    if (!prefs.experienceModeChosen() && !parser.isSet(QStringLiteral("screenshot")) &&
+        !parser.isSet(QStringLiteral("frame-stats"))) {
+        QMetaObject::invokeMethod(window, "askExperienceMode");
     }
     std::unique_ptr<FrameProbe> probe;
     if (parser.isSet(QStringLiteral("frame-stats"))) {
