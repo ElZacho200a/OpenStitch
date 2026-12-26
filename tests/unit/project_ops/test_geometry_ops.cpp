@@ -14,6 +14,7 @@
 #include "openstitch/commands/transform_ops.hpp"
 #include "openstitch/commands/undo_stack.hpp"
 #include "openstitch/document/project.hpp"
+#include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/inspect.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -1014,6 +1015,75 @@ TEST_CASE("improve_satins reprend les satins abimes et eux seuls",
         guide.anchor = {Micrometers{5500}, Micrometers{5500}};
         satin(damaged).guides = {guide};
         CHECK(env.run("improve_satins", json::object()).result["changed"].empty());
+    }
+}
+
+TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou partagee",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    // Arche de 3 mm de large, telle que la rend une image a 0,7 mm par pixel.
+    Env env;
+    constexpr double kPx = 0.7;
+    const auto in = [&](int i, int j) {
+        const double x = (i + 0.5) * kPx;
+        const double y = (j + 0.5) * kPx;
+        const double r = std::hypot(x, y);
+        return y > 0 && r > 8.0 && r < 11.0;
+    };
+    // Bord exterieur puis bord interieur, colonne de pixels par colonne de pixels.
+    json points = json::array();
+    json back = json::array();
+    for (int i = -20; i < 20; ++i) {
+        int lo = -1;
+        int hi = -1;
+        for (int j = 0; j < 20; ++j) {
+            if (in(i, j)) {
+                lo = lo < 0 ? j : lo;
+                hi = j + 1;
+            }
+        }
+        if (lo < 0) {
+            continue;
+        }
+        points.push_back({i * kPx, hi * kPx});
+        points.push_back({(i + 1) * kPx, hi * kPx});
+        back.push_back({i * kPx, lo * kPx});
+        back.push_back({(i + 1) * kPx, lo * kPx});
+    }
+    for (auto it = back.rbegin(); it != back.rend(); ++it) {
+        points.push_back(*it);
+    }
+    points.erase(std::unique(points.begin(), points.end()), points.end()); // marche nulle
+    const auto added = env.run("add_shape", json{{"points_mm", points}});
+    INFO(added.error.message);
+    REQUIRE(added.ok);
+    const ObjectId id = env.project.embroidery_objects.back().id;
+    REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "skeleton"}}).ok);
+    const ObjectId vector = env.project.findEmbroidery(id)->source_vector;
+    const auto before = env.project.findObject(vector)->paths;
+
+    SECTION("contour lisse, a un pixel pres, en une seule annulation") {
+        const auto r = env.run("improve_satins", json::object());
+        REQUIRE(r.ok);
+        REQUIRE(r.result["changed"].size() == 1);
+        CHECK(r.result["changed"][0]["contour_smoothed"] == true);
+        const auto& after = env.project.findObject(vector)->paths;
+        REQUIRE(after.size() == 1);
+        CHECK(after.front().outer.nodes.size() < before.front().outer.nodes.size());
+        CHECK(geometry::hausdorff_distance_um(after.front().outer, before.front().outer) < 700.0);
+        env.stack.undo(env.project);
+        CHECK(env.project.findObject(vector)->paths == before);
+    }
+    SECTION("forme verrouillee") {
+        env.project.findObject(vector)->locked = true;
+        REQUIRE(env.run("improve_satins", json::object()).ok);
+        CHECK(env.project.findObject(vector)->paths == before);
+    }
+    SECTION("forme partagee par un autre objet de broderie") {
+        auto twin = *env.project.findEmbroidery(id);
+        twin.id = env.project.object_ids.next();
+        env.project.embroidery_objects.push_back(twin);
+        REQUIRE(env.run("improve_satins", json::object()).ok);
+        CHECK(env.project.findObject(vector)->paths == before);
     }
 }
 

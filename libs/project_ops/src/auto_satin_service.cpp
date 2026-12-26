@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/core/parallel.hpp"
 #include "openstitch/geometry/boolean.hpp"
+#include "openstitch/geometry/smooth.hpp"
 #include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/auto_satin_engine.hpp"
@@ -301,14 +304,20 @@ namespace {
 // Écart de gravité sous lequel deux satins se valent à l'œil (un défaut franc vaut 1 ou plus).
 constexpr double kSameLook = 0.25;
 
-// Mesure les points que l'objet donnerait, cousu seul avec les finitions du projet.
-std::optional<stitch_analysis::SatinVisual> sewn_visual(const document::Project& project,
-                                                        const document::VectorObject& shape,
-                                                        const document::AutoSatinParams& params) {
+// Projet réduit à une forme, avec les finitions et le tissu du projet.
+document::Project solo_project(const document::Project& project, document::VectorObject shape) {
     document::Project solo;
     solo.finishing = project.finishing;
     solo.fabric = project.fabric;
-    solo.vector_objects.push_back(shape);
+    solo.vector_objects.push_back(std::move(shape));
+    return solo;
+}
+
+// Mesure les points que l'objet donnerait, cousu seul.
+std::optional<stitch_analysis::SatinVisual> sewn_visual(const document::Project& project,
+                                                        const document::VectorObject& shape,
+                                                        const document::AutoSatinParams& params) {
+    document::Project solo = solo_project(project, shape);
     document::EmbroideryObject satin;
     satin.id = shape.id;
     satin.source_vector = shape.id;
@@ -462,6 +471,54 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
     return *best;
 }
 
+namespace {
+
+// Pas des marches d'un contour resté en escalier de pixels ; absent si le contour n'en est pas un.
+std::optional<double> pixel_step_um(const std::vector<geometry::PathSet>& paths) {
+    std::size_t edges = 0;
+    std::size_t aligned = 0;
+    double step = std::numeric_limits<double>::infinity();
+    const auto scan = [&](const geometry::Path& ring) {
+        for (std::size_t i = 0; i < ring.nodes.size(); ++i) {
+            const Vec2um d = ring.nodes[(i + 1) % ring.nodes.size()].pos - ring.nodes[i].pos;
+            const double dx = std::abs(static_cast<double>(d.x.value));
+            const double dy = std::abs(static_cast<double>(d.y.value));
+            ++edges;
+            if (std::min(dx, dy) <= 1.0 && std::max(dx, dy) >= 50.0) {
+                ++aligned;
+                step = std::min(step, std::max(dx, dy));
+            }
+        }
+    };
+    for (const auto& set : paths) {
+        scan(set.outer);
+        std::for_each(set.holes.begin(), set.holes.end(), scan);
+    }
+    constexpr std::size_t kMinEdges = 12; // une croix ou un L dessinés restent tels quels
+    return edges > kMinEdges && 10 * aligned >= 9 * edges ? std::optional(step) : std::nullopt;
+}
+
+// Contour lissé d'un escalier de pixels, que seul ce satin utilise et que rien ne verrouille.
+std::optional<std::vector<geometry::PathSet>>
+smoothed_staircase(const document::Project& project, const document::VectorObject& shape) {
+    const auto users = std::count_if(
+        project.embroidery_objects.begin(), project.embroidery_objects.end(),
+        [&](const document::EmbroideryObject& e) { return e.source_vector == shape.id; });
+    const auto step = pixel_step_um(shape.paths);
+    if (!step || users != 1 || project.shapeEditLocked(shape.id)) {
+        return std::nullopt;
+    }
+    // 1,2 pixel : en dessous, l'ajustement suit les marches (`geometry::CurveFitOptions`).
+    const auto tolerance = static_cast<std::int32_t>(std::min(1.2 * *step, 500.0));
+    std::vector<geometry::PathSet> out;
+    for (const auto& set : shape.paths) {
+        out.push_back(geometry::smooth_path_set(set, Micrometers{tolerance}));
+    }
+    return out;
+}
+
+} // namespace
+
 Result<std::optional<AutoSatinPlan>>
 plan_satin_improvement(const document::Project& project, const document::EmbroideryObject& object) {
     const auto* params = std::get_if<document::AutoSatinParams>(&object.params);
@@ -483,7 +540,7 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     request.compact_axis = params->compact_axis;
     request.sweep_angle = params->sweep_angle;
     request.guides = params->guides;
-    request.use_pristine_contour = false; // la forme d'un satin posé n'est jamais retouchée
+    request.use_pristine_contour = false; // le contour posé fait foi
     const auto now = plan_and_sew(project, shape->id, request);
     if (!now) {
         return std::unexpected(now.error());
@@ -491,14 +548,26 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     if (now->visual && stitch_analysis::satin_defects(*now->visual).empty()) {
         return std::nullopt;
     }
-    auto best = plan_best_auto_satin(project, shape->id, request);
-    if (!best) {
-        return std::unexpected(best.error());
+    std::optional<AutoSatinPlan> kept;
+    double to_beat = look_severity(*now);
+    const auto consider = [&](const document::Project& source,
+                              std::optional<std::vector<geometry::PathSet>> contour) {
+        auto best = plan_best_auto_satin(source, shape->id, request);
+        if (best && best->accepted && look_severity(*best) + kSameLook <= to_beat) {
+            to_beat = look_severity(*best);
+            best->restored_contour = std::move(contour);
+            kept = std::move(*best);
+        }
+    };
+    consider(project, std::nullopt);
+    // Des marches de pixels laissent des coins nus et cassent les colonnes, quelle que soit la
+    // méthode : le contour lissé n'est gardé que s'il se voit.
+    if (auto smooth = to_beat >= 1.0 ? smoothed_staircase(project, *shape) : std::nullopt) {
+        document::VectorObject smoothed = *shape;
+        smoothed.paths = *smooth;
+        consider(solo_project(project, std::move(smoothed)), std::move(smooth));
     }
-    if (!best->accepted || look_severity(*best) + kSameLook > look_severity(*now)) {
-        return std::nullopt;
-    }
-    return std::move(*best);
+    return kept;
 }
 
 std::optional<SatinWidth> satin_width(const document::Project& project, ObjectId vector_object) {

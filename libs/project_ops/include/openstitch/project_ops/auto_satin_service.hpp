@@ -94,7 +94,9 @@ satin_look(const std::vector<stitch::StitchCommand>& commands,
 
 // Meilleure méthode pour un auto-satin déjà posé, seulement si elle se voit : absent s'il est sans
 // défaut, orienté par des guides posés à la main, ou si aucune méthode ne fait nettement mieux.
-// Forme, espacement, sous-couches et compensation sont gardés.
+// Espacement, sous-couches et compensation sont gardés. La forme aussi, sauf un contour resté en
+// escalier de pixels : `restored_contour` porte alors le contour lissé (écart d'environ un pixel),
+// si lui seul rend le satin nettement meilleur.
 [[nodiscard]] Result<std::optional<AutoSatinPlan>>
 plan_satin_improvement(const document::Project& project, const document::EmbroideryObject& object);
 
