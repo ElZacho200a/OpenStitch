@@ -41,6 +41,8 @@ public:
 
     // Préférence d'interface indépendante du thème et du document.
     [[nodiscard]] QString experienceMode() const;
+    // Faux tant que l'utilisateur n'a jamais choisi son mode : la question est posée au lancement.
+    [[nodiscard]] bool experienceModeChosen() const { return experienceModeChosen_; }
     [[nodiscard]] QString theme() const;
     // « light » ou « dark » : « system » suit le schéma de couleurs de la plateforme.
     [[nodiscard]] QString effectiveTheme() const;
@@ -88,6 +90,7 @@ private:
     Preferences prefs_;
     bool reducedMotion_{false};
     QString experienceMode_{QStringLiteral("expert")};
+    bool experienceModeChosen_{false};
     std::map<std::string, std::string> session_;
     // panelId -> (champ -> valeur texte) ; voir panelLayout()/setPanelState().
     std::map<std::string, std::map<std::string, std::string>> panelLayout_;

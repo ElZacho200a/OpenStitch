@@ -432,6 +432,13 @@ Window {
     function openThemeGallery() { themeGallery.openGallery() }
     ShortcutsSheet { id: shortcutsSheet }
     HelpDialog { id: helpDialog }
+    ModeChoiceDialog {
+        id: modeChoiceDialog
+        ready: !studio.busy && !textCanvasEditor.visible
+        onChosen: simple => window.chooseExperienceMode(simple)
+    }
+    // Appelée par main.cpp au premier lancement seulement.
+    function askExperienceMode() { modeChoiceDialog.open() }
 
     // Interface preferences (theme, density, reduced motion) drive the Theme singleton.
     readonly property bool hasPrefs: typeof prefs !== "undefined" && prefs !== null

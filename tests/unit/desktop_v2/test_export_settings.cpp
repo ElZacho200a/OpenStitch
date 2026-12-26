@@ -49,7 +49,7 @@ TEST_CASE("export options are read in millimetres and changed in one undo step",
     CHECK(back.designStart->x == Catch::Approx(-20.0));
     CHECK(back.designEnd->y == Catch::Approx(10.0));
 
-    CHECK_FALSE(setExportOptions(s, back).ok); // inchangé : refusé sans trace
+    CHECK(setExportOptions(s, back).ok); // inchangé : accepté, sans étape d'annulation
     CHECK(s.undoNames().size() == depth + 1);
     REQUIRE(s.undo());
     CHECK(exportOptionsOf(s.project()).trimThresholdMm == Catch::Approx(3.0));

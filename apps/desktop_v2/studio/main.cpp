@@ -299,6 +299,10 @@ int main(int argc, char** argv) {
         auto* digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
         for (const auto& raw : names) {
             const auto name = raw.trimmed().toLower();
+            if (name == QStringLiteral("premier-lancement")) {
+                QMetaObject::invokeMethod(window, "askExperienceMode");
+                continue;
+            }
             if (name.startsWith(QStringLiteral("simple"))) {
                 window->setProperty("simpleMode", true);
                 auto* steps = new QTimer(&app);
@@ -581,6 +585,10 @@ int main(int argc, char** argv) {
     if (!startupPath.isEmpty()) {
         files.openPath(startupPath);
         window->setProperty("startupOpening", controller.busy() || files.busy());
+    }
+    if (!prefs.experienceModeChosen() && !parser.isSet(QStringLiteral("screenshot")) &&
+        !parser.isSet(QStringLiteral("frame-stats"))) {
+        QMetaObject::invokeMethod(window, "askExperienceMode");
     }
     std::unique_ptr<FrameProbe> probe;
     if (parser.isSet(QStringLiteral("frame-stats"))) {

@@ -9,7 +9,8 @@ ouvrage.
 
 ## Deux modes
 
-L'interrupteur **Simple / Expert** est en haut de la fenêtre.
+Au premier lancement, Studio demande quel mode utiliser. Le choix se change ensuite avec
+**Simple / Expert**, en bas à gauche de la fenêtre.
 
 - **Simple** : l'essentiel, guidé pas à pas (image, broderie, export). Commencez par là.
 - **Expert** : les quatre espaces **Image**, **Segmentation**, **Vecteurs** et **Points**, avec

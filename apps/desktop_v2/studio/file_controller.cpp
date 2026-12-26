@@ -1019,7 +1019,7 @@ void FileController::exportMachine(const QUrl& url, const QVariantMap& options) 
         settings.remove(QStringLiteral("format"));
         if (!settings.isEmpty()) {
             const auto refusal = setExportOptions(settings);
-            if (!refusal.isEmpty() && !refusal.startsWith(QLatin1String("Ces options sont déjà"))) {
+            if (!refusal.isEmpty()) {
                 setMessage(QStringLiteral("Réglages d'export refusés : %1").arg(refusal), true);
                 return;
             }
