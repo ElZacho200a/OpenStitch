@@ -128,23 +128,13 @@ Result<void> export_machine_file(const document::Project& project, const std::st
     return {};
 }
 
-Result<document::ImportedDesign> import_machine_file(const std::filesystem::path& path,
-                                                     std::string format_id) {
-    if (format_id.empty()) {
-        format_id = lower_extension(path);
-    }
+Result<document::ImportedDesign> import_machine_bytes(std::span<const std::uint8_t> bytes,
+                                                      const std::string& format_id) {
     const auto* info = formats::find_format(format_id);
     if (info == nullptr || !info->can_read || info->decode == nullptr) {
         return fail(ErrorCategory::UnsupportedFormat,
                     "Format d'import non pris en charge en lecture : " + format_id);
     }
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return fail(ErrorCategory::UserInput,
-                    "Fichier introuvable ou illisible : " + detail::path_utf8(path));
-    }
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)),
-                                    std::istreambuf_iterator<char>());
     formats::DecodedDesign design;
     if (info->decode_ex != nullptr) {
         auto decoded = info->decode_ex(bytes);
@@ -163,17 +153,6 @@ Result<document::ImportedDesign> import_machine_file(const std::filesystem::path
     document::ImportedDesign imported;
     imported.source_format = info->id;
     imported.color_blocks = stitch_analysis::color_blocks(document::Project{}, design.sequence);
-    // Fichier compagnon de couleurs (HP-FMT-009) : DST/EXP ne portent pas de couleurs de fil.
-    // Un compagnon absent ou illisible n'empêche jamais l'import (couleurs par défaut).
-    if (!info->carries_colors && design.block_colors.empty()) {
-        if (const auto companion = formats::read_color_companion_for(path);
-            companion && companion->has_value()) {
-            const auto& colors = **companion;
-            for (std::size_t i = 0; i < imported.color_blocks.size() && i < colors.size(); ++i) {
-                imported.color_blocks[i].rgb = colors[i];
-            }
-        }
-    }
     // Couleurs lues dans le fichier (PES, JEF) : le bloc dont la première commande suit k
     // changements de couleur/arrêts reçoit la couleur du k-ième segment.
     if (!design.block_colors.empty()) {
@@ -190,6 +169,38 @@ Result<document::ImportedDesign> import_machine_file(const std::filesystem::path
         }
     }
     imported.sequence = std::move(design.sequence);
+    return imported;
+}
+
+Result<document::ImportedDesign> import_machine_file(const std::filesystem::path& path,
+                                                     std::string format_id) {
+    if (format_id.empty()) {
+        format_id = lower_extension(path);
+    }
+    const auto* info = formats::find_format(format_id);
+    if (info == nullptr || !info->can_read || info->decode == nullptr) {
+        return fail(ErrorCategory::UnsupportedFormat,
+                    "Format d'import non pris en charge en lecture : " + format_id);
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return fail(ErrorCategory::UserInput,
+                    "Fichier introuvable ou illisible : " + detail::path_utf8(path));
+    }
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)),
+                                          std::istreambuf_iterator<char>());
+    auto imported = import_machine_bytes(bytes, format_id);
+    // Fichier compagnon de couleurs (HP-FMT-009) : DST/EXP ne portent pas de couleurs de fil.
+    // Un compagnon absent ou illisible n'empêche jamais l'import (couleurs par défaut).
+    if (imported && !info->carries_colors) {
+        if (const auto companion = formats::read_color_companion_for(path);
+            companion && companion->has_value()) {
+            const auto& colors = **companion;
+            for (std::size_t i = 0; i < imported->color_blocks.size() && i < colors.size(); ++i) {
+                imported->color_blocks[i].rgb = colors[i];
+            }
+        }
+    }
     return imported;
 }
 
