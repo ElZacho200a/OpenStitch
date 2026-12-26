@@ -7,6 +7,8 @@ on:
       - 'tests/scripts/test_openstitch_satin_compare.py'
       - 'scripts/satin_recette.py'
       - 'tests/scripts/test_satin_recette.py'
+      - 'scripts/satin_visual_metrics.py'
+      - 'tests/scripts/test_satin_visual_metrics.py'
       - 'tests/fixtures/satin-recette/**'
       - '.github/workflows/agent-satin.yml'
   push:
@@ -16,6 +18,8 @@ on:
       - 'tests/scripts/test_openstitch_satin_compare.py'
       - 'scripts/satin_recette.py'
       - 'tests/scripts/test_satin_recette.py'
+      - 'scripts/satin_visual_metrics.py'
+      - 'tests/scripts/test_satin_visual_metrics.py'
       - 'tests/fixtures/satin-recette/**'
       - '.github/workflows/agent-satin.yml'
 
@@ -34,3 +38,5 @@ jobs:
         run: python3 -m unittest discover -s tests/scripts -p 'test_openstitch_satin_compare.py' -v
       - name: Test satin recette contract (corpus, baseline, comparison)
         run: python3 -m unittest discover -s tests/scripts -p 'test_satin_recette.py' -v
+      - name: Test satin visual metrics (gaps, breaks, density, obliquity)
+        run: python3 -m unittest discover -s tests/scripts -p 'test_satin_visual_metrics.py' -v
