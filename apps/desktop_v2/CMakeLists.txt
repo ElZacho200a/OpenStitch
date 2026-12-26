@@ -35,6 +35,7 @@ add_library(openstitch_desktop_v2_core STATIC
     core/path_optimizer.cpp
     core/fabric_risk.cpp
     core/segmentation_preview.cpp
+    core/colour_plan_draft.cpp
     core/ai_segmentation_service.cpp
     core/snap.cpp
     core/region_edit.cpp

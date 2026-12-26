@@ -759,11 +759,7 @@ void FileController::importImage(const QString& path, const QVariantMap& options
                                   "le panneau Image si nécessaire.")
                                    .arg(name));
                 } else {
-                    setMessage(tr("%1 importée (%2 × %3 px). Préparez l'image, puis "
-                                  "passez à la segmentation.")
-                                   .arg(name)
-                                   .arg(width)
-                                   .arg(height));
+                    setMessage(tr("%1 importée (%2 × %3 px).").arg(name).arg(width).arg(height));
                 }
             },
             QStringLiteral("Chargement de l'image impossible : "));

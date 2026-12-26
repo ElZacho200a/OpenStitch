@@ -27,7 +27,11 @@ struct VectorShape {
     std::uint64_t id{0};
     std::uint64_t sourceRegion{0}; // 0 : forme sans région (dessinée à la main)
     QColor color;
-    QPainterPath path; // mm scène, trous inclus (remplissage pair-impair)
+    QPainterPath path; // mm scène, trous inclus : tracé complet, tel qu'on l'édite
+    // Ce qui est peint. Un trait (tracé ouvert, ou cousu le long de sa ligne) est une bande à la
+    // largeur du fil ou du satin : le refermer en surface couvrirait le motif de faux aplats.
+    QPainterPath surface; // sous-chemins remplis (pair-impair)
+    QPainterPath band;    // traits élargis (recouvrements pleins)
     std::vector<QPointF> nodes;
     QRectF bounds;
     bool locked{false};
@@ -44,16 +48,19 @@ public:
     // filtres d'affichage ni par son calque (`shapesHiddenByDisplay`).
     [[nodiscard]] static std::vector<document::VectorObject>
     displayedShapes(const document::Project& project);
+    // Largeur (mm) à laquelle chaque forme est cousue le long de son tracé ; 0 si c'est une surface
+    // ou si rien ne la coud. Même ordre que `vector_objects`.
+    [[nodiscard]] static std::vector<double> sewnLineWidths(const document::Project& project);
     // Même construction à partir des seules formes : permet de la lancer sur un worker avec une
     // copie immuable, sans copier tout le projet. `build(project)` est
-    // `build(displayedShapes(project))`.
+    // `build(displayedShapes(project))` avec les largeurs de `sewnLineWidths(project)`.
     [[nodiscard]] static std::shared_ptr<const VectorLayer>
     build(const std::vector<document::VectorObject>& shapes);
     // Reconstruction incrémentale : `keys[i]` est la clé visuelle de `shapes[i]` ; une forme dont
     // la clé figure dans `previous` reprend ses triangles. Sortie identique à `build(shapes)`.
     [[nodiscard]] static std::shared_ptr<const VectorLayer>
     build(const std::vector<document::VectorObject>& shapes, const std::vector<std::uint64_t>& keys,
-          const VectorLayer* previous);
+          const VectorLayer* previous, const std::vector<double>& lineWidthsMm = {});
     [[nodiscard]] const std::vector<VectorShape>& shapes() const { return shapes_; }
     // Triangles des formes (mm scène, couleurs prémultipliées) dans l'ordre de peinture :
     // remplissage puis contour de chaque forme. Dessinés tels quels par le backend GPU.

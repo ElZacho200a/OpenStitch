@@ -44,7 +44,7 @@ Canvas {
             }
             ctx.moveTo(p[0], p[1])
             for (var j = 2; j + 1 < p.length; j += 2) ctx.lineTo(p[j], p[j + 1])
-            if (it.kind === "closed" || it.kind === "ghost") ctx.closePath()
+            if (it.kind === "closed") ctx.closePath()
             ctx.lineWidth = it.kind === "tangent" ? 1 : 1.5
             ctx.strokeStyle = it.kind === "tangent" ? String(Theme.muted) : String(Theme.accent)
             ctx.setLineDash(it.kind === "ghost" ? [5, 3] : [])

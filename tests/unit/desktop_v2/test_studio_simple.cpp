@@ -21,6 +21,7 @@
 #include <memory>
 
 #include "action_controller.hpp"
+#include "colour_plan_controller.hpp"
 #include "edit_controller.hpp"
 #include "file_controller.hpp"
 #include "gpu_canvas.hpp"
@@ -50,6 +51,19 @@ QString writeBlocks(const QString& dir, const QString& name = QStringLiteral("bl
     painter.fillRect(80, 60, 80, 60, QColor(240, 220, 40));
     painter.end();
     const QString path = dir + QLatin1Char('/') + name;
+    img.save(path);
+    return path;
+}
+
+// Un carré bicolore au milieu d'une grande feuille blanche.
+QString writeSheet(const QString& dir) {
+    QImage img(300, 400, QImage::Format_RGB32);
+    img.fill(Qt::white);
+    QPainter painter(&img);
+    painter.fillRect(100, 150, 50, 100, QColor(200, 30, 40));
+    painter.fillRect(150, 150, 50, 100, QColor(30, 60, 200));
+    painter.end();
+    const QString path = dir + QStringLiteral("/feuille.png");
     img.save(path);
     return path;
 }
@@ -88,6 +102,7 @@ struct Rig {
     ImageController images{studio};
     ImageSpaceController imageSpace{studio, images};
     RegionController regions{studio, images};
+    ColourPlanController plan{studio, images, imageSpace};
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow* window{nullptr};
@@ -119,6 +134,7 @@ struct Rig {
     }
     [[nodiscard]] bool settled() const {
         return !studio.busy() && !files.busy() && !images.busy() && !regions.busy() &&
+               !plan.busy() &&
                (objects() == 0 ||
                 (studio.scene() && studio.scene()->revision == session.revision()));
     }
@@ -152,6 +168,7 @@ private:
         ctx->setContextProperty(QStringLiteral("imageTools"), &rig.images);
         ctx->setContextProperty(QStringLiteral("imageSpace"), &rig.imageSpace);
         ctx->setContextProperty(QStringLiteral("regionTools"), &rig.regions);
+        ctx->setContextProperty(QStringLiteral("colourPlan"), &rig.plan);
         rig.engine.load(QUrl(QStringLiteral("qrc:/studio/qml/Main.qml")));
         QVERIFY2(!rig.engine.rootObjects().isEmpty(), qPrintable(rig.warnings.join('\n')));
         rig.window = qobject_cast<QQuickWindow*>(rig.engine.rootObjects().front());
@@ -277,6 +294,85 @@ private slots:
         noWarnings(rig);
     }
 
+    // Le déroulé complet : couleurs proposées, rôle changé, retour, réunion, création.
+    void coloursAreChosenBeforeCreating() {
+        Rig rig;
+        open(rig);
+        rig.files.openPath(writeSheet(rig.dir.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.imageSpace.hasImage() && rig.settled(), 20'000);
+        const double height = rig.imageSpace.property("imageHeightMm").toDouble();
+        const auto steps = rig.steps();
+        QVERIFY(rig.press("simpleColoursButton"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.plan.ready() && rig.settled(), 30'000);
+        QTRY_VERIFY(rig.shown("simpleColourPanel"));
+        QVERIFY(rig.shown("simplePlanPreview"));
+        QCOMPARE(rig.objects(), std::size_t{0});
+        // La feuille blanche ne compte plus dans la taille demandée ; une seule étape, annulable.
+        QCOMPARE(rig.steps(), steps + 1);
+        QVERIFY(rig.imageSpace.property("imageHeightMm").toDouble() <= height + 0.5);
+        QVERIFY(rig.imageSpace.imageWidthPx() < 130);
+        QCOMPARE(rig.plan.sewnCount(), 2);
+
+        const auto rankOf = [&](const QString& role) {
+            for (const auto& row : rig.plan.rows()) {
+                if (row.toMap().value(QStringLiteral("role")).toString() == role) {
+                    return row.toMap().value(QStringLiteral("rank")).toInt();
+                }
+            }
+            return -1;
+        };
+        const int first = rankOf(QStringLiteral("fill"));
+        QVERIFY(first >= 0);
+        rig.plan.setRole(first, QStringLiteral("omit"));
+        QCOMPARE(rig.plan.sewnCount(), 1);
+        QVERIFY(rig.press("simpleColoursBack"));
+        QTRY_VERIFY(rig.shown("simpleCreatePanel"));
+        QVERIFY(rig.press("simpleColoursButton")); // le choix est toujours là
+        QTRY_VERIFY(rig.shown("simpleColourPanel"));
+        QCOMPARE(rig.plan.sewnCount(), 1);
+
+        create(rig);
+        QCOMPARE(rig.steps(), steps + 2);
+        QCOMPARE(rig.threads.entries().size(), 1);
+        const auto design = rig.view.designSize();
+        QVERIFY(design.value(QStringLiteral("heightMm")).toDouble() > 0.0);
+        noWarnings(rig);
+    }
+
+    void coloursMergeSeparateAndHighlight() {
+        Rig rig;
+        open(rig);
+        openImage(rig);
+        QVERIFY(!rig.plan.prepare(QStringLiteral("standard")));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.plan.ready(), 30'000);
+        const int sewn = rig.plan.sewnCount();
+        QVERIFY(sewn >= 3);
+        const auto rank = [&](int i) {
+            return rig.plan.rows().at(i).toMap().value(QStringLiteral("rank")).toInt();
+        };
+        const int a = rank(0);
+        const int b = rank(1);
+        rig.plan.mergeInto(a, b);
+        QCOMPARE(rig.plan.sewnCount(), sewn - 1);
+        QCOMPARE(rig.plan.rows().size(), qsizetype{sewn} - 1);
+        rig.plan.mergeInto(b, a); // cible déjà réunie : refusé
+        QCOMPARE(rig.plan.sewnCount(), sewn - 1);
+        rig.plan.separate(a);
+        QCOMPARE(rig.plan.sewnCount(), sewn);
+        const int revision = rig.plan.revision();
+        rig.plan.setHighlighted(a);
+        QVERIFY(rig.plan.revision() > revision);
+        rig.plan.setHighlighted(99);
+        QCOMPARE(rig.plan.highlighted(), -1);
+        rig.plan.setColour(a, QStringLiteral("pas une couleur"));
+        QVERIFY(rig.plan.rows().at(0).toMap().value(QStringLiteral("hex")).toString() !=
+                QStringLiteral("#000000"));
+        // Déjà prêt : rien à recalculer. Une autre taille périme le plan.
+        QVERIFY(rig.plan.prepare(QStringLiteral("standard")));
+        QVERIFY(rig.imageSpace.setImageWidthMm(50.0).isEmpty());
+        QVERIFY(!rig.plan.ready());
+    }
+
     void recreatingAsksFirstAndKeepsTexts() {
         Rig rig;
         open(rig);
@@ -323,10 +419,10 @@ private slots:
         const auto revision = rig.session.revision();
         const auto steps = rig.steps();
         QVERIFY(rig.press("simpleCreateButton"));
-        QVERIFY(rig.regions.busy());
+        QVERIFY(rig.plan.busy() || rig.regions.busy());
         QVERIFY(rig.shown("simpleCreateProgress"));
         QVERIFY(rig.press("simpleCancelCreate"));
-        QTRY_VERIFY_WITH_TIMEOUT(!rig.regions.busy(), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.plan.busy() && !rig.regions.busy(), 30'000);
         QTest::qWait(100);
         QCOMPARE(rig.session.revision(), revision);
         QCOMPARE(rig.steps(), steps);

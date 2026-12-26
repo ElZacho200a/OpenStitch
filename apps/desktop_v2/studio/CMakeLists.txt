@@ -27,6 +27,7 @@ add_library(openstitch_studio_ui STATIC
     image_controller.cpp image_controller.hpp
     image_controller_palette.cpp
     region_controller.cpp region_controller.hpp
+    colour_plan_controller.cpp colour_plan_controller.hpp
     detail_zone_controller.cpp detail_zone_controller.hpp
     object_pick_controller.cpp object_pick_controller.hpp
     satin_controller.cpp satin_controller.hpp
@@ -125,7 +126,7 @@ list(APPEND studio_qml_files qml/spaces/simple/SimpleSpace.qml qml/spaces/simple
     qml/spaces/simple/SimpleCreatePanel.qml qml/spaces/simple/SimpleCreateAction.qml
     qml/spaces/simple/SimpleDesignPanel.qml qml/spaces/simple/SimpleShapeRow.qml
     qml/spaces/simple/SimpleSelectionPanel.qml qml/spaces/simple/SimpleHoopRow.qml
-    qml/spaces/simple/SimpleCutPanel.qml
+    qml/spaces/simple/SimpleCutPanel.qml qml/spaces/simple/SimpleColourPanel.qml
     qml/spaces/simple/SimplePlayer.qml)
 list(APPEND studio_qml_files qml/spaces/image/ImageOpStack.qml qml/spaces/image/CompareCurtain.qml
     qml/spaces/image/CropOverlay.qml qml/spaces/image/ImageToolOverlay.qml
@@ -206,11 +207,15 @@ endif()
 # commande copiée visait un fichier inexistant et le pont ne répondait jamais.
 if(TARGET openstitch-mcp)
     add_dependencies(openstitch_v2_studio openstitch-mcp)
+    # Windows : le dossier entier. vcpkg y a mis aussi les DLL dont dépendent les DLL (z, tiff,
+    # jpeg...), que TARGET_RUNTIME_DLLS ignore ; sans elles, le serveur installé ne démarre pas.
+    if(WIN32)
+        set(mcp_copy copy_directory_if_different "$<TARGET_FILE_DIR:openstitch-mcp>")
+    else()
+        set(mcp_copy copy_if_different "$<TARGET_FILE:openstitch-mcp>")
+    endif()
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            $<TARGET_RUNTIME_DLLS:openstitch-mcp> ${OPENSTITCH_MSVC_RUNTIME}
-            "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND_EXPAND_LISTS
+        COMMAND ${CMAKE_COMMAND} -E ${mcp_copy} "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")
 endif()

@@ -408,6 +408,16 @@ autodigitize::AutoOptions make_auto_options(const DigitizeSettings& s, Millimete
         opts.fill_inset = mm_to_um(*s.fill_inset_mm);
     }
     opts.island_max_delta_e = s.island_max_delta_e;
+    if (s.colour_plan) {
+        // Aplats nets sous les traits : ils se rejoignent, sans fil de liaison visible dessus.
+        opts.fill_hidden_underpath = false;
+        if (opts.fill_overlap.value == 0) {
+            opts.fill_overlap = Micrometers{400};
+        }
+        if (!s.min_region_mm2) {
+            opts.min_region_area_mm2 = 1.0;
+        }
+    }
     if (s.solid_block) {
         autodigitize::apply_solid_block(opts, s.solid_block_overlap_mm);
     }
@@ -475,6 +485,15 @@ Result<DigitizedObjects> digitize_objects(const DigitizeSource& source, IdGenera
             say(log, "Mode : stippling (" + std::to_string(s.stipple_points) + " points, graine " +
                          std::to_string(s.stipple_seed) + ")");
             return autodigitize::auto_digitize_stipple(*source.image, ids, so, &sm);
+        }
+        if (!contours && s.colour_plan) {
+            autodigitize::ColourPlanMetrics pm;
+            auto planned = autodigitize::auto_digitize_colour_plan(*source.segmentation, ids, opts,
+                                                                   s.colour_choices, &pm);
+            say(log, "Plan de couleurs : " + std::to_string(pm.satin_strokes) +
+                         " trait(s) en satin, " + std::to_string(pm.running_strokes) +
+                         " en point droit");
+            return planned;
         }
         if (!contours && s.dark_lines) {
             autodigitize::LineLayerOptions lo;

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 
 #include "openstitch/core/error.hpp"
@@ -87,5 +89,9 @@ struct ColorCompanionExport {
 // `path` (minuscule, sans le point).
 [[nodiscard]] Result<document::ImportedDesign>
 import_machine_file(const std::filesystem::path& path, std::string format_id = {});
+
+// Même lecture depuis les octets du fichier, sans fichier compagnon de couleurs.
+[[nodiscard]] Result<document::ImportedDesign>
+import_machine_bytes(std::span<const std::uint8_t> bytes, const std::string& format_id);
 
 } // namespace openstitch::project_io

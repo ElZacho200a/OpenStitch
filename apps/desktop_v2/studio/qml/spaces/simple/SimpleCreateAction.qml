@@ -4,22 +4,44 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import "../.."
 
-// Mode Simple : « Créer la broderie » en un clic, confirmation avant tout remplacement, attente et
-// annulation. Le calcul est celui de l'Expert (RegionController) : une seule étape d'annulation.
+// Mode Simple : passer aux couleurs, ou « Créer la broderie » en un clic avec les choix proposés ;
+// confirmation avant tout remplacement, attente et annulation. Le calcul est celui de l'Expert (RegionController) : une seule étape d'annulation.
 ColumnLayout {
     id: action
     objectName: "simpleCreateAction"
     required property var space
     spacing: 8
 
+    readonly property bool waiting: space.working || space.confirmCreate
+
+    StudioButton {
+        objectName: "simpleColoursButton"
+        Layout.fillWidth: true
+        implicitHeight: Math.round(Theme.controlHeight * 1.2)
+        visible: !action.waiting && !action.space.showColours && !action.space.layered
+        text: qsTr("Choisir les couleurs")
+        iconName: "thread"
+        emphasized: true
+        enabled: action.space.canCreate
+        tooltip: qsTr("Réduit l'image à quelques fils ; vous décidez de ce qui est rempli, dessiné ou laissé au tissu")
+        disabledReason: qsTr("L'image est en cours de préparation")
+        onClicked: action.space.chooseColours()
+    }
+    StudioButton {
+        objectName: "simpleColoursBack"
+        Layout.fillWidth: true
+        visible: !action.waiting && action.space.showColours
+        text: qsTr("Retour à la taille")
+        onClicked: action.space.colourStep = false
+    }
     StudioButton {
         objectName: "simpleCreateButton"
         Layout.fillWidth: true
         implicitHeight: Math.round(Theme.controlHeight * 1.2)
-        visible: !action.space.working && !action.space.confirmCreate
+        visible: !action.waiting
         text: action.space.hasEmbroidery ? qsTr("Recréer la broderie") : qsTr("Créer la broderie")
         iconName: "stitches"
-        emphasized: true
+        emphasized: action.space.showColours || action.space.layered
         enabled: action.space.canCreate
         tooltip: qsTr("Découpe l'image en zones de couleur, puis calcule les points de chaque zone")
         disabledReason: qsTr("L'image est en cours de préparation")
@@ -74,7 +96,7 @@ ColumnLayout {
         StudioLabel {
             Layout.fillWidth: true
             tone: "foreground"
-            text: qsTr("Création de la broderie…")
+            text: action.space.createdHere ? qsTr("Création de la broderie…") : qsTr("Lecture des couleurs…")
         }
         StudioButton {
             objectName: "simpleCancelCreate"

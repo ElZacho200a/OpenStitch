@@ -5,6 +5,7 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QPainterPathStroker>
 #include <QPen>
 #include <QTransform>
 #include <QtGui/private/qtriangulator_p.h>
@@ -12,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <utility>
+#include <variant>
 
 #include "display_filters.hpp"
 
@@ -71,10 +73,37 @@ StudioVertex premultiplied(QPointF p, const QColor& color, int alpha) {
 // découpe les courbes à environ une unité près, soit bien sous le pixel au zoom maximal.
 constexpr double kUnitsPerMm = 100.0;
 
-// Remplissage pair-impair (trous compris) en triangles.
-void appendFill(std::vector<StudioVertex>& out, const VectorShape& shape) {
-    const QTriangleSet set =
-        qTriangulate(shape.path, QTransform::fromScale(kUnitsPerMm, kUnitsPerMm));
+// Trait sans largeur connue : un fil.
+constexpr double kThreadMm = 0.4;
+
+// Bande de `width` mm autour du tracé, bouts et angles ronds.
+QPainterPath bandAlong(const QPainterPath& line, double width) {
+    QPainterPathStroker stroker;
+    stroker.setWidth(width * kUnitsPerMm);
+    stroker.setCapStyle(Qt::RoundCap);
+    stroker.setJoinStyle(Qt::RoundJoin);
+    const auto up = QTransform::fromScale(kUnitsPerMm, kUnitsPerMm);
+    const auto down = QTransform::fromScale(1.0 / kUnitsPerMm, 1.0 / kUnitsPerMm);
+    auto band = down.map(stroker.createStroke(up.map(line)));
+    band.setFillRule(Qt::WindingFill);
+    return band;
+}
+
+double meanRungMm(const document::SatinParams& satin) {
+    double sum = 0.0;
+    for (const auto& rung : satin.rungs) {
+        sum += std::hypot(rung.b.x.value - rung.a.x.value, rung.b.y.value - rung.a.y.value);
+    }
+    return satin.rungs.empty() ? 0.0 : sum / static_cast<double>(satin.rungs.size()) / 1000.0;
+}
+
+// Remplissage (trous compris) en triangles, selon la règle du chemin.
+void appendFill(std::vector<StudioVertex>& out, const VectorShape& shape,
+                const QPainterPath& path) {
+    if (path.isEmpty()) {
+        return;
+    }
+    const QTriangleSet set = qTriangulate(path, QTransform::fromScale(kUnitsPerMm, kUnitsPerMm));
     const auto& v = set.vertices;
     const int count = set.indices.size();
     const bool wide = set.indices.type() == QVertexIndexVector::UnsignedInt;
@@ -163,7 +192,46 @@ std::vector<document::VectorObject> VectorLayer::displayedShapes(const document:
 }
 
 std::shared_ptr<const VectorLayer> VectorLayer::build(const document::Project& project) {
-    return build(displayedShapes(project));
+    return build(displayedShapes(project), {}, nullptr, sewnLineWidths(project));
+}
+
+std::vector<double> VectorLayer::sewnLineWidths(const document::Project& project) {
+    std::map<std::uint64_t, std::size_t> rank;
+    for (std::size_t i = 0; i < project.vector_objects.size(); ++i) {
+        rank.emplace(project.vector_objects[i].id.value, i);
+    }
+    std::vector<double> widths(project.vector_objects.size(), 0.0);
+    std::vector<char> filled(project.vector_objects.size(), 0);
+    for (const auto& sewn : project.embroidery_objects) {
+        const auto found = rank.find(sewn.source_vector.value);
+        if (found == rank.end()) {
+            continue;
+        }
+        const std::size_t i = found->second;
+        const auto& paths = project.vector_objects[i].paths;
+        const bool open =
+            std::ranges::none_of(paths, [](const auto& set) { return set.outer.closed; });
+        double width = 0.0;
+        if (std::holds_alternative<document::RunningStitchParams>(sewn.params)) {
+            width = kThreadMm;
+        } else if (const auto* satin = std::get_if<document::SatinParams>(&sewn.params)) {
+            // Une colonne qui boucle suit la ligne ; sinon le tracé fermé est le bord du satin.
+            const auto& rail = satin->rail_a.nodes;
+            const bool loops =
+                satin->border || (rail.size() > 2 && rail.front().pos == rail.back().pos);
+            if (open || (loops && paths.size() == 1 && paths.front().holes.empty())) {
+                width = std::max(kThreadMm, meanRungMm(*satin));
+            }
+        }
+        widths[i] = std::max(widths[i], width);
+        filled[i] = filled[i] != 0 || width <= 0.0 ? 1 : 0;
+    }
+    for (std::size_t i = 0; i < widths.size(); ++i) {
+        if (filled[i] != 0) {
+            widths[i] = 0.0;
+        }
+    }
+    return widths;
 }
 
 std::shared_ptr<const VectorLayer>
@@ -173,7 +241,8 @@ VectorLayer::build(const std::vector<document::VectorObject>& shapes) {
 
 std::shared_ptr<const VectorLayer>
 VectorLayer::build(const std::vector<document::VectorObject>& shapes,
-                   const std::vector<std::uint64_t>& keys, const VectorLayer* previous) {
+                   const std::vector<std::uint64_t>& keys, const VectorLayer* previous,
+                   const std::vector<double>& lineWidthsMm) {
     auto layer = std::make_shared<VectorLayer>();
     const bool keyed = keys.size() == shapes.size();
     // Formes déjà triangulées, par clé (std::map : ordre déterministe, aucune fuite d'ordre).
@@ -205,19 +274,33 @@ VectorLayer::build(const std::vector<document::VectorObject>& shapes,
         shape.color = QColor(object.rgb[0], object.rgb[1], object.rgb[2]);
         shape.locked = object.locked;
         shape.path.setFillRule(Qt::OddEvenFill);
+        shape.surface.setFillRule(Qt::OddEvenFill);
+        const double sewn = index < lineWidthsMm.size() ? lineWidthsMm[index] : 0.0;
+        QPainterPath lines;
+        const auto append = [&](const geometry::Path& path) {
+            QPainterPath one;
+            appendPath(one, path, shape.nodes);
+            shape.path.addPath(one);
+            (path.closed && sewn <= 0.0 ? shape.surface : lines).addPath(one);
+        };
         for (const auto& set : object.paths) {
-            appendPath(shape.path, set.outer, shape.nodes);
+            append(set.outer);
             for (const auto& hole : set.holes) {
-                appendPath(shape.path, hole, shape.nodes);
+                append(hole);
             }
         }
         if (shape.path.isEmpty()) {
             continue;
         }
         shape.bounds = shape.path.boundingRect();
+        if (!lines.isEmpty()) {
+            shape.band = bandAlong(lines, sewn > 0.0 ? sewn : kThreadMm);
+            shape.bounds = shape.bounds.united(shape.band.boundingRect());
+        }
         all = all.isNull() ? shape.bounds : all.united(shape.bounds);
         shape.key = keyed ? keys[index] : 0;
-        appendFill(shape.geometry, shape);
+        appendFill(shape.geometry, shape, shape.surface);
+        appendFill(shape.geometry, shape, shape.band);
         appendOutline(shape.geometry, shape);
         layer->shapes_.push_back(std::move(shape));
     }
@@ -267,11 +350,11 @@ void VectorLayer::rasterize() const {
     for (const auto& shape : shapes_) {
         QColor fill = shape.color;
         fill.setAlpha(fillAlpha(shape));
-        painter.setBrush(fill);
+        painter.fillPath(shape.surface, fill);
+        painter.fillPath(shape.band, fill);
         QPen outline(shape.color.darker(160), kOutlineMm);
         outline.setStyle(dashedOutline(shape) ? Qt::DashLine : Qt::SolidLine);
-        painter.setPen(outline);
-        painter.drawPath(shape.path);
+        painter.strokePath(shape.path, outline);
     }
     painter.end();
     image_.image = std::move(image);
@@ -289,7 +372,7 @@ std::optional<std::uint64_t> VectorLayer::pick(double x, double y, double tolera
                                .contains(p)) {
             continue;
         }
-        if (it->path.contains(p)) {
+        if (it->surface.contains(p) || it->band.contains(p)) {
             return it->id;
         }
         for (const auto& node : it->nodes) {
@@ -313,6 +396,18 @@ std::optional<std::uint64_t> VectorLayer::pick(double x, double y, double tolera
                 if (std::hypot(q.x() - x, q.y() - y) <= toleranceMm) {
                     return it->id;
                 }
+            }
+        }
+    }
+    // Rien de peint sous le pointeur : l'intérieur d'un contour fermé cousu au trait (un cercle)
+    // le désigne encore.
+    for (auto it = shapes_.rbegin(); it != shapes_.rend(); ++it) {
+        if (it->locked || it->band.isEmpty()) {
+            continue;
+        }
+        for (const QPolygonF& poly : it->path.toSubpathPolygons()) {
+            if (poly.isClosed() && poly.containsPoint(p, Qt::OddEvenFill)) {
+                return it->id;
             }
         }
     }

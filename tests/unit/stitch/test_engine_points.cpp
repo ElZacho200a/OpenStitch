@@ -885,6 +885,57 @@ TEST_CASE("bordure : coins vifs contre arrondis sur un carre") {
     }
 }
 
+TEST_CASE("bordure : anneau ferme, les quatre cotes du carre sont cousus") {
+    const auto square = rect_at(0, 0, 20'000, 20'000);
+    for (const auto corner : {document::BorderCorner::Sharp, document::BorderCorner::Round}) {
+        document::BorderSatinSpec spec;
+        spec.width = Micrometers{3'000};
+        spec.corner = corner;
+        const auto params = border_satin_from_path(square, spec, Micrometers{400},
+                                                   ring_left_is_inside(square, false));
+        REQUIRE(params.has_value());
+        const auto seq = generate_sequence(satin_project(*params));
+        REQUIRE(seq.has_value());
+        const auto bars = top_bars(*seq);
+        // Tous les 1 mm du contour, un fil passe a moins de 0,6 mm.
+        for (int i = 0; i < 80; ++i) {
+            const int t = i % 20 * 1'000;
+            const Vec2um at = i < 20   ? um(t, 0)
+                              : i < 40 ? um(20'000, t)
+                              : i < 60 ? um(20'000 - t, 20'000)
+                                       : um(0, 20'000 - t);
+            double nearest = 1e9;
+            for (const Bar& b : bars) {
+                nearest = std::min(nearest, dist_to_polyline({b.a, b.b}, false, at));
+            }
+            INFO("contour " << i << " mm");
+            CHECK(nearest < 600.0);
+        }
+    }
+}
+
+TEST_CASE("bordure : un trace qui fait demi-tour reste pres de sa ligne") {
+    for (const std::int32_t drift : {0, 1, 40, 300}) {
+        geometry::Path hairpin;
+        hairpin.closed = false;
+        hairpin.nodes = {node(0, 0), node(10'000, 0), node(2'000, drift), node(2'000, 6'000)};
+        for (const auto corner : {document::BorderCorner::Sharp, document::BorderCorner::Round}) {
+            document::BorderSatinSpec spec;
+            spec.width = Micrometers{2'000};
+            spec.corner = corner;
+            const auto params = border_satin_from_path(hairpin, spec);
+            REQUIRE(params.has_value());
+            for (const auto& rung : params->rungs) {
+                for (const Vec2um p : {rung.a, rung.b}) {
+                    CHECK(p.x.value > -3'100);
+                    CHECK(p.x.value < 13'100);
+                    CHECK(std::abs(p.y.value) < 9'100);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("bordure : trace en S ouvert, regulier sans croisement") {
     geometry::Path s;
     s.closed = false;

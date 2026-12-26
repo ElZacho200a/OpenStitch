@@ -1196,6 +1196,8 @@ void ToolController::rebuild() {
             item.kind = path.closed ? ToolOverlayItem::Kind::Ghost : ToolOverlayItem::Kind::Line;
             for (const auto& point : geometry::flatten(path, Micrometers{100}).points)
                 item.points.push_back({point.x.value / 1000.0, -point.y.value / 1000.0});
+            if (path.closed && !item.points.empty())
+                item.points.push_back(item.points.front());
             if (!item.points.empty())
                 overlay_.push_back(std::move(item));
         };
@@ -1280,7 +1282,13 @@ void ToolController::rebuild() {
             }
         }
         for (const auto& outline : preview ? *preview : view_->outlines) {
-            line(preview ? ToolOverlayItem::Kind::Ghost : ToolOverlayItem::Kind::Closed, outline);
+            // Un contour fermé répète déjà son premier point ; un trait ouvert ne se referme pas.
+            const bool closed = outline.size() > 2 && outline.front().x == outline.back().x &&
+                                outline.front().y == outline.back().y;
+            line(preview  ? ToolOverlayItem::Kind::Ghost
+                 : closed ? ToolOverlayItem::Kind::Closed
+                          : ToolOverlayItem::Kind::Line,
+                 outline);
         }
         ToolOverlayItem nodes;
         nodes.kind = ToolOverlayItem::Kind::Point;

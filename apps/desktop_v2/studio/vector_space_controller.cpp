@@ -38,11 +38,12 @@ project_ops::RevectorizePlan revectorize(const document::Project& project, doubl
 
 // One key per vector in painter order. semantic_geometry_fingerprint is translation
 // invariant, so include the absolute first node as well. The UI-only signature also
-// captures every field consumed by VectorLayer::build (not stitch parameters).
+// captures every field consumed by VectorLayer::build (of the stitches, only the line width).
 std::vector<std::uint64_t> vectorVisualKeys(const document::Project& project) {
     std::vector<std::uint64_t> keys;
     keys.reserve(project.vector_objects.size());
     const auto hidden = shapesHiddenByDisplay(project);
+    const auto widths = VectorLayer::sewnLineWidths(project);
     for (std::size_t index = 0; index < project.vector_objects.size(); ++index) {
         const auto& object = project.vector_objects[index];
         std::uint64_t key = 14695981039346656037ULL;
@@ -55,6 +56,7 @@ std::vector<std::uint64_t> vectorVisualKeys(const document::Project& project) {
         mix(object.id.value);
         mix(object.visible && !hidden[index] ? 1 : 0);
         mix(object.locked ? 1 : 0);
+        mix(static_cast<std::uint64_t>(widths[index] * 1000.0 + 0.5));
         mix(object.source_region ? object.source_region->value : 0);
         for (const auto color : object.rgb) {
             mix(color);
@@ -200,19 +202,20 @@ void VectorSpaceController::startAsyncBuild(std::vector<std::uint64_t> keys) {
     // Copie immuable des seules formes : le worker ne touche jamais au document vivant.
     auto shapes = std::make_shared<const std::vector<document::VectorObject>>(
         VectorLayer::displayedShapes(studio_.session().project()));
+    auto widths = VectorLayer::sewnLineWidths(studio_.session().project());
     // Le GPU dessine les triangles ; seul le backend logiciel (ou un canevas pas encore affiché)
     // a besoin de l'image.
     const bool software = !canvas_ || !canvas_->rhiBackend();
     tasks_.submit<std::shared_ptr<const VectorLayer>>(
         "studio.vector-layer",
-        [shapes, software, workerKeys = pendingVisualKeys_,
+        [shapes, widths = std::move(widths), software, workerKeys = pendingVisualKeys_,
          previous = layer_](const TaskContext& task) -> Result<std::shared_ptr<const VectorLayer>> {
             if (task.cancelled()) {
                 return cancelled_error();
             }
             // Incrémental : seules les formes modifiées sont retriangulées (un déplacement ne
             // retriangule plus les centaines de formes du motif).
-            auto layer = VectorLayer::build(*shapes, workerKeys, previous.get());
+            auto layer = VectorLayer::build(*shapes, workerKeys, previous.get(), widths);
             if (software) {
                 (void)layer->image(); // backend logiciel : rastériser ici, pas pendant la synchro
             }

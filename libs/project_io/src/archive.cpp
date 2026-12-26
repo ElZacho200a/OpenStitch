@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include "openstitch/core/input_limits.hpp"
 
@@ -55,21 +56,19 @@ Result<void> write_zip(const std::filesystem::path& path,
     return {};
 }
 
-Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path) {
-    void* reader = mz_zip_reader_create();
-    if (reader == nullptr) {
-        return fail(ErrorCategory::Internal, "Impossible d'initialiser la lecture ZIP");
-    }
-    struct ReaderGuard {
-        void* r;
-        ~ReaderGuard() { mz_zip_reader_delete(&r); }
-    } guard{reader};
+namespace {
 
-    if (mz_zip_reader_open_file(reader, path_utf8(path).c_str()) != MZ_OK) {
-        return fail(ErrorCategory::InvalidFile,
-                    "Fichier projet illisible ou introuvable : " + path_utf8(path));
-    }
+struct Reader {
+    void* handle{mz_zip_reader_create()};
+    Reader() = default;
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+    ~Reader() { mz_zip_reader_delete(&handle); }
+};
 
+// Entrées d'une archive ouverte ; `only` non nul : cette seule entrée est décompressée.
+Result<std::map<std::string, Blob>> read_entries(void* reader, const std::string* only,
+                                                 std::int64_t max_bytes) {
     // Passe 1 (HP-QA-013) : valide TOUS les en-têtes (nombre, tailles annoncées, total, doublons)
     // avant de décompresser ou d'allouer quoi que ce soit.
     std::map<std::string, std::int64_t> declared;
@@ -100,6 +99,11 @@ Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path) 
                     std::to_string(limits::kMaxZipEntryBytes / (1024 * 1024)) + " Mio)",
                 "Archive corrompue ou malveillante (bombe de décompression) : "
                 "restaurez une sauvegarde du projet.");
+        }
+        if (only != nullptr && name == *only && size > max_bytes) {
+            return fail_coded(ErrorCategory::InvalidFile, limits::code::kZipEntryTooLarge,
+                              "Entrée « " + name + " » trop grande pour cet usage",
+                              "Ouvrez le projet dans OpenStitch Studio.");
         }
         totalBytes += size;
         if (totalBytes > limits::kMaxZipTotalBytes) {
@@ -134,6 +138,10 @@ Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path) 
             return fail(ErrorCategory::InvalidFile, "Entrée ZIP corrompue");
         }
         const std::string name = info->filename;
+        if (only != nullptr && name != *only) {
+            err = mz_zip_reader_goto_next_entry(reader);
+            continue;
+        }
         const auto size = static_cast<std::size_t>(declared.at(name));
         Blob blob;
         if (mz_zip_reader_entry_open(reader) != MZ_OK) {
@@ -160,6 +168,35 @@ Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path) 
         return fail(ErrorCategory::InvalidFile, "Archive projet corrompue");
     }
     return entries;
+}
+
+} // namespace
+
+Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path) {
+    const Reader reader;
+    if (reader.handle == nullptr) {
+        return fail(ErrorCategory::Internal, "Impossible d'initialiser la lecture ZIP");
+    }
+    if (mz_zip_reader_open_file(reader.handle, path_utf8(path).c_str()) != MZ_OK) {
+        return fail(ErrorCategory::InvalidFile,
+                    "Fichier projet illisible ou introuvable : " + path_utf8(path));
+    }
+    return read_entries(reader.handle, nullptr, limits::kMaxZipEntryBytes);
+}
+
+Result<std::map<std::string, Blob>> read_zip_entry(std::span<const std::uint8_t> archive,
+                                                   const std::string& name,
+                                                   std::int64_t max_bytes) {
+    const Reader reader;
+    if (reader.handle == nullptr) {
+        return fail(ErrorCategory::Internal, "Impossible d'initialiser la lecture ZIP");
+    }
+    if (archive.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()) ||
+        mz_zip_reader_open_buffer(reader.handle, archive.data(),
+                                  static_cast<std::int32_t>(archive.size()), 0) != MZ_OK) {
+        return fail(ErrorCategory::InvalidFile, "Archive projet illisible");
+    }
+    return read_entries(reader.handle, &name, max_bytes);
 }
 
 } // namespace openstitch::project_io::detail

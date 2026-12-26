@@ -73,6 +73,7 @@ openstitch_apply_build_opt(openstitch_geometry openstitch_stitch_generation open
 add_subdirectory(apps/cli)
 add_subdirectory(apps/mcp)
 add_subdirectory(apps/companion)
+add_subdirectory(apps/shell_thumbnails)
 add_subdirectory(apps/desktop_v2)
 
 if(OPENSTITCH_BUILD_DESKTOP AND OPENSTITCH_BUILD_LEGACY_V1)

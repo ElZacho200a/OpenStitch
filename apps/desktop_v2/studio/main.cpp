@@ -24,6 +24,7 @@
 #include "analysis_controller.hpp"
 #include "applique_controller.hpp"
 #include "boundary_blend_controller.hpp"
+#include "colour_plan_controller.hpp"
 #include "companion_controller.hpp"
 #include "detail_zone_controller.hpp"
 #include "digitize_gestures.hpp"
@@ -107,7 +108,7 @@ int main(int argc, char** argv) {
              "virgules : vue, fils, analyse, satin, fondu, points, tirage, applique, corriger, "
              "script, script-apercu (tout sélectionner puis aperçu du script), "
              "inspecteur, preferences, fiche (fiche de production), avances, recherche:<texte>, "
-             "simple (mode Simple), "
+             "simple (mode Simple), simple-couleurs (étape des couleurs), "
              "simple-creer (puis création depuis l'image), simple-image, simple-confirmer, "
              "simple-lecture, simple-texte, simple-prenom, simple-forme, simple-reduire, "
              "simple-tout, simple-couper ; un seul panneau à la fois "
@@ -197,6 +198,7 @@ int main(int argc, char** argv) {
     DetailZoneController lineworkZones(controller, imageTools,
                                        openstitch::document::MaskKind::Linework);
     ImageSpaceController imageSpace(controller, imageTools);
+    ColourPlanController colourPlan(controller, imageTools, imageSpace);
     SegmentationSpaceController segmentationSpace(controller, imageTools, regionTools);
     SatinController satin(controller);
     FadeController fade(controller);
@@ -255,6 +257,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("imageTools"), &imageTools);
     engine.rootContext()->setContextProperty(QStringLiteral("imageSpace"), &imageSpace);
     engine.rootContext()->setContextProperty(QStringLiteral("regionTools"), &regionTools);
+    engine.rootContext()->setContextProperty(QStringLiteral("colourPlan"), &colourPlan);
     engine.rootContext()->setContextProperty(QStringLiteral("detailZones"), &detailZones);
     engine.rootContext()->setContextProperty(QStringLiteral("objectPicker"), &objectPicker);
     engine.rootContext()->setContextProperty(QStringLiteral("lineworkZones"), &lineworkZones);
@@ -314,14 +317,14 @@ int main(int argc, char** argv) {
                 QObject::connect(
                     steps, &QTimer::timeout, &app,
                     [window, steps, name, &controller, &files, &imageTools, &regionTools,
-                     &recipeSimpleDone, rank = recipeSimpleQueued++, calm = 0,
+                     &colourPlan, &recipeSimpleDone, rank = recipeSimpleQueued++, calm = 0,
                      started = false]() mutable {
                         if (rank != recipeSimpleDone) {
                             return;
                         }
                         auto* space = window->findChild<QObject*>(QStringLiteral("simpleSpace"));
                         if (space == nullptr || controller.busy() || files.busy() ||
-                            imageTools.busy() || regionTools.busy()) {
+                            imageTools.busy() || regionTools.busy() || colourPlan.busy()) {
                             calm = 0;
                             return;
                         }
@@ -334,6 +337,10 @@ int main(int argc, char** argv) {
                             QMetaObject::invokeMethod(space, "attachView");
                             if (name == QStringLiteral("simple-creer")) {
                                 QMetaObject::invokeMethod(space, "create");
+                            } else if (name == QStringLiteral("simple-couleurs")) {
+                                space->setProperty("requestedView", QStringLiteral("source"));
+                                QMetaObject::invokeMethod(space, "chooseColours",
+                                                          Q_ARG(QVariant, 0));
                             } else if (name == QStringLiteral("simple-image")) {
                                 space->setProperty("requestedView", QStringLiteral("source"));
                             } else if (name == QStringLiteral("simple-confirmer")) {

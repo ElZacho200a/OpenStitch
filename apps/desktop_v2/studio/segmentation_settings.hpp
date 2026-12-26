@@ -136,6 +136,24 @@ objectDigitizeSettingsFrom(const QVariantMap& map) {
         digitize.curve_tolerance_px =
             map.value(QLatin1String("curve_tolerance_px"), 1.5).toDouble();
     }
+    // Plan de couleurs du mode Simple (UX-NOVICE-02), voir `ColourPlanController::settings`.
+    digitize.colour_plan = map.value(QLatin1String("colour_plan"), false).toBool();
+    for (const auto& item : map.value(QLatin1String("colour_choices")).toList()) {
+        const auto entry = item.toMap();
+        const auto rgbOf = [&entry](const char* key) {
+            return segmentation::parse_hex_color(
+                entry.value(QLatin1String(key)).toString().toStdString());
+        };
+        if (const auto rgb = rgbOf("rgb")) {
+            digitize.colour_choices.push_back(
+                {*rgb,
+                 static_cast<autodigitize::ColourScope>(
+                     std::clamp(entry.value(QLatin1String("scope")).toInt(), 0, 2)),
+                 static_cast<autodigitize::ColourRole>(
+                     std::clamp(entry.value(QLatin1String("role")).toInt(), 0, 2)),
+                 rgbOf("becomes")});
+        }
+    }
     digitize.satin_bands = map.value(QLatin1String("satin_bands"), false).toBool();
     // « Meilleur satin » n'existe qu'avec le satin : jamais transmis seul.
     digitize.satin_compare =

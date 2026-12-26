@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,5 +29,11 @@ inline std::string path_utf8(const std::filesystem::path& path) {
 
 // Lit toutes les entrées d'un ZIP.
 [[nodiscard]] Result<std::map<std::string, Blob>> read_zip(const std::filesystem::path& path);
+
+// Lit la seule entrée `name` d'un ZIP tenu en mémoire (absente du résultat si l'archive ne l'a
+// pas). Mêmes contrôles d'en-têtes que ci-dessus ; refuse une entrée de plus de `max_bytes`.
+[[nodiscard]] Result<std::map<std::string, Blob>>
+read_zip_entry(std::span<const std::uint8_t> archive, const std::string& name,
+               std::int64_t max_bytes);
 
 } // namespace openstitch::project_io::detail
