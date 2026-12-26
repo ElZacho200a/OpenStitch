@@ -211,6 +211,7 @@ Item {
     }
     FileDialog {
         id: imageDialog
+        objectName: "importImagesDialog"
         title: qsTr("Importer des images en calques")
         fileMode: FileDialog.OpenFiles
         nameFilters: [qsTr("Image ou OpenRaster (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.ora)")]

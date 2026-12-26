@@ -79,7 +79,9 @@ public:
     Q_INVOKABLE void openPath(const QString& path);
     Q_INVOKABLE void openUrl(const QUrl& url);
     // Glisser-déposer : traite le premier fichier local de la liste.
-    Q_INVOKABLE void openDropped(const QVariantList& urls);
+    // `QList<QUrl>` et non `QVariantList` : Qt vide les adresses d'une liste typée (celle d'une
+    // boîte de fichiers ou d'un dépôt) quand il la convertit en `QVariantList`.
+    Q_INVOKABLE void openDropped(const QList<QUrl>& urls);
     // Fermeture de la fenêtre : vrai si on peut quitter immédiatement ; sinon la boîte s'ouvre et
     // quitApproved() sera émis après « Enregistrer » ou « Ignorer ».
     Q_INVOKABLE bool requestQuit();
@@ -93,7 +95,7 @@ public:
     // --- Imports ----------------------------------------------------------------------------
     Q_INVOKABLE [[nodiscard]] QVariantMap imageImportDefaults() const;
     Q_INVOKABLE void importImage(const QString& path, const QVariantMap& options);
-    Q_INVOKABLE void importImageLayers(const QVariantList& urls);
+    Q_INVOKABLE void importImageLayers(const QList<QUrl>& urls);
     Q_INVOKABLE void importVector(const QString& path, const QString& stitchType = {});
     // CX08 : insère un projet .osp ou une broderie machine dans le projet ouvert. L'aperçu lit le
     // fichier sans rien modifier (ok, message, machine, shapes, embroideries, texts, stitches,

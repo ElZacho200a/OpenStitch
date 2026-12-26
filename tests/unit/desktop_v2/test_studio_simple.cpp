@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlError>
 #include <QQuickItem>
@@ -17,6 +18,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <memory>
 
 #include "action_controller.hpp"
 #include "edit_controller.hpp"
@@ -224,6 +226,42 @@ private slots:
         QTRY_VERIFY(rig.settled());
         QCOMPARE(rig.objects(), std::size_t{0});
         QTRY_VERIFY(rig.shown("simpleCreateButton")); // retour à l'image, prêt à recommencer
+        noWarnings(rig);
+    }
+
+    // Par la boîte de fichiers et par la liste typée d'un dépôt, comme dans l'application : Qt
+    // vidait les adresses en route (« Image locale non prise en charge : »).
+    void imagePickedInTheDialogBecomesEmbroidery() {
+        Rig rig;
+        open(rig);
+        const auto picked =
+            QUrl::fromLocalFile(writeBlocks(rig.dir.path(), QStringLiteral("mon été.png")));
+        auto* dialog = rig.window->findChild<QObject*>(QStringLiteral("importImagesDialog"));
+        QVERIFY(dialog != nullptr);
+        QVERIFY(dialog->setProperty("selectedFile", picked));
+        QCOMPARE(dialog->property("selectedFiles").value<QList<QUrl>>(), QList<QUrl>{picked});
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accepted"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.imageSpace.hasImage() && rig.settled(), 20'000);
+        QVERIFY2(!rig.files.messageIsError(), qPrintable(rig.files.message()));
+        QTRY_VERIFY(rig.shown("simpleCreateButton"));
+        create(rig);
+        QCOMPARE(rig.objects(), std::size_t{4});
+        noWarnings(rig);
+    }
+
+    void droppedImageOpens() {
+        Rig rig;
+        open(rig);
+        QQmlComponent component(&rig.engine);
+        component.setData("import QtQuick\nQtObject { property list<url> urls\n"
+                          "function drop(u) { urls = [u]; files.openDropped(urls) } }",
+                          QUrl());
+        const std::unique_ptr<QObject> source(component.create(rig.engine.rootContext()));
+        QVERIFY2(source != nullptr, qPrintable(component.errorString()));
+        const QVariant picked = QUrl::fromLocalFile(writeBlocks(rig.dir.path()));
+        QVERIFY(QMetaObject::invokeMethod(source.get(), "drop", Q_ARG(QVariant, picked)));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.imageSpace.hasImage() && rig.settled(), 20'000);
+        QTRY_VERIFY(rig.shown("simpleCreateButton"));
         noWarnings(rig);
     }
 

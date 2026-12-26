@@ -514,17 +514,15 @@ void FileController::openUrl(const QUrl& url) {
     openPath(url.toLocalFile());
 }
 
-void FileController::openDropped(const QVariantList& urls) {
-    if (urls.size() > 1 && std::ranges::all_of(urls, [](const auto& value) {
-            const auto url = value.toUrl();
+void FileController::openDropped(const QList<QUrl>& urls) {
+    if (urls.size() > 1 && std::ranges::all_of(urls, [](const QUrl& url) {
             const auto suffix = lowerSuffix(url.toLocalFile());
             return url.isLocalFile() && (isImageSuffix(suffix) || suffix == QLatin1String("ora"));
         })) {
         importImageLayers(urls);
         return;
     }
-    for (const auto& value : urls) {
-        const QUrl url = value.toUrl();
+    for (const auto& url : urls) {
         if (url.isLocalFile()) {
             openPath(url.toLocalFile());
             return;
@@ -651,13 +649,12 @@ Millimeters fitImageScale(Millimeters scale, const image::Image& image,
 }
 } // namespace
 
-void FileController::importImageLayers(const QVariantList& urls) {
+void FileController::importImageLayers(const QList<QUrl>& urls) {
     if (urls.empty()) {
         return;
     }
     std::vector<std::pair<std::filesystem::path, std::string>> files;
-    for (const auto& value : urls) {
-        const auto url = value.toUrl();
+    for (const auto& url : urls) {
         const QFileInfo info(url.toLocalFile());
         const auto suffix = info.suffix().toLower();
         if (!url.isLocalFile() || !info.isFile() ||
