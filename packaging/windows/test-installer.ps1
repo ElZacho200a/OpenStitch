@@ -112,7 +112,8 @@ function Test-Thumbnail([string]$Source, [string]$Name) {
 }
 function Test-Thumbnails([string]$Suffix) {
     # COM ignore les classes de HKCU dans un processus eleve : l'essai les copie alors dans HKLM.
-    # L'Explorateur, jamais eleve, lit directement celles de l'installateur.
+    # Un Explorateur ordinaire n'est pas eleve et lit celles de l'installateur (verifie avec un compte
+    # standard). Dans Windows Sandbox, l'UAC est coupe : l'Explorateur y est eleve et sans vignette.
     $identity = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
     $elevated = $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $machine = "HKLM:\Software\Classes\CLSID\$clsid"

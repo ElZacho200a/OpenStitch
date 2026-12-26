@@ -53,6 +53,8 @@ dessin brodé à la place de l'icône pour les projets `.osp` et les fichiers `.
   ensuite en mémoire. Un fichier illisible, ou un projet sans broderie, garde son icône.
 - Si aucune vignette n'apparaît, décochez *Toujours afficher des icônes, jamais des miniatures* dans
   les options de l'Explorateur. Le ZIP n'installe pas les vignettes.
+- Si le contrôle de compte d'utilisateur (UAC) de Windows est désactivé, comme dans Windows Sandbox,
+  Windows ignore les vignettes installées pour un seul utilisateur : les fichiers gardent leur icône.
 
 ### Client CLI Linux x86-64
 
