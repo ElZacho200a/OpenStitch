@@ -65,6 +65,9 @@ public:
     // Forme d'une lettre du texte sélectionné, à passer à `textDraft` ; "" si la sélection n'est
     // pas un texte.
     Q_INVOKABLE [[nodiscard]] QString selectedTextVector() const;
+    // Vrai si la sélection contient au moins une lettre d'un texte : elle appartient au texte, qui
+    // la reconstruit à chaque modification. Le mode Simple ne la découpe ni ne la fusionne.
+    Q_INVOKABLE [[nodiscard]] bool selectionHasLetters() const;
     Q_INVOKABLE [[nodiscard]] QVariantMap previewTextDraft(const QString& id,
                                                            const QVariantMap& changes) const;
     Q_INVOKABLE QString commitTextDraft(const QString& id, const QString& revision,

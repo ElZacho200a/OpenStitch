@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
              "inspecteur, preferences, avances, recherche:<texte>, simple (mode Simple), "
              "simple-creer (puis création depuis l'image), simple-image, simple-confirmer, "
              "simple-lecture, simple-texte, simple-prenom, simple-forme, simple-reduire, "
-             "simple-tout ; un seul panneau à la fois "
+             "simple-tout, simple-couper ; un seul panneau à la fois "
              "par groupe, le dernier gagne)"),
          QStringLiteral("liste")});
     parser.addOption({QStringLiteral("theme"),
@@ -357,6 +357,8 @@ int main(int argc, char** argv) {
                                 QMetaObject::invokeMethod(space, "shrinkToHoop");
                             } else if (name == QStringLiteral("simple-tout")) {
                                 QMetaObject::invokeMethod(space, "selectAll");
+                            } else if (name == QStringLiteral("simple-couper")) {
+                                QMetaObject::invokeMethod(space, "startCut");
                             }
                             QMetaObject::invokeMethod(space, "fit");
                             return;

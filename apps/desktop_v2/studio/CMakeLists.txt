@@ -122,6 +122,7 @@ list(APPEND studio_qml_files qml/spaces/simple/SimpleSpace.qml qml/spaces/simple
     qml/spaces/simple/SimpleCreatePanel.qml qml/spaces/simple/SimpleCreateAction.qml
     qml/spaces/simple/SimpleDesignPanel.qml qml/spaces/simple/SimpleShapeRow.qml
     qml/spaces/simple/SimpleSelectionPanel.qml qml/spaces/simple/SimpleHoopRow.qml
+    qml/spaces/simple/SimpleCutPanel.qml
     qml/spaces/simple/SimplePlayer.qml)
 list(APPEND studio_qml_files qml/spaces/image/ImageOpStack.qml qml/spaces/image/CompareCurtain.qml
     qml/spaces/image/CropOverlay.qml qml/spaces/image/ImageToolOverlay.qml

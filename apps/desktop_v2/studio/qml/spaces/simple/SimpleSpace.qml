@@ -11,7 +11,8 @@ import "../.."
 //   rien d'ouvert            SimpleStartCard       choisir une image, un texte ou un fichier
 //   vue Image                SimpleCreatePanel     taille, détail, « Créer la broderie »
 //   vue Broderie             SimpleDesignPanel     résumé, cadre, couleurs, texte
-//   zones sélectionnées      SimpleSelectionPanel  couleur, taille, copie, suppression
+//   zones sélectionnées      SimpleSelectionPanel  couleur, points, forme, taille, copie
+//   découpe en cours         SimpleCutPanel        une consigne et « Annuler »
 // Aucune logique de broderie ici : tout passe par les contrôleurs de l'Expert.
 Item {
     id: root
@@ -26,6 +27,7 @@ Item {
     readonly property var viewer: typeof view !== "undefined" ? view : null
     readonly property var threadController: typeof threads !== "undefined" ? threads : null
     readonly property var colourController: typeof inspector !== "undefined" ? inspector : null
+    readonly property var shapeController: typeof vectors !== "undefined" ? vectors : null
     readonly property var fileController: typeof files !== "undefined" ? files : null
     readonly property bool canWrite: typeof actions !== "undefined" && actions !== null
     readonly property bool canDraw: typeof tools !== "undefined" && tools !== null
@@ -123,6 +125,101 @@ Item {
                               : kind === "duplicate" ? qsTr("Sélection dupliquée")
                               : qsTr("Sélection supprimée. Ctrl+Z pour la retrouver."), "success")
     }
+
+    // --- Points et forme -----------------------------------------------------------------------
+    // Une lettre appartient à son texte, qui la reconstruit à chaque modification : ses points et
+    // sa forme se changent en modifiant le texte.
+    readonly property bool hasLetters: {
+        studio.primarySelectionId
+        editor.selectedEmbroideryCount
+        return canWrite && editor.selectedEmbroideryCount > 0 && actions.selectionHasLetters()
+    }
+    readonly property bool canReshape: selectionActive && !hasLetters && canDraw && shapeController !== null
+    // Les types courants, avec des mots simples. Le moteur dit lesquels conviennent (une ligne
+    // ouverte n'a pas d'intérieur à remplir). Les types à centre réglable restent en Expert.
+    readonly property var stitchChoices: {
+        if (!hasColour || hasLetters)
+            return []
+        const known = [
+            { id: "tatami", label: qsTr("Remplissage"), hint: qsTr("Couvre toute la zone, mat et solide") },
+            { id: "auto_satin", label: qsTr("Satin"), hint: qsTr("Brillant et en relief, pour les formes étroites") },
+            { id: "running", label: qsTr("Contour"), hint: qsTr("Un simple trait autour de la zone") },
+            { id: "crosshatch_fill", label: qsTr("Croisé"), hint: qsTr("Des lignes croisées, léger et souple") },
+            { id: "cross_stitch", label: qsTr("Point de croix"), hint: qsTr("De petites croix, comme à la main") },
+            { id: "motif_fill", label: qsTr("Motif"), hint: qsTr("Un petit dessin répété dans la zone") }
+        ]
+        const types = colourController.types, typeId = colourController.typeId
+        return known.filter(choice => types.some(type => type.id === choice.id)).map(choice =>
+            ({ id: choice.id, label: choice.label, hint: choice.hint,
+               current: types.some(type => type.id === choice.id && type.current)
+                        || (choice.id === "auto_satin" && typeId === "satin") }))
+    }
+    function changeStitches(choice) {
+        if (!canEdit || choice.current)
+            return
+        const satin = choice.id === "auto_satin", several = editor.selectedEmbroideryCount > 1
+        const error = colourController.setStitchType(choice.id)
+        editError = error === "" ? ""
+                  : satin ? qsTr("Le satin ne convient pas à cette forme. Essayez Remplissage ou Croisé.")
+                  : error
+        if (error === "") // plusieurs zones en satin : le contrôleur dit lesquelles sont restées
+            host.showFeedback(satin && several ? colourController.message
+                                               : qsTr("Points changés : %1").arg(choice.label), "success")
+    }
+    function mergeSelection() {
+        if (!canEdit || !canReshape || editor.selectedEmbroideryCount < 2)
+            return
+        const ok = shapeController.mergeObjects()
+        editError = ok ? "" : shapeController.message
+        if (ok)
+            host.showFeedback(qsTr("Zones fusionnées. Ctrl+Z pour les séparer."), "success")
+    }
+    // Couteau de l'Expert, en ligne droite, rendu dès qu'une coupe a réussi.
+    property bool cutting: false
+    property int cutFrom: 0
+    property bool expertKnifeFree: false
+    function startCut() {
+        if (!canEdit || !canReshape || cutting)
+            return
+        editError = ""
+        simpleCanvas.panMode = false
+        expertKnifeFree = tools.knifeFree
+        tools.knifeFree = false
+        cutFrom = studio.commandCount
+        cutting = true
+        tools.activeTool = "knife"
+        simpleCanvas.forceActiveFocus()
+    }
+    function stopCut() {
+        if (!cutting)
+            return
+        cutting = false
+        editError = ""
+        tools.cancel()
+        tools.activeTool = "select"
+        tools.knifeFree = expertKnifeFree
+    }
+    function finishCut() {
+        // Le document a changé pendant la découpe : coupe réussie, ou annulation au clavier.
+        if (!cutting || studio.commandCount === cutFrom)
+            return
+        const done = studio.commandCount > cutFrom
+        stopCut()
+        if (done)
+            host.showFeedback(qsTr("Zone découpée. Cliquez sur un morceau pour le modifier."), "success")
+    }
+    // Différé : la coupe est enregistrée au milieu du geste du canevas.
+    readonly property int commands: studio.commandCount
+    onCommandsChanged: if (cutting) Qt.callLater(root.finishCut)
+    onSelectionActiveChanged: if (!selectionActive) stopCut()
+    Connections {
+        target: root.cutting ? tools : null
+        function onMessageChanged() {
+            if (studio.commandCount === root.cutFrom)
+                root.editError = qsTr("Cette ligne ne sépare pas la zone. Partez de l'extérieur et ressortez de l'autre côté.")
+        }
+    }
+
     // Motif trop grand : tout réduire et centrer dans la zone utile du cadre, en UNE étape. Une
     // homothétie de centre P envoie le centre c du motif sur P + f(c - P) ; on choisit P pour
     // arriver au centre du cadre (0, 0).
@@ -333,11 +430,18 @@ Item {
             Qt.callLater(root.restoreExpertSpeed)
         Qt.callLater(root.fit) // le lecteur prend une bande sous le canevas
     }
-    Component.onDestruction: restoreExpertSpeed()
+    Component.onDestruction: {
+        restoreExpertSpeed()
+        stopCut()
+    }
     // Échap : ferme d'abord la confirmation ou la lecture en cours.
     function cancelTool() {
         if (confirmCreate) {
             confirmCreate = false
+            return true
+        }
+        if (cutting) {
+            stopCut()
             return true
         }
         if (simulating) {
@@ -389,6 +493,7 @@ Item {
                 colourDialog.close()
         }
         function onDocumentReplaced() {
+            root.stopCut()
             root.requestedView = ""
             root.editError = ""
             root.createError = ""
@@ -530,6 +635,8 @@ Item {
                     controller: studio
                     // Même éditeur que le mode Expert, sans outils de nœuds ni numérisation à la main.
                     editor: root.showSource || root.simulating || studio.busy || root.working ? null : root.host.editController
+                    // Le couteau seulement : jamais les nœuds de contour de l'Expert.
+                    tools: root.cutting ? root.host.toolController : null
                     layers: ({ sourceImage: root.showSource,
                                regions: false, vectors: false,
                                stitches: !root.showSource,
@@ -544,7 +651,12 @@ Item {
                 TransformHandles {
                     anchors.fill: parent
                     canvas: simpleCanvas
-                    visible: root.selectionActive && !simpleCanvas.panMode
+                    visible: root.selectionActive && !simpleCanvas.panMode && !root.cutting
+                }
+                ToolOverlay {
+                    anchors.fill: parent
+                    gpu: simpleCanvas
+                    visible: root.cutting
                 }
                 Controls.ScrollView {
                     anchors.centerIn: parent
@@ -593,7 +705,7 @@ Item {
                     }
                     Loader {
                         width: scroll.availableWidth - (Theme.panelPadding - 6)
-                        sourceComponent: root.showSource ? createPanel : root.selectionActive ? selectionPanel : designPanel
+                        sourceComponent: root.showSource ? createPanel : root.cutting ? cutPanel : root.selectionActive ? selectionPanel : designPanel
                     }
                 }
                 SimpleCreateAction {
@@ -610,5 +722,6 @@ Item {
     }
     Component { id: createPanel; SimpleCreatePanel { space: root } }
     Component { id: designPanel; SimpleDesignPanel { space: root } }
+    Component { id: cutPanel; SimpleCutPanel { space: root } }
     Component { id: selectionPanel; SimpleSelectionPanel { space: root } }
 }

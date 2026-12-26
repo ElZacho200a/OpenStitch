@@ -10,7 +10,8 @@ parcours d'un débutant, de l'image au fichier machine, sans passer par le mode 
 | Rien d'ouvert | `SimpleStartCard` | Partir d'une image, d'un texte, d'un fichier, d'une forme toute prête ou d'un fichier récent |
 | Vue Image | `SimpleCreatePanel`, `SimpleCreateAction` | Taille finale, cadre, niveau de détail (3 préréglages du moteur), « Créer la broderie », annulation pendant le calcul |
 | Vue Broderie | `SimpleDesignPanel` | Taille, points, durée, cadre, « Réduire au cadre », remplacer un fil partout, ajouter un texte ou une forme |
-| Zone sélectionnée | `SimpleSelectionPanel` | Couleur, taille, tourner, dupliquer, supprimer, modifier le texte |
+| Zone sélectionnée | `SimpleSelectionPanel` | Couleur, type de points, découper, fusionner, taille, tourner, dupliquer, supprimer, modifier le texte |
+| Découpe en cours | `SimpleCutPanel` | Tracer une ligne à travers la zone, ou annuler |
 | Lecture | `SimplePlayer` | Voir la couture en 40 secondes au plus pour un motif courant ; vitesse choisie automatiquement, plafonnée à ×256 (un très grand motif dure donc plus longtemps) |
 | Export | dialogue d'export commun | Même dialogue et mêmes contrôles qu'en Expert |
 
@@ -29,6 +30,12 @@ logique d'enchaînement ; les calculs restent dans les contrôleurs de l'Expert.
   Expert est rendue à la fin de la lecture.
 - **Clavier** : Suppr, flèches, Ctrl+A et Ctrl+D agissent seulement quand le panneau propose le geste.
   Dans la vue Image, Suppr ne fait rien. Maj+Suppr et Ctrl+1 à 4 restent réservés à l'Expert.
+- **Points, découpe et fusion** (26 décembre 2026, retour d'essai de la V1) : six types de points
+  nommés simplement (remplissage, satin, contour, croisé, point de croix, motif) ; la liste vient du
+  moteur, qui écarte les remplissages pour une ligne ouverte. Le couteau de l'Expert sert en ligne
+  droite, revient à la sélection après une coupe réussie, et son réglage « tracé libre » est rendu.
+  La fusion garde la couleur et les points de la dernière zone choisie. Une étape d'annulation chacun.
+- **Lettres** : ni découpe, ni fusion, ni changement de points, car modifier le texte les reconstruit.
 - **Fichiers machine (DST, PES…)** : le moteur ne coud que leurs points. Le mode Simple permet de les
   regarder, de les lire et de les exporter ; il ne propose aucune retouche et explique pourquoi.
 
@@ -50,6 +57,7 @@ ctest --test-dir build/msvc -C Release -R desktop_v2_studio_simple --output-on-f
 
 Captures : `--open-panels simple`, `simple-creer`, `simple-image`, `simple-confirmer`,
 `simple-lecture`, `simple-texte`, `simple-prenom`, `simple-forme`, `simple-reduire`, `simple-tout`,
+`simple-couper` (après `simple-forme`),
 avec `--screenshot` et `--window-size`. Les recettes d'une même liste s'exécutent dans l'ordre.
 
 Résultats du 22 décembre 2026 (Release, MSVC) :

@@ -136,7 +136,7 @@ ColumnLayout {
     StudioLabel {
         Layout.fillWidth: true
         visible: panel.editable
-        text: qsTr("Cliquez sur une zone de la broderie pour changer sa couleur, sa taille ou sa place.")
+        text: qsTr("Cliquez sur une zone de la broderie pour changer sa couleur, ses points, sa forme ou sa taille.")
     }
     StudioButton {
         objectName: "simpleSelectAllButton"

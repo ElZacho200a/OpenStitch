@@ -48,6 +48,11 @@ Dans la vue **Broderie** :
 
 - cliquez sur une zone pour changer sa couleur, sa taille ou sa place, la tourner, la dupliquer ou
   la supprimer ;
+- **Points** : remplissage, satin (brillant, pour les formes étroites), contour, croisé, point de croix
+  ou motif ;
+- **Découper** : tracez une ligne qui traverse la zone pour la séparer en deux ;
+- **Fusionner** : Ctrl+clic sur plusieurs zones, puis *Fusionner*. La dernière choisie donne sa couleur
+  et ses points ;
 - cliquez sur une couleur du panneau pour remplacer ce fil partout ;
 - ajoutez un texte ou une forme ;
 - **Réduire au cadre** si le motif est trop grand.

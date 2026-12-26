@@ -468,6 +468,17 @@ QString ActionController::selectedTextVector() const {
     return {};
 }
 
+bool ActionController::selectionHasLetters() const {
+    const auto& project = studio_.session().project();
+    const auto ids = context().ids;
+    return std::any_of(ids.begin(), ids.end(), [&](std::uint64_t id) {
+        const auto* object = project.findEmbroidery(ObjectId{id});
+        const auto* shape =
+            object ? project.findObject(object->source_vector) : project.findObject(ObjectId{id});
+        return shape != nullptr && shape->text_owner.has_value();
+    });
+}
+
 QVariantMap ActionController::textDraft(const QString& vectorId) const {
     const auto& session = studio_.session();
     const auto& project = session.project();

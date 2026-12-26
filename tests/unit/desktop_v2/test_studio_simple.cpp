@@ -30,6 +30,7 @@
 #include "studio_controller.hpp"
 #include "thread_controller.hpp"
 #include "tool_controller.hpp"
+#include "vector_controller.hpp"
 #include "view_controller.hpp"
 
 using namespace openstitch;
@@ -79,6 +80,7 @@ struct Rig {
     FileController files{studio, &actions, dir.path()};
     InspectorController inspector{studio};
     ToolController tools{studio};
+    VectorController vectors{studio};
     ViewController view{studio, cfg};
     ThreadController threads{studio, cfg};
     ImageController images{studio};
@@ -142,6 +144,7 @@ private:
         ctx->setContextProperty(QStringLiteral("files"), &rig.files);
         ctx->setContextProperty(QStringLiteral("inspector"), &rig.inspector);
         ctx->setContextProperty(QStringLiteral("tools"), &rig.tools);
+        ctx->setContextProperty(QStringLiteral("vectors"), &rig.vectors);
         ctx->setContextProperty(QStringLiteral("view"), &rig.view);
         ctx->setContextProperty(QStringLiteral("threads"), &rig.threads);
         ctx->setContextProperty(QStringLiteral("imageTools"), &rig.images);
@@ -436,6 +439,146 @@ private slots:
             recoloured += object.rgb == expected ? 1 : 0;
         }
         QCOMPARE(recoloured, count);
+        noWarnings(rig);
+    }
+
+    void stitchTypeChangesInOneStep() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.press("simpleShape_square"));
+        QTRY_VERIFY(rig.settled() && rig.shown("simpleSelectionPanel"));
+        QVERIFY(rig.named("simpleType_tatami")->property("active").toBool());
+        auto steps = rig.steps();
+        for (const auto* type :
+             {"running", "crosshatch_fill", "cross_stitch", "motif_fill", "tatami"}) {
+            const auto button = QByteArray("simpleType_") + type;
+            QVERIFY2(rig.press(button.constData()), type);
+            QCOMPARE(rig.steps(), ++steps);
+            QTRY_VERIFY(rig.settled());
+            QTRY_VERIFY2(rig.named(button.constData())->property("active").toBool(), type);
+        }
+        QVERIFY(rig.press("simpleType_tatami")); // déjà ce type : rien à annuler
+        QCOMPARE(rig.steps(), steps);
+        // Satin : converti, ou refusé avec une explication ; jamais un clic sans effet.
+        QVERIFY(rig.press("simpleType_auto_satin"));
+        QTRY_VERIFY(rig.settled());
+        QVERIFY(rig.named("simpleType_auto_satin")->property("active").toBool() ||
+                rig.shown("simpleEditError"));
+        noWarnings(rig);
+    }
+
+    void zoneIsCutWithTheMouseThenMergedBack() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.press("simpleShape_square"));
+        QTRY_VERIFY(rig.settled() && rig.shown("simpleSelectionPanel"));
+        QVERIFY(!rig.named("simpleMergeButton")->isEnabled()); // une seule zone
+        rig.tools.setKnifeFree(true);                          // réglage de l'Expert
+        const auto steps = rig.steps();
+        QVERIFY(QMetaObject::invokeMethod(rig.space(), "fit"));
+        auto* canvas = rig.canvas();
+        const auto drag = [&](QPointF from, QPointF to) {
+            const auto a = canvas->mapToScene(from).toPoint();
+            const auto b = canvas->mapToScene(to).toPoint();
+            QTest::mousePress(rig.window, Qt::LeftButton, {}, a);
+            QTest::mouseMove(rig.window, (a + b) / 2);
+            QTest::mouseMove(rig.window, b);
+            QTest::mouseRelease(rig.window, Qt::LeftButton, {}, b);
+        };
+        const double w = canvas->width();
+        const double h = canvas->height();
+
+        // Échap rend la main sans rien changer.
+        QVERIFY(rig.press("simpleCutButton"));
+        QTRY_VERIFY(rig.shown("simpleCutPanel"));
+        QCOMPARE(rig.tools.activeTool(), QStringLiteral("knife"));
+        QTest::keyClick(rig.window, Qt::Key_Escape);
+        QTRY_VERIFY(rig.shown("simpleSelectionPanel"));
+        QCOMPARE(rig.tools.activeTool(), QStringLiteral("select"));
+        QVERIFY(rig.tools.knifeFree());
+        QCOMPARE(rig.steps(), steps);
+
+        // Un trait à côté de la zone est refusé, avec une consigne ; l'outil reste en main.
+        QVERIFY(rig.press("simpleCutButton"));
+        QTRY_VERIFY(rig.shown("simpleCutPanel"));
+        drag({w * 0.02, h * 0.02}, {w * 0.02, h * 0.3});
+        QTRY_VERIFY(rig.shown("simpleCutError"));
+        QCOMPARE(rig.steps(), steps);
+        drag({w / 2, h * 0.01}, {w / 2, h * 0.99});
+        QTRY_COMPARE(rig.objects(), std::size_t{2});
+        QTRY_VERIFY(rig.settled() && rig.shown("simpleSelectionPanel"));
+        QCOMPARE(rig.steps(), steps + 1);
+        QCOMPARE(rig.tools.activeTool(), QStringLiteral("select"));
+        QVERIFY(rig.tools.knifeFree()); // réglage de l'Expert rendu
+
+        // Un clic sur un morceau le choisit seul, Ctrl+clic ajoute l'autre.
+        const auto at = [&](double x, double y) {
+            return canvas->mapToScene(QPointF(w * x, h * y)).toPoint();
+        };
+        rig.studio.clearSelection();
+        QTest::mouseClick(rig.window, Qt::LeftButton, {}, at(0.42, 0.5));
+        QTRY_COMPARE(rig.editor.selectedEmbroideryCount(), 1);
+        QTest::mouseClick(rig.window, Qt::LeftButton, Qt::ControlModifier, at(0.58, 0.5));
+        QTRY_COMPARE(rig.editor.selectedEmbroideryCount(), 2);
+        QVERIFY(rig.press("simpleMergeButton"));
+        QTRY_COMPARE(rig.objects(), std::size_t{1});
+        QTRY_VERIFY(rig.settled());
+        QCOMPARE(rig.steps(), steps + 2);
+        QCOMPARE(rig.session.project().vector_objects.size(), std::size_t{1});
+        QCOMPARE(rig.session.project().vector_objects.front().paths.size(), std::size_t{1});
+        QTRY_COMPARE(rig.editor.selectedEmbroideryCount(), 1);
+        noWarnings(rig);
+    }
+
+    void neighbouringImageZonesMergeIntoOne() {
+        Rig rig;
+        open(rig);
+        openImage(rig);
+        create(rig);
+        const auto count = rig.objects();
+        const auto shapes = rig.session.project().vector_objects.size();
+        QCOMPARE(count, std::size_t{4});
+        const auto idAt = [&](double x, double y) {
+            const auto* view = rig.canvas();
+            const auto p = view->mapToScene({view->width() * x, view->height() * y}).toPoint();
+            QTest::mouseClick(rig.window, Qt::LeftButton,
+                              x < 0.5 ? Qt::NoModifier : Qt::ControlModifier, p);
+        };
+        QTest::qWait(100); // cadrage différé après la création
+        idAt(0.45, 0.45);
+        QTRY_COMPARE(rig.editor.selectedEmbroideryCount(), 1);
+        idAt(0.55, 0.45);
+        QTRY_COMPARE(rig.editor.selectedEmbroideryCount(), 2);
+        const auto last = rig.session.selection().targets().back().id;
+        const auto colour = rig.session.project().findEmbroidery(ObjectId{last})->rgb;
+        const auto steps = rig.steps();
+        QVERIFY(rig.press("simpleMergeButton"));
+        QTRY_COMPARE(rig.objects(), count - 1);
+        QTRY_VERIFY(rig.settled());
+        QCOMPARE(rig.steps(), steps + 1);
+        QCOMPARE(rig.session.project().vector_objects.size(), shapes - 1);
+        const auto* merged = rig.session.project().findEmbroidery(ObjectId{last});
+        QVERIFY(merged != nullptr); // la dernière choisie reste, avec sa couleur
+        QVERIFY(merged->rgb == colour);
+        // Côte à côte dans l'image : une seule surface, sans fente.
+        QCOMPARE(rig.session.project().findObject(merged->source_vector)->paths.size(),
+                 std::size_t{1});
+        rig.studio.undo();
+        QTRY_COMPARE(rig.objects(), count);
+        noWarnings(rig);
+    }
+
+    void lettersAreNeitherCutNorMerged() {
+        Rig rig;
+        open(rig);
+        QVERIFY(rig.press("simpleShape_square"));
+        QTRY_VERIFY(rig.settled());
+        addText(rig, QStringLiteral("Lou"));
+        QMetaObject::invokeMethod(rig.space(), "selectAll"); // la forme et les lettres
+        QTRY_VERIFY(rig.shown("simpleSelectionPanel"));
+        for (const auto* name : {"simpleCutButton", "simpleMergeButton", "simpleTypeGrid"}) {
+            QVERIFY2(!rig.shown(name), name);
+        }
         noWarnings(rig);
     }
 

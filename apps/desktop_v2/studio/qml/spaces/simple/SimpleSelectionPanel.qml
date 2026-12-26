@@ -4,8 +4,8 @@ import QtQuick
 import QtQuick.Layouts
 import "../.."
 
-// Mode Simple, zones sélectionnées : couleur, taille, rotation, copie, suppression ; texte si c'en
-// est un. Chaque geste passe par EditController / InspectorController (une étape d'annulation).
+// Mode Simple, zones sélectionnées : couleur, points, découpe, fusion, taille, rotation, copie,
+// suppression ; texte si c'en est un. Chaque geste passe par EditController / InspectorController (une étape d'annulation).
 ColumnLayout {
     id: panel
     objectName: "simpleSelectionPanel"
@@ -73,6 +73,73 @@ ColumnLayout {
                 text: colourButton.current !== "" ? qsTr("Changer la couleur…") : qsTr("Plusieurs couleurs : tout unifier…")
             }
         }
+    }
+
+    StudioLabel { role: "body"; text: qsTr("Points"); font.weight: Theme.strongWeight; visible: typeGrid.visible }
+    GridLayout {
+        id: typeGrid
+        objectName: "simpleTypeGrid"
+        Layout.fillWidth: true
+        visible: panel.space.stitchChoices.length > 0
+        columns: 2
+        columnSpacing: 6
+        rowSpacing: 6
+        Repeater {
+            model: panel.space.stitchChoices
+            StudioButton {
+                required property var modelData
+                objectName: "simpleType_" + modelData.id
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: modelData.label
+                tooltip: modelData.hint
+                active: modelData.current
+                enabled: panel.space.canEdit
+                onClicked: panel.space.changeStitches(modelData)
+            }
+        }
+    }
+    StudioLabel {
+        objectName: "simpleTypeCurrent"
+        Layout.fillWidth: true
+        // Type choisi en Expert, ou plusieurs types à la fois : aucun bouton n'est allumé.
+        visible: typeGrid.visible && !panel.space.stitchChoices.some(choice => choice.current)
+        text: panel.space.colourController === null ? ""
+              : panel.space.colourController.typeMixed ? qsTr("Ces zones ont des points différents.")
+              : qsTr("Actuellement : %1").arg(panel.space.colourController.typeLabel)
+    }
+
+    StudioLabel { role: "body"; text: qsTr("Forme"); font.weight: Theme.strongWeight; visible: shapeRow.visible }
+    RowLayout {
+        id: shapeRow
+        Layout.fillWidth: true
+        visible: panel.space.canReshape
+        spacing: 6
+        StudioButton {
+            objectName: "simpleCutButton"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            text: qsTr("Découper")
+            iconName: "knife"
+            tooltip: qsTr("Séparer la zone en deux d'un trait")
+            enabled: panel.space.canEdit
+            onClicked: panel.space.startCut()
+        }
+        StudioButton {
+            objectName: "simpleMergeButton"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            text: qsTr("Fusionner")
+            tooltip: qsTr("Réunir en une seule zone, avec la couleur et les points de la dernière choisie")
+            enabled: panel.space.canEdit && editor.selectedEmbroideryCount >= 2
+            disabledReason: qsTr("Choisissez au moins deux zones avec Ctrl+clic")
+            onClicked: panel.space.mergeSelection()
+        }
+    }
+    StudioLabel {
+        Layout.fillWidth: true
+        visible: shapeRow.visible && editor.selectedEmbroideryCount === 1
+        text: qsTr("Pour fusionner, ajoutez une autre zone avec Ctrl+clic.")
     }
 
     StudioLabel { role: "body"; text: qsTr("Taille"); font.weight: Theme.strongWeight; visible: panel.sized }
