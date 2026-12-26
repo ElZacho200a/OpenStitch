@@ -125,7 +125,7 @@ points réellement émis ; `project inspect --satin-quality --json` le publie pa
 |---|---|---|
 | `gap_mm` | profondeur du plus grand trou, là où un fil peut tenir | 0,2 mm |
 | `spill_mm` | plus grande sortie de l'axe du fil hors du contour (compensation de tirage comprise) | 0,3 mm |
-| `break_ratio` | part de surface où le fil tourne de plus de 25° en 0,5 mm (reflet cassé) | 1 % |
+| `break_ratio` | part de surface où le fil change de plus de 25° en 0,5 mm (reflet cassé), virage régulier exclu | 1 % |
 | `density_peak` | 95e centile / médiane de l'épaisseur de fil lissée sur 1 mm (paquets) | 1,5 |
 | `oblique_ratio` | part des bouts de fil à moins de 30° du bord (bord en escalier), bouts de colonne exclus | 15 % |
 
@@ -155,17 +155,28 @@ au moteur satin de `main` f8d38682, mesuré avec les seuils ci-dessus ; l'ancien
 - 57 % de ces 451 satins font moins de 1 mm² : trop petits pour former une colonne.
 
 **Reprise des projets existants** (`improve_satins`, 14 444 satins visibles de 265 projets réels,
-4 985 formes uniques de 1 mm² ou plus au départ, même mesure avant et après) :
+4 985 formes uniques de 1 mm² ou plus au départ, même moteur et même mesure avant et après) :
 
-| Formes uniques sans défaut | Bouts cousus jusqu'au bord | Puis `improve_satins` |
+| Sans défaut | Avant `improve_satins` | Après |
 |---|---|---|
-| plus de 10 mm² | 1 554 sur 2 670 (58 %) | 2 289 sur 2 634 (87 %) |
-| 1 à 10 mm² | 1 851 sur 2 315 (80 %) | 2 176 sur 2 293 (95 %) |
+| formes uniques de plus de 10 mm² | 1 641 sur 2 670 (61 %) | 2 434 sur 2 638 (92 %) |
+| formes uniques de 1 à 10 mm² | 1 948 sur 2 315 (84 %) | 2 221 sur 2 295 (97 %) |
+| tous les satins de 1 mm² ou plus | 11 621 sur 14 062 (83 %) | 13 418 sur 14 062 (95 %) |
+| projets sans aucun défaut | 82 sur 265 | 136 sur 265 |
 
-Restent surtout des formes très ramifiées (trou local, cassure aux croisements), des contours en
-escalier de pixels et des satins guidés à la main, que l'opération ne touche pas.
+Aucun projet ne recule et aucun satin sans défaut au départ n'en a un ensuite. Un contour resté en
+escalier de pixels est lissé (écart d'environ un pixel) si le satin y gagne nettement, jamais sur
+une forme verrouillée ou partagée. Les autres formes ne changent pas.
+
+Restent surtout des formes très ramifiées (le fil change de sens aux jonctions, quelques poches
+nues), des satins guidés à la main, que l'opération ne touche pas, et des filets d'environ 0,3 mm
+de large, trop fins pour un satin : ils ne produisent aucun point. Essai abandonné : recoudre les
+poches nues par de petites colonnes ajoutées (+24 satins propres sur 5 212, mais 43 dégradés et des
+formes simples morcelées).
+
+Deux faux défauts de la mesure ont été corrigés en regardant les planches : un anneau serré qui
+tourne régulièrement n'est pas cassé, et une colonne d'un seul fil couvre le tissu.
 
 **Limites.** Le fil est un trait de 0,4 mm, sans tirage ni gonflement. Un satin de moins de deux
-fils n'est pas mesuré. Un bord irrégulier voulu (`jagged`) ne compte pas
-dans `gap_mm`. Les seuils
+fils n'est pas mesuré. Un bord irrégulier voulu (`jagged`) ne compte pas dans `gap_mm`. Les seuils
 n'ont pas été calés sur un jugement humain ni sur un essai brodé.
