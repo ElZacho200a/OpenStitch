@@ -117,9 +117,9 @@ python3 -m unittest discover -s tests/scripts -p test_satin_recette.py
 *État : testé sur points simulés, seuils provisoires, rien n'a été cousu.*
 
 La couverture est une moyenne de surface : elle reste à 99 % quand un bout de colonne manque
-ou qu'un coin se hérisse. `scripts/satin_visual_metrics.py` (bibliothèque standard seule)
-cherche le **pire endroit**, à partir des points de `osp2svg --only` et du contour de
-`project inspect --geometry`. Par ordre d'importance visuelle :
+ou qu'un coin se hérisse. `stitch_analysis::satin_visual` cherche le **pire endroit** sur les
+points réellement émis ; `project inspect --satin-quality --json` le publie par objet
+(`stitches.visual`). Par ordre d'importance visuelle :
 
 | Mesure | Ce qu'elle voit | Seuil provisoire |
 |---|---|---|
@@ -139,10 +139,10 @@ python3 scripts/satin_recette.py measure mes-projets/*.osp --cli build/.../opens
 
 `measure` sépare les **miettes** (moins de 1 mm²) des colonnes et compte à part les satins qui
 ne produisent aucun point (`empty`). La référence `baseline-visuelle/results.json` est épinglée
-à `main` f8d38682 (binaire Windows, moteur satin identique à ce commit) ; l'ancienne
+au moteur satin de `main` f8d38682, mesuré avec les seuils ci-dessus ; l'ancienne
 `baseline/` n'a pas ces mesures et reste inchangée.
 
-**Constats** (mesures, pas des verdicts textiles) :
+**Constats à la création des mesures** (seuils d'alors : débord 0,2 mm, obliquité 45° et 10 %) :
 
 - 25 des 93 essais du corpus couverts à 99 % ou plus ont au moins un défaut visuel.
 - La PR #543 améliore le corpus : essais sans défaut 13 → 15 sur 22 en squelette, 11 → 15 en
@@ -154,6 +154,18 @@ ne produisent aucun point (`empty`). La référence `baseline-visuelle/results.j
   médian 144 sur 195. Le balayage reste mauvais sur les anneaux et les S (`oblique_ratio`).
 - 57 % de ces 451 satins font moins de 1 mm² : trop petits pour former une colonne.
 
+**Reprise des projets existants** (`improve_satins`, 14 444 satins visibles de 265 projets réels,
+4 985 formes uniques de 1 mm² ou plus au départ, même mesure avant et après) :
+
+| Formes uniques sans défaut | Bouts cousus jusqu'au bord | Puis `improve_satins` |
+|---|---|---|
+| plus de 10 mm² | 1 554 sur 2 670 (58 %) | 2 289 sur 2 634 (87 %) |
+| 1 à 10 mm² | 1 851 sur 2 315 (80 %) | 2 176 sur 2 293 (95 %) |
+
+Restent surtout des formes très ramifiées (trou local, cassure aux croisements), des contours en
+escalier de pixels et des satins guidés à la main, que l'opération ne touche pas.
+
 **Limites.** Le fil est un trait de 0,4 mm, sans tirage ni gonflement. Un satin de moins de deux
-fils n'est pas mesuré. Une compensation de tirage volontaire compte dans `spill_mm`. Les seuils
+fils n'est pas mesuré. Un bord irrégulier voulu (`jagged`) ne compte pas
+dans `gap_mm`. Les seuils
 n'ont pas été calés sur un jugement humain ni sur un essai brodé.

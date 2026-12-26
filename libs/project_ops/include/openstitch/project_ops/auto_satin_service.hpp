@@ -72,7 +72,7 @@ struct AutoSatinPlan {
                                                     ObjectId vector_object,
                                                     const AutoSatinPlanRequest& request = {});
 
-// Coud réellement la forme avec chaque méthode (l'axe compact, et le balayage tous les 30° si aucun
+// Coud réellement la forme avec chaque méthode (l'axe compact, et le balayage tous les 15° si aucun
 // angle n'est imposé) et rend celle dont les points
 // ont le moins de défauts visibles (`stitch_analysis::satin_severity`, plus un dixième de défaut
 // par colonne en trop). À allure égale, `auto_satin_score` départage, puis l'ordre des méthodes.

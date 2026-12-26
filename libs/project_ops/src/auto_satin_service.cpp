@@ -384,6 +384,27 @@ std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
     return std::move(*plan);
 }
 
+// Toutes les façons de coudre la forme, dans l'ordre de préférence à allure égale.
+std::vector<AutoSatinPlanRequest> satin_attempts(const AutoSatinPlanRequest& request) {
+    using S = document::AutoSatinStrategy;
+    std::vector<AutoSatinPlanRequest> out;
+    const auto add = [&](S strategy, bool compact, std::optional<Angle> sweep) {
+        out.push_back(request);
+        out.back().strategy = strategy;
+        out.back().compact_axis = compact;
+        out.back().sweep_angle = sweep;
+    };
+    for (const S strategy : {S::Skeleton, S::ParallelSweep, S::MedialAxis, S::Guided}) {
+        add(strategy, false, request.sweep_angle);
+    }
+    add(S::Skeleton, true, request.sweep_angle);
+    // L'angle automatique du balayage peut coucher les fils sur un bord.
+    for (int k = 0; k < 12 && !request.sweep_angle; ++k) {
+        add(S::ParallelSweep, false, Angle{k * std::numbers::pi / 12.0});
+    }
+    return out;
+}
+
 } // namespace
 
 Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, ObjectId vector_object,
@@ -393,23 +414,7 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
     std::erase_if(request.guides, [](const document::AutoSatinGuide& g) {
         return g.bar_end && g.origin == document::GuideOrigin::Automatic;
     });
-    using S = document::AutoSatinStrategy;
-    std::vector<AutoSatinPlanRequest> attempts;
-    const auto attempt = [&](S strategy, bool compact, std::optional<Angle> sweep) {
-        attempts.push_back(request);
-        attempts.back().strategy = strategy;
-        attempts.back().compact_axis = compact;
-        attempts.back().sweep_angle = sweep;
-    };
-    for (const S strategy : {S::Skeleton, S::ParallelSweep, S::MedialAxis, S::Guided}) {
-        attempt(strategy, false, request.sweep_angle);
-    }
-    attempt(S::Skeleton, true, request.sweep_angle);
-    if (!request.sweep_angle) { // l'angle automatique peut coucher les fils sur un bord
-        for (int k = 0; k < 6; ++k) {
-            attempt(S::ParallelSweep, false, Angle{k * std::numbers::pi / 6.0});
-        }
-    }
+    const auto attempts = satin_attempts(request);
     // Chaque essai lit le projet constant et écrit sa case ; le choix est séquentiel.
     std::vector<std::optional<Result<AutoSatinPlan>>> trials(attempts.size());
     parallel_for(attempts.size(), [&](std::size_t i) {
