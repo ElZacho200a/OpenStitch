@@ -532,6 +532,32 @@ void add_digitize_options(CLI::App* cmd, DigitizeOptionValues& v) {
     cmd->add_option("--trim-threshold", s.trim_threshold_mm,
                     "Coupe automatique au-delà de ce déplacement, en mm (défaut : 3)")
         ->check(CLI::PositiveNumber);
+    cmd->add_flag("--colour-plan", s.colour_plan,
+                  "Mode formes : chaque couleur est remplie, dessinée au trait (satin ou point "
+                  "droit suivant la ligne centrale, cousu par-dessus) ou laissée au tissu ; rôles "
+                  "proposés automatiquement, le fond n'est pas brodé");
+    cmd->add_option_function<std::vector<std::string>>(
+        "--colour-role",
+        [&s](const std::vector<std::string>& values) {
+            for (const auto& value : values) {
+                const auto cut = value.find('=');
+                const auto rgb = segmentation::parse_hex_color(value.substr(0, cut));
+                const std::string role = cut == std::string::npos ? "" : value.substr(cut + 1);
+                if (!rgb || (role != "fill" && role != "detail" && role != "omit")) {
+                    throw CLI::ValidationError("--colour-role",
+                                               "attendu « #RRGGBB=fill|detail|omit » : " + value);
+                }
+                s.colour_plan = true;
+                s.colour_choices.push_back(
+                    {*rgb, openstitch::autodigitize::ColourScope::All,
+                     role == "fill"     ? openstitch::autodigitize::ColourRole::Fill
+                     : role == "detail" ? openstitch::autodigitize::ColourRole::Detail
+                                        : openstitch::autodigitize::ColourRole::Omit,
+                     std::nullopt});
+            }
+        },
+        "Rôle d'une couleur de la segmentation, « #RRGGBB=fill|detail|omit » (répétable) ; "
+        "active --colour-plan");
     cmd->add_flag("--dark-lines", s.dark_lines,
                   "Mode formes : les traits sombres fins (contours noirs, mâts, haubans) sont "
                   "séparés des remplissages et cousus par-dessus, en dernier, en point droit");

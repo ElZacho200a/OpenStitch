@@ -130,6 +130,9 @@ struct AutoOptions {
     // une valeur > 0 réactive le comportement historique (le paramètre `inset` des
     // tatamis voisins passe alors à 0).
     Micrometers fill_overlap{0};
+    // Avec `fill_overlap` : le débord ne passe que SOUS les voisins cousus après. Le bord visible
+    // d'une zone est alors celui de l'image, au lieu de gonfler la zone cousue en dernier.
+    bool overlap_under_later{false};
     // Retrait du bord de chaque tatami créé (`TatamiParams::inset`). 0,2 mm par défaut, comme
     // `TatamiParams` : deux zones voisines laissent alors ~0,4 mm de vide (filet clair visible).
     // 0 ferme ces interstices (mesuré sur le navire : non-couvert 0,366 -> 0,325, +16 % de

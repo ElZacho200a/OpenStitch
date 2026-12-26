@@ -572,6 +572,10 @@ void overlap_neighbor_fills(AutoResult& result,
         std::vector<geometry::PathSet> paths;
     };
     std::vector<Change> changes;
+    std::map<std::uint64_t, std::size_t> rank; // vecteur -> position dans l'ordre de couture
+    for (std::size_t e = 0; e < result.embroideries.size(); ++e) {
+        rank[result.embroideries[e].source_vector.value] = e;
+    }
     for (std::size_t e = 0; e < result.embroideries.size(); ++e) {
         const auto& emb = result.embroideries[e];
         if (!emb.is_tatami()) {
@@ -594,6 +598,9 @@ void overlap_neighbor_fills(AutoResult& result,
         }
         std::vector<geometry::PathSet> around;
         for (const std::uint64_t n : it->second) {
+            if (options.overlap_under_later && rank[regionVector.at(n).value] <= e) {
+                continue; // déjà cousu : c'est lui qui passe dessous
+            }
             if (const auto ni = vectorIndex(regionVector.at(n))) {
                 const auto& np = result.vectors[*ni].paths;
                 around.insert(around.end(), np.begin(), np.end());
@@ -874,6 +881,11 @@ Result<AutoResult> auto_digitize(const segmentation::Segmentation& input,
         adjacency.insert({b.a.value, b.b.value});
     }
     configure_tatami_fills(result, {}, &adjacency, options);
+    if (options.overlap_under_later) { // le débord dépend de l'ordre de couture
+        order_in_layers(result, {}, options);
+        overlap_neighbor_fills(result, regionVector, borders, options);
+        return result;
+    }
     overlap_neighbor_fills(result, regionVector, borders, options);
     order_in_layers(result, {}, options);
     return result;

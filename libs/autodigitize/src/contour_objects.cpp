@@ -6,6 +6,7 @@
 #include <map>
 #include <sstream>
 
+#include "contour_chains.hpp"
 #include "openstitch/autodigitize/contour_route.hpp"
 #include "openstitch/geometry/clean.hpp"
 #include "openstitch/geometry/polyline.hpp"
@@ -70,10 +71,7 @@ std::vector<Vec2um> oriented(const ContourSegment& s, bool forward) {
     return p;
 }
 
-struct ChainOut {
-    std::vector<Vec2um> pts;
-    bool closed{false};
-};
+using ChainOut = detail::ContourChain;
 
 Vec2um direction_from(const ContourSegment& s, int port) {
     const std::vector<Vec2um> p = oriented(s, port == 0);
@@ -88,11 +86,10 @@ Vec2um direction_from(const ContourSegment& s, int port) {
     return Vec2um{};
 }
 
-// Enchaine les segments point droit en polylignes maximales : a un noeud de
-// degre 2 on continue toujours ; a une jonction on apparie les branches les
-// plus alignees (un X donne deux lignes traversantes, jamais quatre).
-std::vector<ChainOut> assemble_chains(const ContourComponent& comp,
-                                      const std::vector<std::size_t>& segs) {
+} // namespace
+
+std::vector<detail::ContourChain> detail::assemble_chains(const ContourComponent& comp,
+                                                          const std::vector<std::size_t>& segs) {
     struct Port {
         std::size_t seg;
         int port;
@@ -153,9 +150,17 @@ std::vector<ChainOut> assemble_chains(const ContourComponent& comp,
         int enter = startPort;
         for (;;) {
             visited[cur] = true;
+            chain.segs.push_back(cur);
             const std::vector<Vec2um> p = oriented(comp.segments[cur], enter == 0);
-            chain.pts.insert(chain.pts.end(), chain.pts.empty() ? p.begin() : p.begin() + 1,
-                             p.end());
+            std::vector<double> widths = comp.segments[cur].half_width_um;
+            widths.resize(p.size(), comp.segments[cur].mean_width_um / 2.0);
+            if (enter != 0) {
+                std::reverse(widths.begin(), widths.end());
+            }
+            const std::ptrdiff_t skip = chain.pts.empty() ? 0 : 1; // sommet partagé
+            chain.pts.insert(chain.pts.end(), p.begin() + skip, p.end());
+            chain.half_width_um.insert(chain.half_width_um.end(), widths.begin() + skip,
+                                       widths.end());
             const int exitPort = 1 - enter;
             const auto it = partner.find({cur, exitPort});
             if (it == partner.end()) {
@@ -170,6 +175,7 @@ std::vector<ChainOut> assemble_chains(const ContourComponent& comp,
         }
         if (chain.closed && chain.pts.size() > 1 && chain.pts.front() == chain.pts.back()) {
             chain.pts.pop_back();
+            chain.half_width_um.pop_back();
         }
         chains.push_back(std::move(chain));
     };
@@ -177,7 +183,9 @@ std::vector<ChainOut> assemble_chains(const ContourComponent& comp,
         const auto& s = comp.segments[si];
         if (s.closed) {
             visited[si] = true;
-            chains.push_back({s.centerline, true});
+            std::vector<double> widths = s.half_width_um;
+            widths.resize(s.centerline.size(), s.mean_width_um / 2.0);
+            chains.push_back({s.centerline, std::move(widths), {si}, true});
         }
     }
     for (const std::size_t si : segs) {
@@ -199,6 +207,8 @@ std::vector<ChainOut> assemble_chains(const ContourComponent& comp,
     }
     return chains;
 }
+
+namespace {
 
 document::VectorObject make_vector(ObjectId id, std::string name, std::array<std::uint8_t, 3> rgb,
                                    std::vector<geometry::PathSet> paths) {
@@ -302,11 +312,11 @@ Result<AutoResult> build_contour_objects(const ContourNetwork& net, IdGenerator<
                 RouteStats rs;
                 for (auto& t : route_single_path(
                          comp, segs, {options.trim_threshold, options.max_retrace}, &rs)) {
-                    chains.push_back({std::move(t.points), t.closed});
+                    chains.push_back({std::move(t.points), {}, {}, t.closed});
                 }
                 m.retraced_mm += rs.retraced_um / 1000.0;
             } else {
-                chains = assemble_chains(comp, segs);
+                chains = detail::assemble_chains(comp, segs);
             }
             m.trails += chains.size();
             for (auto& chain : chains) {
