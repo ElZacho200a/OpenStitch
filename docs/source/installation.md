@@ -39,6 +39,21 @@ dont l'application a besoin : **ne déplacez pas `openstitch.exe` seul**. L'outi
 en ligne de commande `openstitch-cli.exe` est dans `cli\Release\` (voir
 [Ligne de commande](cli.md)).
 
+### Vignettes dans l'Explorateur Windows
+
+Après l'installation avec l'installeur, l'Explorateur et les boîtes *Ouvrir* de Windows montrent le
+dessin brodé à la place de l'icône pour les projets `.osp` et les fichiers `.dst`, `.pes`, `.jef`,
+`.vp3` et `.exp`. Choisissez un affichage en icônes moyennes ou plus grandes.
+
+- Si un autre logiciel (Hatch, par exemple) affiche déjà les vignettes d'un de ces formats, les
+  siennes sont conservées. Le logiciel qui ouvre vos fichiers machine ne change jamais.
+- Un `.dst` ou un `.exp` ne contient pas les couleurs de fil : la vignette donne une couleur
+  différente à chaque bloc, pas celle de vos bobines.
+- La première vignette d'un gros projet `.osp` peut demander plusieurs secondes ; Windows la garde
+  ensuite en mémoire. Un fichier illisible, ou un projet sans broderie, garde son icône.
+- Si aucune vignette n'apparaît, décochez *Toujours afficher des icônes, jamais des miniatures* dans
+  les options de l'Explorateur. Le ZIP n'installe pas les vignettes.
+
 ### Client CLI Linux x86-64
 
 **Installation automatique sans compilation** (Linux x86-64 compatible glibc) :
@@ -222,6 +237,8 @@ réussis** ; `openstitch-cli.exe --version` affiche la version ;
   release « latest » et installeur.
 - `packaging/windows/installer.iss` — installeur Inno Setup (par utilisateur) ;
   `build-installer.ps1` le construit, `test-installer.ps1` l'essaie sur une machine jetable.
+- `apps/shell_thumbnails/` — vignettes de l'Explorateur : dessin (`thumbnail.cpp`, sans API Windows)
+  et enveloppe COM (`dll.cpp`).
 - `cmake/OpenStitchRuntime.cmake` — runtime Visual C++ et licences livrés avec l'application.
 - `apps/desktop_v2/studio/main.cpp` — nom d'application et dossier des réglages.
 - `apps/desktop_v2/core/workspace_state.cpp` — sauvegarde automatique et projets récents.
