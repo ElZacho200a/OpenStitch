@@ -29,6 +29,19 @@ namespace openstitch::stitch_generation {
 [[nodiscard]] stitch::StitchSequence finish_sequence(const stitch::StitchSequence& sequence,
                                                      const document::Project& project);
 
+// HP-SEQ-009 -- bilan des finitions de vitesse (`project.finishing.speed`).
+struct SpeedReport {
+    std::size_t short_locks{0};     // points d'arrêt raccourcis sur un tracé court
+    std::size_t direct_links{0};    // écarts courts cousus au lieu d'être sautés ou coupés
+    std::size_t hidden_merged{0};   // points de passe cachée réunis
+    std::size_t straight_merged{0}; // points de contour droit réunis
+    std::size_t underlay_runs{0};   // sous-couches isolées trop courtes retirées
+    std::size_t islands{0};         // îlots minuscules retirés
+    std::size_t hidden_runs{0};     // tracés entièrement recouverts retirés
+    std::size_t island_groups{0};   // objets dont les îlots ont changé d'ordre
+    double island_saved_um{0.0};    // déplacement économisé par cet ordre
+};
+
 // HP-SEQ-006.c -- bilan de la passe de ponts cachés (`project.finishing.hidden_travel`).
 // « Écart candidat » : écart entre deux tracés qui aurait reçu une coupe, de même fil et sans coupe
 // posée à la main. Les écarts de changement de couleur ou de coupe retouchée sont comptés à part
@@ -58,6 +71,7 @@ struct TrimReport {
     std::size_t length_split{0};      // points longs découpés (HP-ENG-008)
     std::size_t length_short_left{0}; // segments < min non fusionnables (HP-ENG-008)
     std::size_t length_long_left{0}; // segments > max restants (découpage désactivé ou impossible)
+    SpeedReport speed;               // HP-SEQ-009
 };
 
 struct FinishResult {

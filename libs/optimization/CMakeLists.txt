@@ -1,5 +1,6 @@
 add_library(openstitch_optimization
     src/order.cpp
+    src/path_plan.cpp
 )
 add_library(openstitch::optimization ALIAS openstitch_optimization)
 

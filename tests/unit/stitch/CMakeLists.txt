@@ -5,6 +5,7 @@ add_executable(test_stitch
     test_generate.cpp
     test_finish.cpp
     test_length_bounds.cpp
+    test_speed_passes.cpp
     test_join_closest.cpp
     test_knockout.cpp
     test_hidden_travel.cpp
