@@ -29,6 +29,8 @@ struct InspectOptions {
     bool full_params{true};
     // Inclut les contours (nœuds en mm) des objets vectoriels.
     bool with_geometry{false};
+    // Mesures visuelles des satins (`stitch_analysis::satin_visual`), sur les points générés.
+    bool satin_quality{false};
 };
 
 // Document JSON d'un projet : métadonnées (version de schéma .osp, cadre, résolution,

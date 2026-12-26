@@ -175,25 +175,8 @@ ThreadOrientationMetrics thread_orientation(const std::vector<stitch::StitchComm
 std::map<std::uint64_t, ThreadOrientationMetrics>
 thread_orientation_by_object(const stitch::StitchSequence& sequence,
                              const ThreadOrientationOptions& options) {
-    std::map<std::uint64_t, std::vector<stitch::StitchCommand>> per_object;
-    std::optional<std::uint64_t> last_source;
-    for (const auto& c : sequence.commands) {
-        const std::optional<std::uint64_t> source =
-            c.source.valid() ? std::optional<std::uint64_t>{c.source.value} : std::nullopt;
-        if (source && source != last_source) {
-            // Reprise d'un objet après un autre (ou après une commande sans source) : jamais un
-            // fil entre deux points qui n'étaient pas consécutifs dans la séquence réelle.
-            stitch::StitchCommand gap = c;
-            gap.type = stitch::CommandType::Jump;
-            per_object[*source].push_back(gap);
-        }
-        last_source = source;
-        if (source) {
-            per_object[*source].push_back(c);
-        }
-    }
     std::map<std::uint64_t, ThreadOrientationMetrics> out;
-    for (const auto& [id, commands] : per_object) {
+    for (const auto& [id, commands] : stitch::commands_by_object(sequence)) {
         out.emplace(id, thread_orientation(commands, options));
     }
     return out;

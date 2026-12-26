@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "contour_ring.hpp"
-#include "coverage.hpp"
 #include "openstitch/geometry/path.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "orientation_solver.hpp"
@@ -643,9 +642,6 @@ Result<SkeletonSatinResult> generate_directional_satin(const geometry::PathSet& 
     result.columns.push_back(std::move(column));
     result.axes.push_back(std::move(axis));
     diagnostics.pieces = 1;
-    if (params.measure_coverage) {
-        detail::measure_coverage(region, result);
-    }
     return result;
 }
 

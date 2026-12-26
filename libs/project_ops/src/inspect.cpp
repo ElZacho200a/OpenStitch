@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openstitch/core/parallel.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/image/ops.hpp"
@@ -18,6 +19,7 @@
 #include "openstitch/project_ops/boundary_blend.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_analysis/analyze.hpp"
+#include "openstitch/stitch_analysis/satin_visual.hpp"
 #include "openstitch/stitch_analysis/thread_orientation.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/stitch_generation/pull_auto.hpp"
@@ -441,9 +443,12 @@ struct ObjectStitches {
     Bounds bounds;
     // Orientation des fils réellement émis (SATIN-RECETTE-01) ; publiée pour les satins.
     stitch_analysis::ThreadOrientationMetrics orientation;
+    std::optional<stitch_analysis::SatinVisual> visual; // si `InspectOptions::satin_quality`
 };
 
-std::map<std::uint64_t, ObjectStitches> per_object_stitches(const stitch::StitchSequence& seq) {
+std::map<std::uint64_t, ObjectStitches> per_object_stitches(const document::Project& project,
+                                                            const stitch::StitchSequence& seq,
+                                                            const InspectOptions& options) {
     std::map<std::uint64_t, ObjectStitches> out;
     std::map<std::uint64_t, Vec2um> last;
     for (std::size_t i = 0; i < seq.commands.size(); ++i) {
@@ -472,6 +477,17 @@ std::map<std::uint64_t, ObjectStitches> per_object_stitches(const stitch::Stitch
     }
     for (const auto& [id, metrics] : stitch_analysis::thread_orientation_by_object(seq)) {
         out[id].orientation = metrics;
+    }
+    if (options.satin_quality) {
+        const auto commands = stitch::commands_by_object(seq);
+        parallel_for(project.embroidery_objects.size(), [&](std::size_t i) {
+            const auto& e = project.embroidery_objects[i];
+            const auto* shape = project.findObject(e.source_vector);
+            const auto it = commands.find(e.id.value);
+            if (e.is_auto_satin() && shape != nullptr && it != commands.end()) {
+                out.at(e.id.value).visual = stitch_analysis::satin_visual(it->second, shape->paths);
+            }
+        });
     }
     return out;
 }
@@ -618,6 +634,14 @@ json embroidery_json(const document::Project& project, const document::Embroider
                          {"max_deg_per_mm", round3(o.max_deg_per_mm)},
                          {"p95_deg_per_mm", round3(o.p95_deg_per_mm)},
                          {"over_15_deg_per_mm", o.over_threshold}};
+            }
+            if (s.visual) {
+                json visual = json::object();
+                for (const auto& m : stitch_analysis::kSatinVisualLimits) {
+                    visual[std::string(m.name)] = round3((*s.visual).*m.value);
+                }
+                visual["defects"] = stitch_analysis::satin_defects(*s.visual);
+                j["stitches"]["visual"] = std::move(visual);
             }
         } else {
             j["stitches"] = json{{"total", 0}};
@@ -806,7 +830,7 @@ Result<json> build_project_doc(const document::Project& project, const InspectOp
         }
         const auto* seqPtr = &generated;
         const stitch::StitchSequence& seqRef = *seqPtr;
-        stitches = per_object_stitches(seqRef);
+        stitches = per_object_stitches(project, seqRef, options);
         stats = stitch::compute_stats(seqRef);
         doc["sequence"] = json{{"commands", seqRef.commands.size()},
                                {"stitches", stats->stitches},
@@ -1014,7 +1038,7 @@ Result<std::string> inspect_object_json(const document::Project& project, Object
         if (!seq) {
             return std::unexpected(seq.error());
         }
-        stitches = per_object_stitches(*seq);
+        stitches = per_object_stitches(project, *seq, options);
     }
     json doc = json::object();
     doc["schema"] = kObjectSchema;

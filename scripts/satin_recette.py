@@ -9,7 +9,7 @@ Quatre commandes, aucune ne modifie un fichier existant sans --force :
            importe la forme, applique `auto_satin` avec le moteur, puis mesure via
            `project inspect` et `project check` : statut ou refus nomme, points, sauts,
            couverture, debordement et orientation des fils REELLEMENT emis (°/mm, par fil),
-           plus les mesures visuelles de `satin_visual_metrics` (trous, cassures, paquets).
+           plus les mesures visuelles de `inspect --satin-quality` (trous, cassures, paquets).
            Ecrit results.json (trie, epingle au SHA) et results.csv.
   measure  applique les memes mesures visuelles aux satins de vrais projets .osp, points
            regeneres par le moteur indique. Ecrit satins.json et satins.csv.
@@ -34,9 +34,6 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import satin_visual_metrics as visual  # noqa: E402
 
 SCHEMA = 'openstitch.satin-recette/1'
 CORPUS_SCHEMA = 'openstitch.satin-recette-corpus/1'
@@ -257,22 +254,6 @@ def call(cli: str, *args: str, accepted: tuple[int, ...] = (0,), timeout: int = 
     return result
 
 
-def visual_metrics(cli: str, osp: Path, object_id: int, detail: dict, work: Path) -> dict | None:
-    """Mesures visuelles d'un objet, sur ses points (osp2svg) et son contour (--geometry)."""
-    paths = (detail.get('geometry') or {}).get('paths') or []
-    if not paths:
-        return None
-    rings = [[tuple(xy) for xy in ring['nodes_mm']]
-             for path in paths for ring in (path['outer'], *path.get('holes', []))]
-    svg = work / f'{osp.stem}.{object_id}.svg'
-    p = subprocess.run([cli, 'osp2svg', str(osp), str(svg), '--only', str(object_id)],
-                       capture_output=True, text=True, encoding='utf-8', errors='replace',
-                       timeout=300)
-    if p.returncode != 0 or not svg.is_file():
-        raise RuntimeError(f'osp2svg code {p.returncode} : {p.stderr[:250]}')
-    return visual.measure(visual.segments_from_svg(svg.read_text(encoding='utf-8')), rings)
-
-
 def _orientation(stitches: dict) -> dict:
     o = stitches.get('orientation') or {}
     keys = ('threads', 'comparisons', 'max_deg_per_mm', 'p95_deg_per_mm', 'max_deg_per_thread',
@@ -325,7 +306,7 @@ def run_one(cli: str, corpus: Path, shape: dict, strategy: str, spacing: float,
     satin = applied['outcomes'][-1].get('result', {})
     object_id = satin.get('id')
     detail = call(cli, 'project', 'inspect', str(out), '--object', str(object_id),
-                  '--geometry', '--json')
+                  '--satin-quality', '--json')
     stitches = detail.get('object', {}).get('stitches') or {}
     quality = call(cli, 'project', 'check', str(out), '--only', str(object_id), '--json',
                    accepted=(0, 2))
@@ -338,7 +319,8 @@ def run_one(cli: str, corpus: Path, shape: dict, strategy: str, spacing: float,
                overflow=_round(measured.get('overflow_ratio')),
                max_crossing_mm=_round(satin.get('max_crossing_mm')),
                orientation=_orientation(stitches),
-               visual=visual_metrics(cli, out, object_id, detail, work), timing={'apply_s': round(elapsed, 3)})
+               visual=stitches.get('visual'),
+               timing={'apply_s': round(elapsed, 3)})
     if row['status'] != 'ok':
         row['reason'] = 'aucun point produit'
     return row
@@ -401,37 +383,34 @@ def measure_projects(cli: str, projects: list[Path], out: Path, sha: str | None,
         raise RuntimeError(f'{target} existe deja (aucun ecrasement sans --force)')
     out.mkdir(parents=True, exist_ok=True)
 
-    def one(task):
-        osp, obj, work = task
-        row = {'project': osp.stem, 'object': obj['id'], 'area_mm2': obj.get('region_area_mm2'),
-               'strategy': (obj.get('params') or {}).get('strategy'), 'visual': None}
+    def one(osp):
         try:
-            detail = call(cli, 'project', 'inspect', str(osp), '--object', str(obj['id']),
-                          '--geometry', '--json')
-            if not (detail['object'].get('stitches') or {}).get('total'):
-                row['error'] = 'aucun point produit'   # la forme disparait de la broderie
-                return row
-            row['visual'] = visual_metrics(cli, osp, obj['id'], detail, work)
+            listing = call(cli, 'project', 'inspect', str(osp), '--satin-quality', '--json',
+                           timeout=1800)
         except RuntimeError as exc:
-            row['error'] = str(exc)
-        return row
+            return [{'project': osp.stem, 'object': None, 'area_mm2': None, 'strategy': None,
+                     'visual': None, 'error': str(exc)}]
+        rows = []
+        for obj in listing['embroidery_objects']:
+            if obj['type'] != 'auto_satin' or not obj.get('visible', True):
+                continue
+            stitches = obj.get('stitches') or {}
+            row = {'project': osp.stem, 'object': obj['id'], 'area_mm2': obj['region_area_mm2'],
+                   'strategy': (obj.get('params') or {}).get('strategy'),
+                   'visual': stitches.get('visual')}
+            if not stitches.get('total'):
+                row['error'] = 'aucun point produit'   # la forme disparait de la broderie
+            rows.append(row)
+        return rows
 
-    with tempfile.TemporaryDirectory(prefix='satin-measure-') as tmp:
-        tasks = []
-        for index, osp in enumerate(projects):
-            work = Path(tmp) / str(index)   # deux projets peuvent porter le meme nom
-            work.mkdir()
-            listing = call(cli, 'project', 'inspect', str(osp), '--no-stitches', '--json')
-            tasks += [(osp, o, work) for o in listing['embroidery_objects']
-                      if o['type'] == 'auto_satin']
-        with ThreadPoolExecutor(max(1, jobs)) as pool:
-            rows = list(pool.map(one, tasks))
-    result = {'schema': MEASURE_SCHEMA, 'sha': sha, 'limits': visual.VISUAL_LIMITS, 'rows': rows,
+    with ThreadPoolExecutor(max(1, jobs)) as pool:
+        rows = [row for part in pool.map(one, projects) for row in part]
+    result = {'schema': MEASURE_SCHEMA, 'sha': sha, 'rows': rows,
               'summary': summarize_visual(rows, lambda r: 'miette' if
                                           (r['area_mm2'] or 0) < CRUMB_AREA_MM2 else 'colonne')}
     target.write_text(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + '\n',
                       encoding='utf-8')
-    fields = ('project', 'object', 'area_mm2', 'strategy', *visual.VISUAL_LIMITS, 'defects')
+    fields = ('project', 'object', 'area_mm2', 'strategy', *VISUAL_TOLERANCES, 'defects')
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=fields, lineterminator='\n')
     writer.writeheader()
@@ -443,7 +422,7 @@ def measure_projects(cli: str, projects: list[Path], out: Path, sha: str | None,
 
 def _flat_visual(row: dict) -> dict:
     v = row.get('visual') or {}
-    return {**{k: v.get(k) for k in visual.VISUAL_LIMITS},
+    return {**{k: v.get(k) for k in VISUAL_TOLERANCES},
             'defects': ' '.join(v.get('defects') or [])}
 
 
@@ -478,7 +457,7 @@ def summarize(rows: list[dict]) -> dict:
 CSV_FIELDS = ('shape', 'strategy', 'status', 'reason', 'columns', 'stitches', 'top', 'jumps',
               'coverage', 'overflow', 'engine_coverage', 'max_crossing_mm', 'threads',
               'p95_deg_per_mm', 'max_deg_per_mm', 'p95_deg_per_thread', 'max_deg_per_thread',
-              'over_15_deg_per_mm', *visual.VISUAL_LIMITS, 'defects')
+              'over_15_deg_per_mm', *VISUAL_TOLERANCES, 'defects')
 
 
 def to_csv(rows: list[dict]) -> str:

@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "chord.hpp"
-#include "coverage.hpp"
 #include "geometry_detail.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
@@ -465,9 +464,6 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
     }
     if (result.columns.empty()) {
         diag.messages.push_back("balayage parallèle : aucune bande continue");
-    }
-    if (params.measure_coverage) {
-        detail::measure_coverage(region, result);
     }
     return result;
 }

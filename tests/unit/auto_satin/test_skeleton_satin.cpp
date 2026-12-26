@@ -15,6 +15,7 @@
 #include "axis_sampler.hpp"
 #include "chord.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
+#include "openstitch/auto_satin/satin_strategy.hpp"
 #include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/geometry/boolean.hpp"
@@ -752,7 +753,7 @@ TEST_CASE("micro satin: compact square keeps a usable column without relaxing wi
     const auto r = as::generate_skeleton_satin(region, params);
     REQUIRE(r.has_value());
     CHECK(usable(*r));
-    const auto m = as::generate_medial_axis_satin(region, params);
+    const auto m = as::generate_satin(as::SatinStrategy::MedialAxis, region, params);
     REQUIRE(m.has_value());
     CHECK(usable(*m));
     params.min_thread_length = openstitch::Micrometers{600};
@@ -831,8 +832,8 @@ TEST_CASE("micro satin: single stitch medial axis is replaced and deterministic"
     namespace as = openstitch::auto_satin;
     const auto region = pixelated(kDisc, 50, 500, 500);
     const as::SkeletonSatinParameters params;
-    const auto first = as::generate_medial_axis_satin(region, params);
-    const auto second = as::generate_medial_axis_satin(region, params);
+    const auto first = as::generate_satin(as::SatinStrategy::MedialAxis, region, params);
+    const auto second = as::generate_satin(as::SatinStrategy::MedialAxis, region, params);
     REQUIRE(first.has_value());
     REQUIRE(second.has_value());
     CHECK(isMicro(*first));
