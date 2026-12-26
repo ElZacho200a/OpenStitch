@@ -6,8 +6,8 @@
 #include "openstitch/project_ops/auto_satin_service.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,12 +19,16 @@
 #include "openstitch/core/parallel.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/project_ops/satin_dir_guides.hpp"
+#include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/auto_satin_engine.hpp"
+#include "openstitch/stitch_generation/overrides.hpp"
 #include "openstitch/vectorization/vectorize.hpp"
 
 namespace openstitch::project_ops {
 
 namespace {
+
+constexpr double kLongStitchMm = 7.0; // au-delà, le fil accroche et le satin se fractionne
 
 void add_message(std::vector<std::string>& messages, const std::string& message) {
     if (std::find(messages.begin(), messages.end(), message) == messages.end()) {
@@ -143,6 +147,7 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     }
 
     AutoSatinPlan plan;
+    plan.params = request.base;
     if (request.spacing) {
         plan.params.spacing = *request.spacing;
     }
@@ -269,7 +274,6 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
 }
 
 double auto_satin_score(const AutoSatinPlan& plan) {
-    constexpr double kLongStitchMm = 7.0; // au-delà, le fil accroche et le satin se fractionne
     double score = 100.0 * plan.coverage_ratio;
     score -= 4.0 * static_cast<double>(plan.columns > 0 ? plan.columns - 1 : 0);
     score -= 5.0 * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
@@ -282,7 +286,67 @@ double auto_satin_score(const AutoSatinPlan& plan) {
     return score;
 }
 
+std::optional<stitch_analysis::SatinVisual>
+satin_look(const std::vector<stitch::StitchCommand>& commands,
+           const std::vector<geometry::PathSet>& shape, const document::AutoSatinParams& params) {
+    auto visual = stitch_analysis::satin_visual(commands, shape);
+    if (visual && params.jagged != document::SatinJagged::None) {
+        visual->gap_mm = 0.0;
+    }
+    return visual;
+}
+
 namespace {
+
+// Écart de gravité sous lequel deux satins se valent à l'œil (un défaut franc vaut 1 ou plus).
+constexpr double kSameLook = 0.25;
+
+// Mesure les points que l'objet donnerait, cousu seul avec les finitions du projet.
+std::optional<stitch_analysis::SatinVisual> sewn_visual(const document::Project& project,
+                                                        const document::VectorObject& shape,
+                                                        const document::AutoSatinParams& params) {
+    document::Project solo;
+    solo.finishing = project.finishing;
+    solo.fabric = project.fabric;
+    solo.vector_objects.push_back(shape);
+    document::EmbroideryObject satin;
+    satin.id = shape.id;
+    satin.source_vector = shape.id;
+    satin.params = params;
+    solo.embroidery_objects.push_back(std::move(satin));
+    const auto sequence = stitch_generation::effective_sequence(solo);
+    if (!sequence) {
+        return std::nullopt;
+    }
+    const auto commands = stitch::commands_by_object(*sequence);
+    const auto it = commands.find(shape.id.value);
+    return it == commands.end() ? std::nullopt : satin_look(it->second, shape.paths, params);
+}
+
+// Plan accepté, avec la mesure de ses points.
+Result<AutoSatinPlan> plan_and_sew(const document::Project& project, ObjectId vector_object,
+                                   const AutoSatinPlanRequest& request) {
+    auto plan = plan_auto_satin(project, vector_object, request);
+    if (plan && plan->accepted) {
+        document::VectorObject shape = *project.findObject(vector_object);
+        if (plan->restored_contour) {
+            shape.paths = *plan->restored_contour;
+        }
+        plan->visual = sewn_visual(project, shape, plan->params);
+    }
+    return plan;
+}
+
+// Gravité d'un plan (0 = rien à redire). Une colonne de plus est un saut et une reprise visibles ;
+// un fil trop long se fractionne et se lit comme un tatami.
+double look_severity(const AutoSatinPlan& plan) {
+    constexpr double kColumnCost = 0.1;
+    constexpr double kLongCost = 0.1;   // par mm au-delà de `kLongStitchMm`
+    constexpr double kUnmeasured = 1e3; // aucun fil mesurable
+    const double extra = plan.columns > 1 ? static_cast<double>(plan.columns - 1) : 0.0;
+    return (plan.visual ? stitch_analysis::satin_severity(*plan.visual) : kUnmeasured) +
+           kColumnCost * extra + kLongCost * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
+}
 
 // Forme d'un seul morceau cousue d'un seul tenant, bords appariés ; absent si elle ne s'y prête
 // pas.
@@ -293,7 +357,7 @@ std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
     if (contour.size() != 1) {
         return std::nullopt; // un barreau n'appartient qu'à un morceau
     }
-    document::AutoSatinParams probe;
+    document::AutoSatinParams probe = request.base;
     if (request.spacing) {
         probe.spacing = *request.spacing;
     }
@@ -313,7 +377,7 @@ std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
     if (attempt.guides.empty()) {
         return std::nullopt;
     }
-    auto plan = plan_auto_satin(project, vector_object, attempt);
+    auto plan = plan_and_sew(project, vector_object, attempt);
     if (!plan || !plan->accepted) {
         return std::nullopt;
     }
@@ -330,51 +394,106 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
         return g.bar_end && g.origin == document::GuideOrigin::Automatic;
     });
     using S = document::AutoSatinStrategy;
-    constexpr std::array<std::pair<S, bool>, 5> kCandidates{{{S::Skeleton, false},
-                                                             {S::ParallelSweep, false},
-                                                             {S::MedialAxis, false},
-                                                             {S::Guided, false},
-                                                             {S::Skeleton, true}}};
+    std::vector<AutoSatinPlanRequest> attempts;
+    const auto attempt = [&](S strategy, bool compact, std::optional<Angle> sweep) {
+        attempts.push_back(request);
+        attempts.back().strategy = strategy;
+        attempts.back().compact_axis = compact;
+        attempts.back().sweep_angle = sweep;
+    };
+    for (const S strategy : {S::Skeleton, S::ParallelSweep, S::MedialAxis, S::Guided}) {
+        attempt(strategy, false, request.sweep_angle);
+    }
+    attempt(S::Skeleton, true, request.sweep_angle);
+    if (!request.sweep_angle) { // l'angle automatique peut coucher les fils sur un bord
+        for (int k = 0; k < 6; ++k) {
+            attempt(S::ParallelSweep, false, Angle{k * std::numbers::pi / 6.0});
+        }
+    }
     // Chaque essai lit le projet constant et écrit sa case ; le choix est séquentiel.
-    std::vector<std::optional<Result<AutoSatinPlan>>> trials(kCandidates.size());
-    parallel_for(kCandidates.size(), [&](std::size_t i) {
-        AutoSatinPlanRequest attempt = request;
-        attempt.strategy = kCandidates[i].first;
-        attempt.compact_axis = kCandidates[i].second;
-        trials[i] = plan_auto_satin(project, vector_object, attempt);
+    std::vector<std::optional<Result<AutoSatinPlan>>> trials(attempts.size());
+    parallel_for(attempts.size(), [&](std::size_t i) {
+        trials[i] = plan_and_sew(project, vector_object, attempts[i]);
     });
-    // Une méthode qui laisse à nu ce qu'une autre couvre n'est jamais « la meilleure », même en
-    // une seule colonne (sinon la pénalité par colonne fait gagner un satin à trous).
-    constexpr double kCoverageMargin = 0.10;
-    double best_coverage = 0.0;
+    std::vector<AutoSatinPlan> plans;
     for (const auto& trial : trials) {
         if (*trial && (*trial)->accepted) {
-            best_coverage = std::max(best_coverage, (*trial)->coverage_ratio);
+            plans.push_back(**trial);
         }
     }
-    const AutoSatinPlan* best = nullptr;
-    for (const auto& trial : trials) {
-        const auto& plan = *trial;
-        if (plan && plan->accepted && plan->coverage_ratio >= best_coverage - kCoverageMargin &&
-            (best == nullptr || auto_satin_score(*plan) >= auto_satin_score(*best) + 1.0)) {
-            best = &*plan;
-        }
-    }
-    if (best == nullptr) {
+    if (plans.empty()) {
         return std::move(*trials.front());
     }
-    // Dernier recours contre un satin haché : la forme d'un seul tenant, bords appariés.
-    if (best->columns >= kChoppedColumns && request.guides.empty()) {
+    const auto look_less = [](const AutoSatinPlan& a, const AutoSatinPlan& b) {
+        return look_severity(a) < look_severity(b);
+    };
+    const auto& cleanest = *std::min_element(plans.begin(), plans.end(), look_less);
+    if ((look_severity(cleanest) >= 1.0 || cleanest.columns >= kChoppedColumns) &&
+        request.guides.empty()) {
         const auto* shape = project.findObject(vector_object);
-        const auto paired =
-            plan_paired_edges(project, vector_object, request,
-                              best->restored_contour ? *best->restored_contour : shape->paths);
-        if (paired && paired->coverage_ratio >= best_coverage - kCoverageMargin &&
-            auto_satin_score(*paired) >= auto_satin_score(*best) + 1.0) {
-            return *paired;
+        if (auto paired = plan_paired_edges(project, vector_object, request,
+                                            cleanest.restored_contour ? *cleanest.restored_contour
+                                                                      : shape->paths)) {
+            plans.push_back(std::move(*paired));
+        }
+    }
+    // Une méthode qui laisse à nu ce qu'une autre couvre n'est jamais « la meilleure ».
+    constexpr double kCoverageMargin = 0.10;
+    double best_coverage = 0.0;
+    for (const auto& plan : plans) {
+        best_coverage = std::max(best_coverage, plan.coverage_ratio);
+    }
+    std::erase_if(plans, [&](const AutoSatinPlan& plan) {
+        return plan.coverage_ratio < best_coverage - kCoverageMargin;
+    });
+    const double lowest = look_severity(*std::min_element(plans.begin(), plans.end(), look_less));
+    const AutoSatinPlan* best = nullptr;
+    for (const auto& plan : plans) {
+        if (look_severity(plan) <= lowest + kSameLook &&
+            (best == nullptr || auto_satin_score(plan) >= auto_satin_score(*best) + 1.0)) {
+            best = &plan;
         }
     }
     return *best;
+}
+
+Result<std::optional<AutoSatinPlan>>
+plan_satin_improvement(const document::Project& project, const document::EmbroideryObject& object) {
+    const auto* params = std::get_if<document::AutoSatinParams>(&object.params);
+    const auto* shape = project.findObject(object.source_vector);
+    if (params == nullptr || shape == nullptr) {
+        return fail(ErrorCategory::UserInput,
+                    "objet " + std::to_string(object.id.value) + " : auto-satin attendu");
+    }
+    const bool guided =
+        std::any_of(params->guides.begin(), params->guides.end(), [](const auto& guide) {
+            return guide.origin == document::GuideOrigin::Manual;
+        });
+    if (guided) {
+        return std::nullopt;
+    }
+    AutoSatinPlanRequest request;
+    request.base = *params;
+    request.strategy = params->strategy;
+    request.compact_axis = params->compact_axis;
+    request.sweep_angle = params->sweep_angle;
+    request.guides = params->guides;
+    request.use_pristine_contour = false; // la forme d'un satin posé n'est jamais retouchée
+    const auto now = plan_and_sew(project, shape->id, request);
+    if (!now) {
+        return std::unexpected(now.error());
+    }
+    if (now->visual && stitch_analysis::satin_defects(*now->visual).empty()) {
+        return std::nullopt;
+    }
+    auto best = plan_best_auto_satin(project, shape->id, request);
+    if (!best) {
+        return std::unexpected(best.error());
+    }
+    if (!best->accepted || look_severity(*best) + kSameLook > look_severity(*now)) {
+        return std::nullopt;
+    }
+    return std::move(*best);
 }
 
 std::optional<SatinWidth> satin_width(const document::Project& project, ObjectId vector_object) {

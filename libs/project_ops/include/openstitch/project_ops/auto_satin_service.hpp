@@ -9,6 +9,7 @@
 #include "openstitch/core/ids.hpp"
 #include "openstitch/core/units.hpp"
 #include "openstitch/document/project.hpp"
+#include "openstitch/stitch_analysis/satin_visual.hpp"
 
 namespace openstitch::project_ops {
 
@@ -19,6 +20,8 @@ namespace openstitch::project_ops {
 // moindre qualité : si le moteur ne construit aucune colonne, le plan est refusé avec ses
 // messages.
 struct AutoSatinPlanRequest {
+    // Réglages gardés (satin déjà posé) ; les champs ci-dessous l'emportent.
+    document::AutoSatinParams base;
     std::optional<Micrometers> spacing; // défaut : celui d'`AutoSatinParams` (0,4 mm)
     bool compact_axis{false};           // formes compactes : axe synthétique (cf. moteur)
     document::AutoSatinStrategy strategy{document::kDefaultAutoSatinStrategy}; // méthode
@@ -37,11 +40,13 @@ struct AutoSatinPlan {
     std::size_t columns{0};
     double coverage_ratio{0.0}; // 0 si non mesurée
     bool coverage_measured{false};
-    double max_crossing_mm{0.0};       // plus longue traversée de fil
-    std::size_t crossing_pairs{0};     // paires de traversées qui se croisent
-    std::size_t outside_threads{0};    // traversées qui sortent de la forme
-    double pinched_ratio{0.0};         // part du fil en éventail (`auto_satin::SatinMetrics`)
-    double slant_ratio{0.0};           // inclinaison moyenne des fils sur la ligne médiane
+    double max_crossing_mm{0.0};    // plus longue traversée de fil
+    std::size_t crossing_pairs{0};  // paires de traversées qui se croisent
+    std::size_t outside_threads{0}; // traversées qui sortent de la forme
+    double pinched_ratio{0.0};      // part du fil en éventail (`auto_satin::SatinMetrics`)
+    double slant_ratio{0.0};        // inclinaison moyenne des fils sur la ligne médiane
+    // Ce que l'œil verrait des points réellement cousus ; rempli par `plan_best_auto_satin`.
+    std::optional<stitch_analysis::SatinVisual> visual;
     std::vector<std::string> messages; // refus et avertissements nommés du moteur
     std::string refusal;               // phrase de refus (vide si accepté)
 
@@ -67,19 +72,31 @@ struct AutoSatinPlan {
                                                     ObjectId vector_object,
                                                     const AutoSatinPlanRequest& request = {});
 
-// Essaie toutes les méthodes (et l'axe compact) sur la forme et rend la mieux notée : couverture
-// d'abord, puis pénalité par colonne en plus, par millimètre de traversée au-delà de 7 mm, par
-// croisement, pour les fils en éventail et pour les fils couchés le long de la forme. Une méthode
-// qui couvre 10 points de moins que la plus couvrante est écartée. `strategy` et `compact_axis` de
-// la demande sont ignorés. Une forme d'un seul morceau que toutes découpent en `kChoppedColumns`
-// colonnes ou plus est aussi essayée d'un seul tenant, bords appariés (`auto_satin::pair_edges`) :
-// le plan est alors un satin directionnel à barreaux AUTOMATIQUES. Jamais essayé si la demande
-// porte des guides posés à la main. Aucune méthode ne construit de colonne : le refus de la
-// première (squelette). Déterministe : à moins d'un point d'écart, la première méthode essayée est
-// gardée.
+// Coud réellement la forme avec chaque méthode (l'axe compact, et le balayage tous les 30° si aucun
+// angle n'est imposé) et rend celle dont les points
+// ont le moins de défauts visibles (`stitch_analysis::satin_severity`, plus un dixième de défaut
+// par colonne en trop). À allure égale, `auto_satin_score` départage, puis l'ordre des méthodes.
+// Une méthode qui couvre 10 points de moins que la plus couvrante est écartée. `strategy` et
+// `compact_axis` de la demande sont ignorés. Une forme d'un seul morceau que toutes découpent en
+// `kChoppedColumns` colonnes ou plus, ou cousent avec un défaut, est aussi essayée d'un seul
+// tenant, bords appariés (`auto_satin::pair_edges`) : le plan est alors un satin directionnel à
+// barreaux AUTOMATIQUES. Jamais essayé si la demande porte des guides posés à la main. Aucune
+// méthode ne construit de colonne : le refus de la première (squelette). Déterministe.
 [[nodiscard]] Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project,
                                                          ObjectId vector_object,
                                                          const AutoSatinPlanRequest& request = {});
+
+// Mesure les points d'un auto-satin (`stitch_analysis::satin_visual`). Un bord irrégulier voulu
+// (`jagged`) laisse exprès du tissu nu : ce n'est pas un trou.
+[[nodiscard]] std::optional<stitch_analysis::SatinVisual>
+satin_look(const std::vector<stitch::StitchCommand>& commands,
+           const std::vector<geometry::PathSet>& shape, const document::AutoSatinParams& params);
+
+// Meilleure méthode pour un auto-satin déjà posé, seulement si elle se voit : absent s'il est sans
+// défaut, orienté par des guides posés à la main, ou si aucune méthode ne fait nettement mieux.
+// Forme, espacement, sous-couches et compensation sont gardés.
+[[nodiscard]] Result<std::optional<AutoSatinPlan>>
+plan_satin_improvement(const document::Project& project, const document::EmbroideryObject& object);
 
 // À partir de ce nombre de colonnes, une forme se lit comme hachée (sauts, changements de sens).
 inline constexpr std::size_t kChoppedColumns = 4;

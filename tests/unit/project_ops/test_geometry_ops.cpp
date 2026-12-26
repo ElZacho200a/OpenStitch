@@ -123,10 +123,10 @@ double mm(Micrometers v) {
 
 TEST_CASE("geometry_ops catalogue complet et exemples valides", "[project_ops][geometry]") {
     const std::vector<std::string> expected{
-        "add_shape",    "duplicate_object", "translate",    "rotate",
-        "scale",        "mirror",           "merge",        "split",
-        "split_path",   "break_apart",      "remove_holes", "fill_block_holes",
-        "set_geometry", "auto_satin"};
+        "add_shape",    "duplicate_object", "translate",     "rotate",
+        "scale",        "mirror",           "merge",         "split",
+        "split_path",   "break_apart",      "remove_holes",  "fill_block_holes",
+        "set_geometry", "auto_satin",       "improve_satins"};
     REQUIRE(registry().size() == expected.size());
     for (const auto& name : expected) {
         const OpSpec* found = nullptr;
@@ -966,6 +966,66 @@ TEST_CASE("best satin sews a toothed arch in one piece, by automatic bars",
         REQUIRE(env.run("auto_satin", json{{"object", obj.value}, {"strategy", "best"}}).ok);
         CHECK(params().guides == mine.guides);
     }
+}
+
+TEST_CASE("improve_satins reprend les satins abimes et eux seuls",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    Env env;
+    const auto satin = [&](ObjectId id) -> document::AutoSatinParams& {
+        return std::get<document::AutoSatinParams>(env.project.findEmbroidery(id)->params);
+    };
+    const auto add_satin = [&](const json& points) {
+        REQUIRE(env.run("add_shape", json{{"points_mm", points}}).ok);
+        const ObjectId id = env.project.embroidery_objects.back().id;
+        REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "skeleton"}}).ok);
+        return id;
+    };
+    // Bande droite : rien a redire. Croix : le squelette y casse la direction des fils.
+    const json cross{{0, 4},  {4, 4}, {4, 0},  {7, 0},  {7, 4}, {11, 4},
+                     {11, 7}, {7, 7}, {7, 11}, {4, 11}, {4, 7}, {0, 7}};
+    const ObjectId clean = add_satin(json{{20, 0}, {40, 0}, {40, 4}, {20, 4}});
+    const ObjectId damaged = add_satin(cross);
+    satin(damaged).spacing = Micrometers{350};
+    const auto before = env.project.embroidery_objects;
+    const auto depth = env.stack.undoNames().size();
+
+    const auto r = env.run("improve_satins", json::object());
+    REQUIRE(r.ok);
+    CHECK(r.result["examined"] == 2);
+    REQUIRE(r.result["changed"].size() == 1);
+    CHECK(r.result["changed"][0]["id"] == damaged.value);
+    CHECK(satin(damaged) != std::get<document::AutoSatinParams>(before[1].params));
+    CHECK(satin(damaged).spacing == Micrometers{350});
+    CHECK(satin(clean) == std::get<document::AutoSatinParams>(before[0].params));
+
+    SECTION("une seconde passe ne change rien et n'enregistre rien") {
+        const auto again = env.run("improve_satins", json::object());
+        REQUIRE(again.ok);
+        CHECK(again.result["changed"].empty());
+        CHECK(env.stack.undoNames().size() == depth + 1);
+    }
+    SECTION("une seule annulation rend tous les satins") {
+        env.stack.undo(env.project);
+        CHECK(satin(damaged) == std::get<document::AutoSatinParams>(before[1].params));
+    }
+    SECTION("un satin guide a la main n'est pas touche") {
+        env.stack.undo(env.project);
+        document::AutoSatinGuide guide;
+        guide.anchor = {Micrometers{5500}, Micrometers{5500}};
+        satin(damaged).guides = {guide};
+        CHECK(env.run("improve_satins", json::object()).result["changed"].empty());
+    }
+}
+
+TEST_CASE("un bord irregulier voulu n'est pas mesure comme un trou",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    Env env;
+    const ObjectId id = add_rect(env, 0, 0, 30, 6);
+    REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "parallel_sweep"}}).ok);
+    auto& params = std::get<document::AutoSatinParams>(env.project.findEmbroidery(id)->params);
+    params.jagged = document::SatinJagged::Both;
+    params.jagged_amplitude = Micrometers{1500};
+    CHECK(env.run("improve_satins", json::object()).result["changed"].empty());
 }
 
 TEST_CASE("auto_satin directional strategy sews the imposed bars, refuses without bars",

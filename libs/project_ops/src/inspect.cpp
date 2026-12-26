@@ -16,6 +16,7 @@
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/image/ops.hpp"
 #include "openstitch/project_io/project_io.hpp"
+#include "openstitch/project_ops/auto_satin_service.hpp"
 #include "openstitch/project_ops/boundary_blend.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_analysis/analyze.hpp"
@@ -485,7 +486,8 @@ std::map<std::uint64_t, ObjectStitches> per_object_stitches(const document::Proj
             const auto* shape = project.findObject(e.source_vector);
             const auto it = commands.find(e.id.value);
             if (e.is_auto_satin() && shape != nullptr && it != commands.end()) {
-                out.at(e.id.value).visual = stitch_analysis::satin_visual(it->second, shape->paths);
+                out.at(e.id.value).visual = satin_look(
+                    it->second, shape->paths, std::get<document::AutoSatinParams>(e.params));
             }
         });
     }
