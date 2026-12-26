@@ -3,7 +3,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <vector>
 
 #include "openstitch/auto_satin/satin_strategy.hpp"
@@ -98,4 +100,29 @@ TEST_CASE("bouts de colonne : un anneau n'a pas de bout", "[column_ends]") {
     const auto& c = r->columns.front().crossings;
     CHECK(c.front().a == c.back().a);
     CHECK(c.front().b == c.back().b);
+}
+
+TEST_CASE("bouts de colonne : pas de fil partiel au raccord d'un anneau guide", "[column_ends]") {
+    const auto circle = [](double radius) {
+        std::vector<Vec2um> points;
+        for (int k = 0; k < 360; ++k) {
+            const double a = k * std::numbers::pi / 180.0;
+            points.push_back(um(static_cast<std::int32_t>(std::lround(radius * std::cos(a))),
+                                static_cast<std::int32_t>(std::lround(radius * std::sin(a)))));
+        }
+        return points;
+    };
+    auto ring = polygon(circle(15000));
+    ring.holes.push_back(polygon(circle(6000)).outer);
+    auto guide = circle(10500);
+    guide.push_back(guide.front());
+    as::SkeletonSatinParameters params;
+    params.guides.push_back({guide.front(), 0.0, false, guide});
+    const auto r = as::generate_satin(as::SatinStrategy::Guided, ring, params);
+    REQUIRE(r);
+    REQUIRE(r->columns.size() == 1);
+    REQUIRE(r->columns.front().crossings.size() > 100);
+    for (const auto& c : r->columns.front().crossings) { // chaque fil traverse les 9 mm
+        CHECK(std::hypot(c.a.x.value - c.b.x.value, c.a.y.value - c.b.y.value) > 8500.0);
+    }
 }

@@ -171,6 +171,19 @@ private:
     double sewnReach_; // plus près d'un fil que cela : déjà cousu
 };
 
+// Anneau : le dernier fil rejoint le premier, exactement ou à un espacement près. Rien n'est nu.
+bool closed_ring(const std::vector<SkeletonSatinCrossing>& threads, double spacing) {
+    constexpr std::size_t kShortest = 5; // moins de fils : une colonne courte, pas un anneau
+    const auto& first = threads.front();
+    const auto& last = threads.back();
+    if (first.a == last.a && first.b == last.b) {
+        return true;
+    }
+    const auto apart = [](Vec2um p, Vec2um q) { return norm(to_p2(p) - to_p2(q)); };
+    return threads.size() >= kShortest && apart(first.a, last.a) <= 1.5 * spacing &&
+           apart(first.b, last.b) <= 1.5 * spacing;
+}
+
 } // namespace
 
 void close_column_ends(const geometry::PathSet& region, const SkeletonSatinParameters& params,
@@ -179,8 +192,7 @@ void close_column_ends(const geometry::PathSet& region, const SkeletonSatinParam
     const EndCloser closer(polys, result.columns, params);
     for (std::size_t i = 0; i < result.columns.size(); ++i) {
         auto& threads = result.columns[i].crossings;
-        if (threads.size() < 2 ||
-            (threads.front().a == threads.back().a && threads.front().b == threads.back().b)) {
+        if (threads.size() < 2 || closed_ring(threads, 1.0 * params.spacing.value)) {
             continue; // fil isolé (aucune direction d'avance) ou anneau fermé
         }
         const auto after = closer.extend(i, false, threads.back(), threads[threads.size() - 2]);
