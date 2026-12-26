@@ -3,7 +3,6 @@
 
 #include "task_pump.hpp"
 
-#include <QColor>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -12,9 +11,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
-#include <QPageSize>
 #include <QPainter>
-#include <QPdfWriter>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <algorithm>
@@ -35,7 +32,7 @@
 #include "openstitch/project_ops/factory.hpp"
 #include "openstitch/stitch_analysis/placement_template.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
-#include "production_sheet.hpp"
+#include "production_sheet_document.hpp"
 #include "view_tools.hpp"
 
 namespace openstitch::desktop_v2::studio {
@@ -164,83 +161,6 @@ struct MachineOutcome {
     stitch::StitchStats stats;
     std::string warning; // vide : le motif tient dans le cadre / le champ / le format
 };
-
-struct SheetJob {
-    ProductionSheet sheet;
-    std::filesystem::path png;
-};
-
-void layoutProductionPdf(const QString& pdfPath, const ProductionSheet& s, const QImage& preview,
-                         const QString& title) {
-    QPdfWriter writer(pdfPath);
-    writer.setPageSize(QPageSize(QPageSize::A4));
-    writer.setResolution(120);
-    writer.setTitle(title);
-    QPainter p(&writer);
-    const int margin = 60;
-    int y = margin;
-    QFont f = p.font();
-    f.setPointSize(16);
-    f.setBold(true);
-    p.setFont(f);
-    p.drawText(margin, y + 24, title);
-    y += 60;
-    f.setPointSize(10);
-    f.setBold(false);
-    p.setFont(f);
-    const auto line = [&](const QString& text) {
-        p.drawText(margin, y, text);
-        y += 22;
-    };
-    line(QObject::tr("Motif : %1 × %2 mm — cadre : %3 × %4 mm%5")
-             .arg(s.designWidthMm, 0, 'f', 1)
-             .arg(s.designHeightMm, 0, 'f', 1)
-             .arg(s.hoopWidthMm, 0, 'f', 0)
-             .arg(s.hoopHeightMm, 0, 'f', 0)
-             .arg(s.fitsHoop ? QString() : QObject::tr("  ⚠ dépasse la zone brodable")));
-    line(QObject::tr("%1 objets · %2 points · %3 sauts · %4 coupes · %5 changements de fil")
-             .arg(s.objects)
-             .arg(s.stitches)
-             .arg(s.jumps)
-             .arg(s.trims)
-             .arg(s.colorChanges));
-    line(QObject::tr("Fil : %1 m · durée estimée : %2 min (800 points/min)")
-             .arg(s.threadMetres, 0, 'f', 1)
-             .arg(s.minutesAt800spm, 0, 'f', 0));
-    y += 10;
-    if (!preview.isNull()) {
-        const int maxW = writer.width() - 2 * margin;
-        const QImage scaled =
-            preview.scaled(maxW, 520, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        p.drawImage(margin, y, scaled);
-        y += scaled.height() + 20;
-    }
-    f.setBold(true);
-    p.setFont(f);
-    line(QObject::tr("Plan de fils (ordre de couture)"));
-    f.setBold(false);
-    p.setFont(f);
-    int n = 1;
-    for (const auto& b : s.blocks) {
-        if (y > writer.height() - margin) {
-            writer.newPage();
-            y = margin;
-        }
-        p.fillRect(margin, y - 14, 18, 14, QColor(b.rgb[0], b.rgb[1], b.rgb[2]));
-        p.drawRect(margin, y - 14, 18, 14);
-        p.drawText(margin + 28, y,
-                   QObject::tr("%1. #%2%3%4 — %5 points, %6 mm — %7")
-                       .arg(n++)
-                       .arg(b.rgb[0], 2, 16, QLatin1Char('0'))
-                       .arg(b.rgb[1], 2, 16, QLatin1Char('0'))
-                       .arg(b.rgb[2], 2, 16, QLatin1Char('0'))
-                       .arg(b.stitches)
-                       .arg(b.lengthMm, 0, 'f', 0)
-                       .arg(fromUtf8(b.objects)));
-        y += 22;
-    }
-    p.end();
-}
 
 } // namespace
 
@@ -1512,31 +1432,20 @@ void FileController::exportProductionSheet(const QUrl& url) {
         return;
     }
     const auto snapshot = studio_.session().snapshot();
-    const auto png =
-        std::filesystem::temp_directory_path() /
-        ("openstitch_studio_sheet_" + std::to_string(studio_.session().revision()) + ".png");
-    runJob<SheetJob>(
+    runJob<int>(
         QStringLiteral("Fiche de production"),
-        [snapshot, png](const TaskContext& task) -> Result<SheetJob> {
-            auto sheet = buildProductionSheet(*snapshot, task);
-            if (!sheet) {
-                return std::unexpected(sheet.error());
+        [snapshot, pdf, title = studio_.title()](const TaskContext& task) -> Result<int> {
+            const auto document = buildProductionDocument(snapshot, title, task);
+            if (!document) {
+                return std::unexpected(document.error());
             }
-            SheetJob job{std::move(*sheet), {}};
-            if (job.sheet.stitches > 0 && export_preview_png(snapshot, png, 8.0, task)) {
-                job.png = png;
+            if (!writeProductionPdf(fromPath(pdf), **document)) {
+                return fail(ErrorCategory::OperationImpossible, "le fichier n'a pas pu être écrit",
+                            "Fermez-le s'il est ouvert ailleurs, ou choisissez un autre dossier.");
             }
-            return job;
+            return 0;
         },
-        [this, pdf](SheetJob&& job) {
-            QImage preview;
-            if (!job.png.empty()) {
-                preview.load(fromPath(job.png));
-                std::error_code ec;
-                std::filesystem::remove(job.png, ec);
-            }
-            layoutProductionPdf(fromPath(pdf), job.sheet, preview,
-                                QStringLiteral("Fiche de production — OpenStitch"));
+        [this, pdf](int&&) {
             setMessage(QStringLiteral("Fiche écrite : %1").arg(fromPath(pdf.filename())));
         },
         QStringLiteral("Fiche impossible : "));

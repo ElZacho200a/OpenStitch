@@ -506,3 +506,19 @@ if(TARGET openstitch::studio_ui AND Qt6Test_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QML_IMPORT_PATH=${cx03_imports};QT_QPA_FONTDIR=${PROJECT_SOURCE_DIR}/resources/fonts"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
+
+# Fiche de production dans l'application (vraie fenêtre, vrai PDF).
+if(TARGET openstitch::studio_ui AND Qt6Test_FOUND)
+    add_executable(test_desktop_v2_studio_production_sheet test_studio_production_sheet.cpp)
+    target_link_libraries(test_desktop_v2_studio_production_sheet
+        PRIVATE openstitch::studio_ui Qt6::Test openstitch::warnings)
+    qt_add_resources(test_desktop_v2_studio_production_sheet studio_production_sheet_qml
+        PREFIX "/studio" BASE "${studio_test_qml_root}" FILES ${studio_all_qml}
+            "${studio_test_qml_root}/qml/qmldir")
+    add_test(NAME test_desktop_v2_studio_production_sheet
+        COMMAND test_desktop_v2_studio_production_sheet -o -,txt)
+    get_filename_component(sheet_qml_imports "${Qt6_DIR}/../../../qml" ABSOLUTE)
+    set_tests_properties(test_desktop_v2_studio_production_sheet PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QML_IMPORT_PATH=${sheet_qml_imports};QT_QPA_FONTDIR=${PROJECT_SOURCE_DIR}/resources/fonts"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()

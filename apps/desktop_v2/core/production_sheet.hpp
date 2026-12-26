@@ -4,7 +4,7 @@
 // Desktop V2 -- fiche de production : tout ce qu'un opérateur doit savoir avant de lancer la
 // machine (dimensions du motif et du cadre, comptes de points / sauts / coupes, plan de fils dans
 // l'ordre de couture, durée estimée). Calculée sur la séquence EFFECTIVE (jamais stockée). Sans
-// Qt ; l'interface la met en page en PDF.
+// Qt ; l'interface la met en page (vue dans l'application et PDF).
 
 #include <array>
 #include <cstddef>
@@ -22,6 +22,7 @@ struct ThreadBlock {
     std::array<std::uint8_t, 3> rgb{0, 0, 0};
     std::size_t stitches{0};
     double lengthMm{0.0};
+    std::string thread; // référence du nuancier (« Madeira Polyneon 1919 - Bleu ») ; vide : libre
     std::string objects; // noms des objets de ce bloc, séparés par « , » (au plus 3 puis « … »)
 };
 

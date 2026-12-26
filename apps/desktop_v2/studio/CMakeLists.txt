@@ -47,6 +47,8 @@ add_library(openstitch_studio_ui STATIC
     help_controller.cpp help_controller.hpp
     digitize_gestures.cpp digitize_gestures.hpp
     pull_controller.cpp pull_controller.hpp
+    production_sheet_document.cpp production_sheet_document.hpp
+    production_sheet_controller.cpp production_sheet_controller.hpp
     applique_controller.cpp applique_controller.hpp
     fix_controller.cpp fix_controller.hpp
     image_space_controller.cpp image_space_controller.hpp
@@ -116,6 +118,7 @@ set(studio_qml_files
     qml/SatinPanel.qml qml/FadeProperties.qml qml/FadeStylePreview.qml qml/BoundaryBlendPanel.qml qml/BoundaryBlendFrontiers.qml qml/PointEditPanel.qml qml/DigitizeHub.qml qml/CanvasToolRail.qml qml/ToolRail.qml qml/ToolRailCard.qml qml/ToolOptions.qml qml/ToolOverlay.qml qml/RealisticToggle.qml qml/HandlesOverlay.qml qml/NeedleOriginMarker.qml qml/FillCenterMarker.qml qml/PullPanel.qml qml/AppliquePanel.qml qml/FixPanel.qml qml/ScriptPanel.qml qml/StudioTextArea.qml qml/qmldir
     qml/spaces/SpaceHost.qml qml/spaces/ImageSpace.qml qml/spaces/SegmentationSpace.qml
     qml/spaces/VectorSpace.qml qml/spaces/PointsSpace.qml)
+list(APPEND studio_qml_files qml/ProductionSheetDialog.qml)
 list(APPEND studio_qml_files qml/spaces/vector/VectorShapePanel.qml)
 list(APPEND studio_qml_files qml/spaces/vector/VectorQuickBar.qml)
 # Les sous-composants d'un espace (qml/spaces/<x>/...) s'ajoutent ICI, une ligne par fichier.

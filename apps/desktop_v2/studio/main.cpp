@@ -46,6 +46,7 @@
 #include "point_edit_controller.hpp"
 #include "points_space_controller.hpp"
 #include "preferences_controller.hpp"
+#include "production_sheet_controller.hpp"
 #include "pull_controller.hpp"
 #include "qml_dev_loader.hpp"
 #include "region_controller.hpp"
@@ -106,9 +107,9 @@ int main(int argc, char** argv) {
              "Recette : ouvre ces panneaux avant --screenshot (liste séparée par des "
              "virgules : vue, fils, analyse, satin, fondu, points, tirage, applique, corriger, "
              "script, script-apercu (tout sélectionner puis aperçu du script), "
-             "inspecteur, preferences, avances, recherche:<texte>, simple (mode Simple), "
-             "simple-couleurs (étape des couleurs), simple-creer (puis création depuis l'image), "
-             "simple-image, simple-confirmer, "
+             "inspecteur, preferences, fiche (fiche de production), avances, recherche:<texte>, "
+             "simple (mode Simple), simple-couleurs (étape des couleurs), "
+             "simple-creer (puis création depuis l'image), simple-image, simple-confirmer, "
              "simple-lecture, simple-texte, simple-prenom, simple-forme, simple-reduire, "
              "simple-tout, simple-couper ; un seul panneau à la fois "
              "par groupe, le dernier gagne)"),
@@ -219,9 +220,11 @@ int main(int argc, char** argv) {
     ScriptController selectionScript(controller);
 #endif
     PointsSpaceController pointsSpace(controller);
+    ProductionSheetController productionSheet(controller);
     VectorSpaceController vectorStage(controller);
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("pointsSpace"), &pointsSpace);
+    engine.rootContext()->setContextProperty(QStringLiteral("productionSheet"), &productionSheet);
     engine.rootContext()->setContextProperty(QStringLiteral("digitizer"), &digitizer);
     engine.rootContext()->setContextProperty(QStringLiteral("pull"), &pull);
     engine.rootContext()->setContextProperty(QStringLiteral("applique"), &applique);
@@ -490,6 +493,10 @@ int main(int argc, char** argv) {
                 window->setProperty("editOpen", true);
             } else if (name == QStringLiteral("preferences")) {
                 QMetaObject::invokeMethod(window, "openPreferences");
+            } else if (name == QStringLiteral("fiche")) {
+                if (auto* panel = window->findChild<QObject*>(QStringLiteral("filePanel"))) {
+                    QMetaObject::invokeMethod(panel, "openProductionSheet");
+                }
             } else if (name == QStringLiteral("ia") || name == QStringLiteral("ia-segmenter")) {
                 // Recette : onglet « IA » de l'espace Segmentation ; « ia-segmenter » lance en plus
                 // l'analyse (moteur : OPENSTITCH_AI_RECIPE_ENGINE, vide = backend préféré).
@@ -640,8 +647,9 @@ int main(int argc, char** argv) {
             if (!canvas) {
                 canvas = window->findChild<GpuCanvas*>(); // canevas de l'espace courant
             }
-            if (controller.busy() || imageTools.busy() || recipeAiPending || recipeScrollPending ||
-                recipeScriptPending || recipeSimpleDone < recipeSimpleQueued) {
+            if (controller.busy() || productionSheet.busy() || imageTools.busy() ||
+                recipeAiPending || recipeScrollPending || recipeScriptPending ||
+                recipeSimpleDone < recipeSimpleQueued) {
                 return;
             }
             // Recette --digitize-mode : la surcouche des gestes est un Canvas QML repeint au

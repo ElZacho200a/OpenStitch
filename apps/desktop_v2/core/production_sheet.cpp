@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <set>
 
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch/timing.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
+#include "openstitch/thread_palette/catalog.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -15,6 +17,23 @@ namespace {
 
 double mm(Micrometers v) {
     return to_millimeters(v).value;
+}
+
+std::string threadLabel(const std::optional<thread_palette::ThreadKey>& key) {
+    if (!key) {
+        return {};
+    }
+    const auto thread = thread_palette::find_by_code(key->chart_id, key->code);
+    if (!thread) {
+        return key->chart_id + " " + key->code; // nuancier personnel : la référence telle quelle
+    }
+    std::string label;
+    for (const auto& part : {thread->brand, thread->range, thread->key.code}) {
+        if (!part.empty()) {
+            label += (label.empty() ? "" : " ") + part;
+        }
+    }
+    return thread->name.empty() ? label : label + " - " + thread->name;
 }
 
 } // namespace
@@ -28,7 +47,7 @@ Result<ProductionSheet> buildProductionSheet(const document::Project& project,
     const bool anyVisible = std::any_of(
         project.embroidery_objects.begin(), project.embroidery_objects.end(),
         [&](const document::EmbroideryObject& o) { return o.visible && project.calqueVisible(o); });
-    if (!anyVisible) {
+    if (!anyVisible && !project.imported_design) {
         return sheet; // document vide : fiche sans plan de fils
     }
     auto sequence = stitch_generation::effective_sequence(project, task);
@@ -60,6 +79,7 @@ Result<ProductionSheet> buildProductionSheet(const document::Project& project,
     bool open = false;
     bool havePrev = false;
     Vec2um prev{};
+    std::size_t colour = 0; // rang de couleur d'un fichier machine (points sans objet)
     const auto flush = [&] {
         if (open && current.stitches > 0) {
             if (nameCount > 3) {
@@ -75,6 +95,7 @@ Result<ProductionSheet> buildProductionSheet(const document::Project& project,
     for (const auto& c : sequence->commands) {
         if (c.type == stitch::CommandType::ColorChange || c.type == stitch::CommandType::End) {
             flush();
+            ++colour;
             havePrev = false;
             continue;
         }
@@ -87,6 +108,12 @@ Result<ProductionSheet> buildProductionSheet(const document::Project& project,
             open = true;
             if (obj != nullptr) {
                 current.rgb = obj->rgb;
+                current.thread = threadLabel(obj->thread);
+            } else if (project.imported_design &&
+                       colour < project.imported_design->color_blocks.size()) {
+                const auto& known = project.imported_design->color_blocks[colour];
+                current.rgb = known.rgb;
+                current.thread = threadLabel(known.thread_key);
             }
         }
         if (obj != nullptr && names.insert(obj->name).second) {
