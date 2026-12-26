@@ -334,8 +334,8 @@ private slots:
         create(rig);
         QCOMPARE(rig.steps(), steps + 2);
         QCOMPARE(rig.threads.entries().size(), 1);
-        const auto design = rig.view.designSize();
-        QVERIFY(design.value(QStringLiteral("heightMm")).toDouble() > 0.0);
+        // La taille vient de la simulation, prête un peu après la scène.
+        QTRY_VERIFY(rig.view.designSize().value(QStringLiteral("heightMm")).toDouble() > 0.0);
         noWarnings(rig);
     }
 
