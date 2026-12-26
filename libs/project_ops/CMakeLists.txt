@@ -23,6 +23,7 @@ add_library(openstitch_project_ops
     src/op_steps.cpp
     src/semantic.cpp
     src/auto_satin_service.cpp
+    src/satin_choice.cpp
     src/quality.cpp
     src/render.cpp
     src/recipe_swatch.cpp

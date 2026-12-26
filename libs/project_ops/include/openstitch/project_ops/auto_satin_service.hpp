@@ -73,15 +73,15 @@ struct AutoSatinPlan {
                                                     const AutoSatinPlanRequest& request = {});
 
 // Coud réellement la forme avec chaque méthode (l'axe compact, et le balayage tous les 15° si aucun
-// angle n'est imposé) et rend celle dont les points
-// ont le moins de défauts visibles (`stitch_analysis::satin_severity`, plus un dixième de défaut
-// par colonne en trop). À allure égale, `auto_satin_score` départage, puis l'ordre des méthodes.
-// Une méthode qui couvre 10 points de moins que la plus couvrante est écartée. `strategy` et
-// `compact_axis` de la demande sont ignorés. Une forme d'un seul morceau que toutes découpent en
-// `kChoppedColumns` colonnes ou plus, ou cousent avec un défaut, est aussi essayée d'un seul
-// tenant, bords appariés (`auto_satin::pair_edges`) : le plan est alors un satin directionnel à
-// barreaux AUTOMATIQUES. Jamais essayé si la demande porte des guides posés à la main. Aucune
-// méthode ne construit de colonne : le refus de la première (squelette). Déterministe.
+// angle n'est imposé) et rend celle dont les points ont le moins de défauts visibles
+// (`stitch_analysis::satin_severity`, plus un dixième de défaut par colonne en trop). À allure
+// égale, `auto_satin_score` départage, puis l'ordre des méthodes. Une méthode qui couvre 10 points
+// de moins que la plus couvrante est écartée. `strategy` et `compact_axis` de la demande sont
+// ignorés. Une forme d'un seul morceau que toutes découpent en `kChoppedColumns` colonnes ou plus,
+// ou cousent avec un défaut, est aussi essayée d'un seul tenant, bords appariés
+// (`auto_satin::pair_edges`) : le plan est alors un satin directionnel à barreaux AUTOMATIQUES.
+// Jamais essayé si la demande porte des guides posés à la main. Aucune méthode ne construit de
+// colonne : le refus de la première (squelette). Déterministe.
 [[nodiscard]] Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project,
                                                          ObjectId vector_object,
                                                          const AutoSatinPlanRequest& request = {});
