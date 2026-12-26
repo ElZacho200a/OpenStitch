@@ -439,6 +439,62 @@ private slots:
         QVERIFY(!layer->pick(10.0, 3.0, 0.5).has_value());
     }
 
+    // Un trait ouvert était refermé et rempli : le bouquet devenait de grands triangles.
+    void strokesAreDrawnAsBandsNotSurfaces() {
+        const auto corner = [](std::int32_t x, std::int32_t y) {
+            return geometry::PathNode{Vec2um{Micrometers{x}, Micrometers{y}},
+                                      geometry::NodeType::Corner, std::nullopt, std::nullopt};
+        };
+        const auto area = [](const VectorLayer& layer) {
+            double sum = 0.0;
+            const auto& t = layer.triangles();
+            for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+                sum += std::abs((t[i + 1].x - t[i].x) * (t[i + 2].y - t[i].y) -
+                                (t[i + 2].x - t[i].x) * (t[i + 1].y - t[i].y)) /
+                       2.0;
+            }
+            return sum;
+        };
+        // Un L ouvert de 2 × 20 mm : refermé, il couvrirait 200 mm².
+        document::Project project;
+        document::VectorObject bend;
+        bend.id = ObjectId{1};
+        geometry::Path path;
+        path.closed = false;
+        path.nodes = {corner(0, 0), corner(20'000, 0), corner(20'000, 20'000)};
+        bend.paths.push_back({path, {}});
+        project.vector_objects.push_back(bend);
+        document::EmbroideryObject sewn;
+        sewn.id = ObjectId{2};
+        sewn.source_vector = bend.id;
+        sewn.params = document::RunningStitchParams{};
+        project.embroidery_objects.push_back(sewn);
+        const auto thin = VectorLayer::build(project);
+        QVERIFY(area(*thin) < 40.0);
+        QVERIFY(thin->pick(10.0, 0.1, 0.05).has_value());
+        QVERIFY(!thin->pick(12.0, -8.0, 0.05).has_value()); // ni dessiné, ni cliquable
+
+        // Cousu en satin de 2 mm : une bande de 2 mm.
+        document::SatinParams satin;
+        satin.rungs = {{Vec2um{Micrometers{0}, Micrometers{-1'000}},
+                        Vec2um{Micrometers{0}, Micrometers{1'000}}},
+                       {Vec2um{Micrometers{20'000}, Micrometers{-1'000}},
+                        Vec2um{Micrometers{20'000}, Micrometers{1'000}}}};
+        project.embroidery_objects.front().params = satin;
+        const auto wide = VectorLayer::build(project);
+        QVERIFY(area(*wide) > 75.0 && area(*wide) < 110.0);
+        QVERIFY(wide->pick(10.0, 0.9, 0.05).has_value());
+
+        // Le même tracé fermé : surface s'il est rempli, anneau s'il est cousu sur sa ligne.
+        project.vector_objects.front().paths.front().outer.closed = true;
+        project.embroidery_objects.front().params = document::TatamiParams{};
+        QVERIFY(area(*VectorLayer::build(project)) > 195.0);
+        project.embroidery_objects.front().params = document::RunningStitchParams{};
+        const auto ring = VectorLayer::build(project);
+        QVERIFY(area(*ring) < 60.0);
+        QVERIFY(ring->pick(15.0, -5.0, 0.05).has_value()); // l'intérieur le désigne toujours
+    }
+
     void incrementalLayerBuildMatchesFullBuild() {
         Rig rig;
         open(rig);
