@@ -16,6 +16,8 @@ add_library(openstitch_stitch_generation
     src/hidden_travel.cpp
     src/underlay_order.cpp
     src/region_order.cpp
+    src/footprint.cpp
+    src/speed_passes.cpp
     src/generate.cpp
     src/chunk_cache.cpp
     src/overrides.cpp
@@ -47,5 +49,5 @@ if(OPENSTITCH_EXPERIMENTAL_TATAMI_SCAN)
 endif()
 target_link_libraries(openstitch_stitch_generation
     PUBLIC openstitch::core openstitch::geometry openstitch::stitch openstitch::document
-    PRIVATE openstitch::auto_satin openstitch::warnings
+    PRIVATE openstitch::auto_satin openstitch::optimization openstitch::warnings
 )

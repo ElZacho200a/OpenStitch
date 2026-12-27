@@ -59,6 +59,37 @@ struct HiddenTravel {
     bool operator==(const HiddenTravel&) const = default;
 };
 
+// HP-SEQ-009 -- finitions de vitesse : moins de points, de sauts et de coupes sans changer ce qui
+// se voit. Tout est désactivé par défaut (0 / faux) : un projet existant garde le même fichier
+// machine. Posées en général par le plan « Vitesse maximale » (`project_ops::plan_speed`), qui ne
+// garde que celles qui font réellement gagner du temps sur le motif. Jamais appliquées à un point
+// retouché à la main (passe `Manual`) ni à un verrou (passe `Lock`).
+struct SpeedFinishing {
+    // Tracé plus court que cette longueur de fil : point d'arrêt d'une seule passe. 0 = jamais.
+    Micrometers short_run_single_lock{0};
+    // Écart de même fil jusqu'à cette distance : un point droit remplace le saut ou la coupe. 0 =
+    // jamais. Plage [0 ; 2] mm ; 0,8 mm reste de l'ordre d'une ou deux largeurs de fil.
+    Micrometers direct_link{0};
+    // Points alignés d'une passe cachée (sous-couche, trajet) réunis jusqu'à cette longueur. 0 =
+    // jamais. Plage [0 ; 7] mm.
+    Micrometers hidden_max_stitch{0};
+    // Points alignés d'un contour au point droit réunis jusqu'à cette longueur ; les courbes
+    // gardent leurs points. 0 = jamais. Plage [0 ; 7] mm.
+    Micrometers straight_max_stitch{0};
+    // Passe de sous-couche isolée plus courte que cette longueur de fil : non cousue. 0 = jamais.
+    Micrometers min_underlay_run{0};
+    // Îlot visible isolé plus court que cette longueur de fil : non cousu, sauf si c'est tout ce
+    // que coud l'objet, s'il s'étend sur plus de la moitié de cette valeur (un trait se voit) ou
+    // s'il a un voisin du même objet à moins de 1 mm. 0 = jamais. CHANGE le rendu (poussières).
+    Micrometers min_island{0};
+    // Tracé entièrement recouvert plus tard par d'autres objets : non cousu.
+    bool drop_hidden_runs{false};
+    // Îlots d'un même remplissage ou contour : cousus au plus court, dans les deux sens.
+    bool reorder_islands{false};
+
+    bool operator==(const SpeedFinishing&) const = default;
+};
+
 // Finitions appliquées à la séquence de points APRÈS génération et retouches
 // (`stitch_generation::finish_sequence`, Lots E et F de l'audit marine plein
 // cadre, 2026-09-22). Réglages de projet : sérialisés dans le .osp, donc le
@@ -105,6 +136,9 @@ struct SequenceFinishing {
 
     // HP-SEQ-006.a -- ponts cachés (activés par défaut depuis le 2026-11-20).
     HiddenTravel hidden_travel{};
+
+    // HP-SEQ-009 -- finitions de vitesse (désactivées par défaut).
+    SpeedFinishing speed{};
 
     // HP-SEQ-008 -- points de départ et d'arrivée du design (µm, repère document). Absents :
     // comportement historique. Servent à l'optimisation de l'ordre de couture (premier objet au

@@ -203,3 +203,58 @@ TEST_CASE("proposal measures empty motion from actual jump commands", "[desktop_
     CHECK(distance > 0);
     CHECK(std::abs(proposal->before.jumpLengthMm - distance / 1000.0) < 1e-6);
 }
+
+TEST_CASE("speed strategies: measured promise kept, one undo step", "[desktop_v2][path][speed]") {
+    for (const auto strategy : {PathStrategy::FastestSameLook, PathStrategy::FastestLighter}) {
+        Fixture f;
+        TaskContext task;
+        const auto revision = f.session.revision();
+        const auto original = stitch_generation::effective_sequence(f.session.project());
+        REQUIRE(original.has_value());
+        const auto proposal = proposeOrder(f.session.snapshot(), revision, strategy, false, task);
+        REQUIRE(proposal.has_value());
+        CHECK(isSpeedStrategy(strategy));
+        CHECK(f.session.revision() == revision); // proposer ne modifie jamais le document
+        REQUIRE(proposal->speed);
+        CHECK(proposal->changes);
+        CHECK(proposal->improves());
+        CHECK(proposal->after.colorChanges < proposal->before.colorChanges);
+        CHECK(proposal->after.trims <= proposal->before.trims);
+        CHECK(proposal->after.stitches <= proposal->before.stitches);
+        const auto summary = proposal->summary();
+        CHECK(summary.front().starts_with("Durée estimée"));
+        CHECK(summary.size() == 7 + proposal->speed->applied_count());
+
+        const auto depth = f.session.undoNames().size();
+        REQUIRE(applyProposal(f.session, *proposal).ok);
+        CHECK(f.session.undoNames().size() == depth + 1);
+        const auto fast = stitch_generation::effective_sequence(f.session.project());
+        REQUIRE(fast.has_value());
+        const auto stats = stitch::compute_stats(*fast);
+        CHECK(stats.color_changes == proposal->after.colorChanges);
+        CHECK(stats.stitches == proposal->after.stitches);
+        CHECK(stats.trims == proposal->after.trims);
+        CHECK_FALSE(applyProposal(f.session, *proposal).ok); // périmée
+
+        REQUIRE(f.session.undo());
+        const auto restored = stitch_generation::effective_sequence(f.session.project());
+        REQUIRE(restored.has_value());
+        CHECK(restored->commands == original->commands);
+    }
+}
+
+TEST_CASE("speed strategies accept a single object and refuse an empty project",
+          "[desktop_v2][path][speed]") {
+    DocumentSession session;
+    auto created = project_ops::create_empty_project({});
+    REQUIRE(created.has_value());
+    session.replaceProject(std::move(*created), true);
+    TaskContext task;
+    const auto propose = [&] {
+        return proposeOrder(session.snapshot(), session.revision(), PathStrategy::FastestSameLook,
+                            false, task);
+    };
+    CHECK_FALSE(propose().has_value());
+    REQUIRE(session.applyBatch(batchAddRect({0, 0}, 10, 10), "Carré").committed);
+    CHECK(propose().has_value());
+}

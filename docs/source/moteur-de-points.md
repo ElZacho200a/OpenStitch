@@ -976,6 +976,43 @@ le coupe.
   gain réel vient des designs dont les objets se chevauchent, ou d'un meilleur
   ordre amont (HP-ENG-010, HP-SEQ-001). **Non validé sur machine** (HP-PHYS-001).
 
+### Plan « Vitesse maximale » : 29 optimisations mesurées (HP-SEQ-009)
+
+`project_ops::plan_speed` essaie un catalogue d'optimisations sur une copie du projet et mesure
+chacune sur la séquence réelle (`effective_sequence` + `estimate_timing`). Une étape n'est gardée que
+si elle fait gagner du temps sans ajouter de coupe ni de changement de fil ; des points en plus ne
+sont admis que s'ils suppriment une coupe. Le plan s'applique en **une seule étape d'annulation**.
+
+Accès : Studio (Analyse ▸ « Optimiser l'ordre », deux premiers choix), opération `optimize_speed`
+(CLI, MCP). Le calcul se fait en tâche de fond.
+
+| Niveau | Optimisations |
+|---|---|
+| **Même rendu** (18) | couleurs regroupées sans inverser de superposition ; trajet le plus court entre objets ; entrées et sorties rapprochées ; tracés entièrement recouverts non cousus ; miettes de sous-couche non cousues ; liaisons cachées dans les remplissages ; remplissage retiré sous les formes ; îlots d'un objet au plus court ; coupes internes, puis entre objets, remplacées par un trajet recouvert ; régions enchaînées au plus près ; trajets recouverts jusqu'à 100 mm ; points de trajet caché à 4 mm ; écarts ≤ 0,5 mm cousus ; points < 0,5 mm fusionnés ; points de sous-couche alignés réunis ; lignes droites de contour réunies ; point d'arrêt simple sur un tracé < 15 mm |
+| **Points allégés** (11 de plus) | trajets sur une surface du même fil ; poussières isolées < 1,5 mm ; écarts ≤ 1 mm cousus ; points de remplissage à 4 mm ; remplissages, puis satins, 10 % moins denses (0,45 mm au plus) ; une seule passe de sous-couche ; sous-couche à 3 mm ; contours à points longs ; points < 0,7 mm fusionnés ; point d'arrêt d'une passe |
+
+Garanties testées :
+
+- deux objets qui se touchent gardent leur ordre relatif ; un objet verrouillé ne bouge pas ;
+- un objet verrouillé ou retouché à la main garde ses réglages, ses points déplacés restent en place ;
+- le résultat est déterministe et la séquence obtenue est exactement celle annoncée ;
+- chaque optimisation du catalogue fait gagner du temps sur au moins un motif de test
+  (`test_speed_plan.cpp`).
+
+Mesure sur 25 projets réels déjà optimisés (ponts cachés actifs, couleurs groupées), durées
+estimées avec le modèle générique (700 points/min, 5 s par coupe, 30 s par fil), **pas** chronométrées :
+
+| Niveau | Temps | Points | Coupes |
+|---|---|---|---|
+| Même rendu | 16 461 → 15 065 s (−8,5 %) | 93 942 → 86 298 (−8,1 %) | 920 → 815 (−11,4 %) |
+| Points allégés | 16 461 → 13 093 s (−20,5 %) | 93 942 → 71 575 (−23,8 %) | 920 → 708 (−23,0 %) |
+
+Le rendu a été comparé pixel à pixel : en « même rendu », dimensions identiques sur les 25 motifs.
+Essayés et écartés : `HiddenTravel::underlap` (élargit la silhouette de 0,5 mm sur un motif) et le
+retrait de tout tracé de moins de 3 mm (il efface des contours cousus en petits morceaux : seule une
+poussière compacte et sans voisine à moins de 1 mm est retirée). Aucune broderie physique n'a été cousue :
+le niveau allégé réduit la sous-couche et la densité, à essayer sur une chute avant une série.
+
 ## Implémentation associée
 
 - `libs/stitch_generation/{border_satin,join,underlay_auto,hidden_travel}.*`,

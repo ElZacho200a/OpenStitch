@@ -127,6 +127,36 @@
         "auto_join": {
           "type": "boolean"
         },
+        "speed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "short_run_single_lock_mm": {
+              "type": "number"
+            },
+            "direct_link_mm": {
+              "type": "number"
+            },
+            "hidden_max_stitch_mm": {
+              "type": "number"
+            },
+            "straight_max_stitch_mm": {
+              "type": "number"
+            },
+            "min_underlay_run_mm": {
+              "type": "number"
+            },
+            "min_island_mm": {
+              "type": "number"
+            },
+            "drop_hidden_runs": {
+              "type": "boolean"
+            },
+            "reorder_islands": {
+              "type": "boolean"
+            }
+          }
+        },
         "hidden_travel": {
           "type": "object"
         }
