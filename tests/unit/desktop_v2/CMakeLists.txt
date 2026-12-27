@@ -522,3 +522,15 @@ if(TARGET openstitch::studio_ui AND Qt6Test_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QML_IMPORT_PATH=${sheet_qml_imports};QT_QPA_FONTDIR=${PROJECT_SOURCE_DIR}/resources/fonts"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
+
+# Le vrai exécutable ne doit rien écrire dans le cache QML partagé entre versions. Windows
+# seulement : c'est la seule plateforme où l'application est livrée.
+if(WIN32 AND TARGET openstitch_v2_studio)
+    add_test(NAME studio_no_shared_qml_cache
+        COMMAND ${CMAKE_COMMAND} "-DSTUDIO=$<TARGET_FILE:openstitch_v2_studio>"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/no_shared_qml_cache"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_no_shared_qml_cache.cmake")
+    set_tests_properties(studio_no_shared_qml_cache PROPERTIES TIMEOUT 120
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms;QT_QPA_FONTDIR=${PROJECT_SOURCE_DIR}/resources/fonts"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()

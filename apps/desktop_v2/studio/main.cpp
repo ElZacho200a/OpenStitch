@@ -66,6 +66,11 @@ using namespace openstitch::desktop_v2;
 using namespace openstitch::desktop_v2::studio;
 
 int main(int argc, char** argv) {
+    // Qt garde le QML compilé dans un cache commun à toutes les versions de Studio. Quand une autre
+    // version le réécrit, celle qui est ouverte finit par lire le code de l'autre et plante. On ne
+    // garde que le code compilé d'avance dans les binaires ; à fixer avant le premier moteur QML.
+    if (!qEnvironmentVariableIsSet("QML_DISK_CACHE"))
+        qputenv("QML_DISK_CACHE", "aot");
     auto format = QSurfaceFormat::defaultFormat();
     format.setSamples(4);
     QSurfaceFormat::setDefaultFormat(format);
