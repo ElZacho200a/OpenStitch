@@ -6,6 +6,8 @@ add_executable(test_auto_satin
     test_skeleton_satin_generation.cpp
     test_satin_strategy.cpp
     test_parallel_sweep.cpp
+    test_branch_split.cpp
+    test_column_ends.cpp
     test_guided_satin.cpp
     test_directional_satin.cpp
     test_edge_pairing.cpp

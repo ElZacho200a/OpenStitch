@@ -103,7 +103,8 @@ void check_clean(const SkeletonSatinResult& r, const geometry::PathSet& region) 
 } // namespace
 
 TEST_CASE("directional satin: one vertical bar is reproduced exactly", "[directional_satin]") {
-    const auto r = generate_directional_satin(band(), with({{pt(10'000, 0), pt(10'000, 4'000)}}));
+    const auto r = generate_satin(SatinStrategy::Directional, band(),
+                                  with({{pt(10'000, 0), pt(10'000, 4'000)}}));
     REQUIRE(r.has_value());
     INFO(r->diagnostics.messages.size());
     check_clean(*r, band());
@@ -127,8 +128,9 @@ TEST_CASE("directional satin: one vertical bar is reproduced exactly", "[directi
 TEST_CASE("directional satin: orientation moves monotonically between two slanted bars",
           "[directional_satin]") {
     // Barreau 1 incliné à gauche, barreau 2 incliné à droite.
-    const auto r = generate_directional_satin(
-        band(), with({{pt(4'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(14'000, 4'000)}}));
+    const auto r = generate_satin(
+        SatinStrategy::Directional, band(),
+        with({{pt(4'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(14'000, 4'000)}}));
     REQUIRE(r.has_value());
     check_clean(*r, band());
     CHECK(has_crossing(*r, pt(4'000, 0), pt(6'000, 4'000)));
@@ -149,10 +151,12 @@ TEST_CASE("directional satin: orientation moves monotonically between two slante
 
 TEST_CASE("directional satin: bar sides given in any order give the same column",
           "[directional_satin]") {
-    const auto ok = generate_directional_satin(
-        band(), with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 0), pt(15'000, 4'000)}}));
-    const auto flipped = generate_directional_satin(
-        band(), with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 4'000), pt(15'000, 0)}}));
+    const auto ok = generate_satin(
+        SatinStrategy::Directional, band(),
+        with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 0), pt(15'000, 4'000)}}));
+    const auto flipped = generate_satin(
+        SatinStrategy::Directional, band(),
+        with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 4'000), pt(15'000, 0)}}));
     REQUIRE(ok.has_value());
     REQUIRE(flipped.has_value());
     REQUIRE(flipped->columns.size() == 1);
@@ -162,9 +166,10 @@ TEST_CASE("directional satin: bar sides given in any order give the same column"
 
 TEST_CASE("directional satin: U shape with bars in legs and bottom", "[directional_satin]") {
     const auto u = u_shape();
-    const auto r = generate_directional_satin(u, with({{pt(0, 15'000), pt(4'000, 15'000)},
-                                                       {pt(10'000, 0), pt(10'000, 4'000)},
-                                                       {pt(16'000, 15'000), pt(20'000, 15'000)}}));
+    const auto r = generate_satin(SatinStrategy::Directional, u,
+                                  with({{pt(0, 15'000), pt(4'000, 15'000)},
+                                        {pt(10'000, 0), pt(10'000, 4'000)},
+                                        {pt(16'000, 15'000), pt(20'000, 15'000)}}));
     REQUIRE(r.has_value());
     REQUIRE(r->columns.size() == 1);
     CHECK(has_crossing(*r, pt(10'000, 0), pt(10'000, 4'000)));
@@ -175,7 +180,7 @@ TEST_CASE("directional satin: terminal bars bound the column and are announced",
           "[directional_satin]") {
     DirectionalBar a{pt(5'000, 0), pt(5'000, 4'000), true};
     DirectionalBar b{pt(15'000, 0), pt(15'000, 4'000), true};
-    const auto r = generate_directional_satin(band(), with({a, b}));
+    const auto r = generate_satin(SatinStrategy::Directional, band(), with({a, b}));
     REQUIRE(r.has_value());
     REQUIRE(r->columns.size() == 1);
     for (const auto& c : r->columns.front().crossings) {
@@ -201,8 +206,9 @@ TEST_CASE("directional satin: a thread over a notch stops at its edge", "[direct
                     {8'000, 2'000},
                     {8'000, 4'000},
                     {0, 4'000}});
-    const auto r = generate_directional_satin(
-        s, with({{pt(3'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(18'000, 4'000)}}));
+    const auto r = generate_satin(
+        SatinStrategy::Directional, s,
+        with({{pt(3'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(18'000, 4'000)}}));
     REQUIRE(r);
     REQUIRE(r->columns.size() == 1);
     CHECK(r->diagnostics.outside_samples == 0);
@@ -214,7 +220,7 @@ TEST_CASE("directional satin: a thread over a notch stops at its edge", "[direct
 
 TEST_CASE("directional satin: inadmissible inputs are refused by name", "[directional_satin]") {
     const auto refusedWith = [](const geometry::PathSet& region, std::vector<DirectionalBar> bars) {
-        const auto r = generate_directional_satin(region, with(std::move(bars)));
+        const auto r = generate_satin(SatinStrategy::Directional, region, with(std::move(bars)));
         REQUIRE(r.has_value());
         CHECK(r->columns.empty());
         REQUIRE_FALSE(r->diagnostics.messages.empty());
@@ -243,7 +249,7 @@ TEST_CASE("directional satin: deterministic and reachable through the facade",
           "[directional_satin]") {
     const auto params =
         with({{pt(4'000, 0), pt(6'000, 4'000)}, {pt(16'000, 0), pt(14'000, 4'000)}});
-    const auto a = generate_directional_satin(band(), params);
+    const auto a = generate_satin(SatinStrategy::Directional, band(), params);
     const auto b = generate_satin(band(), params);
     REQUIRE(a.has_value());
     REQUIRE(b.has_value());
@@ -265,8 +271,8 @@ TEST_CASE("directional satin: result does not depend on the contour start vertex
     rotated.outer = ring({{20'000, 4'000}, {0, 4'000}, {0, 0}, {20'000, 0}});
     const auto params =
         with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 0), pt(14'000, 4'000)}});
-    const auto a = generate_directional_satin(band(), params);
-    const auto b = generate_directional_satin(rotated, params);
+    const auto a = generate_satin(SatinStrategy::Directional, band(), params);
+    const auto b = generate_satin(SatinStrategy::Directional, rotated, params);
     REQUIRE(a.has_value());
     REQUIRE(b.has_value());
     const auto& ca = a->columns.front().crossings;
@@ -280,11 +286,13 @@ TEST_CASE("directional satin: result does not depend on the contour start vertex
 
 TEST_CASE("directional satin: reversed bar sides give the same crossings up to a swap",
           "[directional_satin]") {
-    const auto given = generate_directional_satin(
-        band(), with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 0), pt(15'000, 4'000)}}));
+    const auto given = generate_satin(
+        SatinStrategy::Directional, band(),
+        with({{pt(5'000, 0), pt(5'000, 4'000)}, {pt(15'000, 0), pt(15'000, 4'000)}}));
     // Majorité inversée : le bord A change, la géométrie non.
-    const auto reversed = generate_directional_satin(
-        band(), with({{pt(5'000, 4'000), pt(5'000, 0)}, {pt(15'000, 4'000), pt(15'000, 0)}}));
+    const auto reversed = generate_satin(
+        SatinStrategy::Directional, band(),
+        with({{pt(5'000, 4'000), pt(5'000, 0)}, {pt(15'000, 4'000), pt(15'000, 0)}}));
     REQUIRE(given.has_value());
     REQUIRE(reversed.has_value());
     const auto& cg = given->columns.front().crossings;
@@ -299,8 +307,9 @@ TEST_CASE("directional satin: reversed bar sides give the same crossings up to a
 TEST_CASE("directional satin: endpoints shared across the contour origin are refused",
           "[directional_satin]") {
     // Le contour commence en (0, 0) : deux barreaux qui partent de ce sommet.
-    const auto r = generate_directional_satin(
-        band(), with({{pt(0, 0), pt(5'000, 4'000)}, {pt(0, 0), pt(10'000, 4'000)}}));
+    const auto r =
+        generate_satin(SatinStrategy::Directional, band(),
+                       with({{pt(0, 0), pt(5'000, 4'000)}, {pt(0, 0), pt(10'000, 4'000)}}));
     REQUIRE(r.has_value());
     CHECK(r->columns.empty());
     REQUIRE_FALSE(r->diagnostics.messages.empty());
@@ -315,7 +324,7 @@ TEST_CASE("directional satin: other pieces, legacy guides and middle terminals a
                         {pt(50'000, 0), pt(50'000, 4'000)}}); // autre morceau
     params.bars[1].terminal = true;                           // au milieu
     params.guides.push_back({pt(3'000, 2'000), 0.3, true, {}});
-    const auto r = generate_directional_satin(band(), params);
+    const auto r = generate_satin(SatinStrategy::Directional, band(), params);
     REQUIRE(r.has_value());
     REQUIRE(r->columns.size() == 1);
     std::string all;
@@ -327,8 +336,8 @@ TEST_CASE("directional satin: other pieces, legacy guides and middle terminals a
     CHECK(all.find("sans barreau ignoré") != std::string::npos);
     CHECK(all.find("terminal au milieu") != std::string::npos);
     // Un morceau sans aucun de ses barreaux : refus explicite.
-    const auto alone =
-        generate_directional_satin(band(), with({{pt(50'000, 0), pt(50'000, 4'000)}}));
+    const auto alone = generate_satin(SatinStrategy::Directional, band(),
+                                      with({{pt(50'000, 0), pt(50'000, 4'000)}}));
     REQUIRE(alone.has_value());
     CHECK(alone->columns.empty());
     CHECK(alone->diagnostics.messages.front().find("ce morceau") != std::string::npos);
@@ -459,7 +468,8 @@ TEST_CASE("directional satin: regularization keeps bars exact, monotone and uncr
           "[directional_satin][orientation]") {
     for (const auto& c : regularization_cases()) {
         INFO(c.name);
-        const auto r = generate_directional_satin(c.region, with_rate(c.bars, 12.0));
+        const auto r =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 12.0));
         REQUIRE(r.has_value());
         REQUIRE(r->columns.size() == 1);
         for (const auto& b : c.bars) {
@@ -478,8 +488,10 @@ TEST_CASE("directional satin: regularization never worsens rotation nor coverage
           "[directional_satin][orientation]") {
     for (const auto& c : regularization_cases()) {
         INFO(c.name);
-        const auto before = generate_directional_satin(c.region, with_rate(c.bars, 0.0));
-        const auto after = generate_directional_satin(c.region, with_rate(c.bars, 12.0));
+        const auto before =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 0.0));
+        const auto after =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 12.0));
         REQUIRE(before.has_value());
         REQUIRE(after.has_value());
         REQUIRE(before->columns.size() == 1);
@@ -509,8 +521,8 @@ TEST_CASE("directional satin: fast rotation between two bars is spread and re-in
     wide.outer = ring({{0, 0}, {30'000, 0}, {30'000, 8'000}, {0, 8'000}});
     const std::vector<DirectionalBar> bars{{pt(10'000, 0), pt(6'000, 8'000)},
                                            {pt(10'500, 0), pt(18'500, 8'000)}};
-    const auto before = generate_directional_satin(wide, with_rate(bars, 0.0));
-    const auto after = generate_directional_satin(wide, with_rate(bars, 12.0));
+    const auto before = generate_satin(SatinStrategy::Directional, wide, with_rate(bars, 0.0));
+    const auto after = generate_satin(SatinStrategy::Directional, wide, with_rate(bars, 12.0));
     REQUIRE(before.has_value());
     REQUIRE(after.has_value());
     REQUIRE(after->columns.size() == 1);
@@ -570,8 +582,10 @@ TEST_CASE("directional satin: fast rotation between two bars is spread and re-in
 TEST_CASE("directional satin: regularized output is deterministic", "[directional_satin]") {
     for (const auto& c : regularization_cases()) {
         INFO(c.name);
-        const auto a = generate_directional_satin(c.region, with_rate(c.bars, 12.0));
-        const auto b = generate_directional_satin(c.region, with_rate(c.bars, 12.0));
+        const auto a =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 12.0));
+        const auto b =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 12.0));
         REQUIRE(a.has_value());
         REQUIRE(b.has_value());
         REQUIRE(a->columns.front().crossings.size() == b->columns.front().crossings.size());
@@ -587,7 +601,7 @@ TEST_CASE("directional satin: bars closer than the rate allows are reported as a
     // 45° puis 135° à 4 mm : 22,5 °/mm requis, borne 12 °/mm. Les barreaux restent exacts.
     const std::vector<DirectionalBar> bars{{pt(6'000, 0), pt(10'000, 4'000)},
                                            {pt(14'000, 0), pt(10'100, 4'000)}};
-    const auto r = generate_directional_satin(band(), with_rate(bars, 12.0));
+    const auto r = generate_satin(SatinStrategy::Directional, band(), with_rate(bars, 12.0));
     REQUIRE(r.has_value());
     REQUIRE(r->columns.size() == 1);
     for (const auto& b : bars) {
@@ -603,8 +617,10 @@ TEST_CASE("directional satin: bars closer than the rate allows are reported as a
 
 TEST_CASE("directional satin: regularization measurements", "[.measure][directional_satin]") {
     for (const auto& c : regularization_cases()) {
-        const auto before = generate_directional_satin(c.region, with_rate(c.bars, 0.0));
-        const auto after = generate_directional_satin(c.region, with_rate(c.bars, 12.0));
+        const auto before =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 0.0));
+        const auto after =
+            generate_satin(SatinStrategy::Directional, c.region, with_rate(c.bars, 12.0));
         const auto sb = orientation_stats(*before);
         const auto sa = orientation_stats(*after);
         WARN(c.name << ": max " << sb.max_rate_deg_per_mm << " -> " << sa.max_rate_deg_per_mm

@@ -11,13 +11,7 @@
 
 namespace openstitch::auto_satin::detail {
 
-namespace {
-
-P2 to_p2(Vec2um v) {
-    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
-}
-
-} // namespace
+namespace {} // namespace
 
 // Couverture estimée : rasterise les triangles balayés par deux traversées
 // consécutives d'une même colonne (rendu des fils) sur le masque de la région.

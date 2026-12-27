@@ -4,14 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "openstitch/auto_satin/guided_satin.hpp"
-#include "openstitch/auto_satin/medial_axis_satin.hpp"
-#include "openstitch/auto_satin/parallel_sweep.hpp"
-
 namespace openstitch::auto_satin {
-
-Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& region,
-                                                  const SkeletonSatinParameters& params);
 
 namespace {
 
@@ -104,11 +97,6 @@ std::string_view strategy_label(SatinStrategy strategy) {
 std::vector<SatinStrategy> available_strategies() {
     return {SatinStrategy::Skeleton, SatinStrategy::ParallelSweep, SatinStrategy::MedialAxis,
             SatinStrategy::Guided};
-}
-
-Result<SkeletonSatinResult> generate_satin(const geometry::PathSet& region,
-                                           const SkeletonSatinParameters& params) {
-    return generate_cached_satin(region, params);
 }
 
 Result<SkeletonSatinResult> generate_satin(SatinStrategy strategy, const geometry::PathSet& region,

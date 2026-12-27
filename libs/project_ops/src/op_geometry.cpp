@@ -8,11 +8,13 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/auto_satin_service.hpp"
 #include "openstitch/project_ops/satin_dir_guides.hpp"
+#include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_analysis/uncovered_pockets.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -1253,14 +1256,12 @@ OpStatus op_auto_satin(OpContext& ctx) {
 
     // « best » sur un satin existant ne change que la méthode : espacement, sous-couches,
     // compensation et guides réglés par l'utilisateur sont gardés.
-    std::optional<document::AutoSatinParams> current;
+    bool existing = false;
     if (best) {
         if (const auto* emb = ctx.project.findEmbroidery(target.embroidery)) {
             if (const auto* satin = std::get_if<document::AutoSatinParams>(&emb->params)) {
-                current = *satin;
-                if (!request.spacing) {
-                    request.spacing = satin->spacing;
-                }
+                existing = true;
+                request.base = *satin;
                 if (!request.sweep_angle) {
                     request.sweep_angle = satin->sweep_angle;
                 }
@@ -1275,7 +1276,7 @@ OpStatus op_auto_satin(OpContext& ctx) {
 
     // Conversion depuis un autre type : l'écart et la compensation réglés suivent l'objet.
     detail::CarriedSettings carried;
-    if (!current) {
+    if (!existing) {
         if (const auto* emb = ctx.project.findEmbroidery(target.embroidery)) {
             carried = detail::carried_settings(emb->params);
         }
@@ -1302,19 +1303,14 @@ OpStatus op_auto_satin(OpContext& ctx) {
     // Même construction que le bureau (`setStitchType`, type satin) : conversion du groupe de
     // sections, avec le contour brut de la région quand il existe (un seul pas d'annulation).
     document::AutoSatinParams chosen = plan->params;
-    if (current) {
-        chosen = *current;
-        chosen.strategy = plan->params.strategy;
-        chosen.compact_axis = plan->params.compact_axis;
-        chosen.guides = plan->params.guides; // manuels gardés, automatiques recalculés
-    } else {
+    if (!existing) {
         document::StitchParams params = chosen;
         detail::apply_carried(carried, params);
         chosen = std::get<document::AutoSatinParams>(params);
     }
     auto convert = std::make_unique<commands::ConvertFillGroupCommand>(target.embroidery, chosen,
                                                                        "Type : satin");
-    if (current && chosen == *current) {
+    if (existing && chosen == request.base) {
         // Déjà la meilleure méthode : rien à enregistrer.
     } else if (plan->restored_contour) {
         auto group = std::make_unique<commands::CompositeCommand>("Type : satin");
@@ -1346,6 +1342,114 @@ OpStatus op_auto_satin(OpContext& ctx) {
         result["coverage_ratio"] = plan->coverage_ratio;
     }
     return OpStatus::success(std::move(result));
+}
+
+bool is_shown_auto_satin(const document::EmbroideryObject& object) {
+    return object.is_auto_satin() && object.visible;
+}
+
+// Meilleur satin de chaque objet à reprendre, par identifiant d'objet.
+using SatinPlans = std::map<std::uint64_t, AutoSatinPlan>;
+
+Result<SatinPlans> plan_satin_improvements(const document::Project& project) {
+    SatinPlans plans;
+    for (const auto& object : project.embroidery_objects) {
+        if (!is_shown_auto_satin(object)) {
+            continue;
+        }
+        auto better = plan_satin_improvement(project, object);
+        if (!better) {
+            return std::unexpected(better.error());
+        }
+        if (*better) {
+            plans.emplace(object.id.value, std::move(**better));
+        }
+    }
+    return plans;
+}
+
+document::Project with_satin_plans(document::Project project, const SatinPlans& plans) {
+    for (const auto& [id, plan] : plans) {
+        auto& object = *project.findEmbroidery(ObjectId{id});
+        object.params = plan.params;
+        if (plan.restored_contour) {
+            project.findObject(object.source_vector)->paths = *plan.restored_contour;
+        }
+    }
+    return project;
+}
+
+OpStatus op_improve_satins(OpContext& ctx) {
+    const json option = ctx.args.value("convert_unsuited", json(false));
+    if (!option.is_boolean()) {
+        return OpStatus::failure(code::kUsage, "« convert_unsuited » : true ou false");
+    }
+    const bool convert = option.get<bool>();
+    const auto plans = plan_satin_improvements(ctx.project);
+    if (!plans) {
+        return OpStatus::failure(code::kInternal, plans.error().message);
+    }
+    // Ce qui reste se juge sur les points réels du projet amélioré.
+    const document::Project improved = with_satin_plans(ctx.project, *plans);
+    const auto sequence = stitch_generation::effective_sequence(improved);
+    if (!sequence) {
+        return OpStatus::failure(code::kInternal, sequence.error().message);
+    }
+    auto sewn = stitch::commands_by_object(*sequence);
+
+    auto group = std::make_unique<commands::CompositeCommand>("Améliorer les satins");
+    json changed = json::array();
+    json unsuited = json::array();
+    std::size_t examined = 0;
+    for (const auto& object : improved.embroidery_objects) {
+        if (!is_shown_auto_satin(object)) {
+            continue;
+        }
+        ++examined;
+        const ObjectId id = object.id;
+        const auto fallback = plan_satin_fallback(improved, object, sewn[id.value],
+                                                  *ctx.project.findObject(object.source_vector));
+        if (fallback) {
+            const auto& instead = fallback->instead;
+            const bool fill = instead && std::holds_alternative<document::TatamiParams>(*instead);
+            const bool converted = convert && instead;
+            unsuited.push_back(
+                {{"id", id.value},
+                 {"reason", fallback->no_stitches ? "no_stitches" : "defects"},
+                 {"suggested", instead ? json(fill ? "tatami" : "running") : json(nullptr)},
+                 {"converted", converted}});
+            if (converted) {
+                group->add(std::make_unique<commands::SetStitchParamsCommand>(
+                    id, *instead, fill ? "Type : tatami" : "Type : point droit"));
+                continue;
+            }
+        }
+        const auto plan = plans->find(id.value);
+        if (plan == plans->end()) {
+            continue;
+        }
+        const AutoSatinPlan& better = plan->second;
+        const auto& contour = better.restored_contour;
+        if (contour) {
+            group->add(std::make_unique<commands::SetVectorPathsCommand>(
+                object.source_vector, *contour, "Contour adapté au satin"));
+        }
+        changed.push_back(
+            {{"id", id.value},
+             {"strategy", std::string(document::auto_satin_strategy_id(better.params.strategy))},
+             {"columns", better.columns},
+             {"contour_changed", contour.has_value()}});
+        group->add(
+            std::make_unique<commands::SetStitchParamsCommand>(id, better.params, "Type : satin"));
+    }
+    const bool converted =
+        std::ranges::any_of(unsuited, [](const json& u) { return u["converted"].get<bool>(); });
+    if (converted || !changed.empty()) {
+        ctx.stack.execute(std::move(group), ctx.project);
+    }
+    return OpStatus::success({{"examined", examined},
+                              {"changed", std::move(changed)},
+                              {"unsuited", std::move(unsuited)}});
 }
 
 // --- Catalogue ------------------------------------------------------------------------
@@ -1516,9 +1620,9 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
          {"strategy", "string", "",
           "méthode : parallel_sweep (balayage parallèle, défaut), skeleton, medial_axis "
           "(axe médian vectoriel), guided_satin (guide courbe), directional_satin (barreaux "
-          "bord à bord imposés, `guides` avec `bar_end_mm`) ou best (essaie tout sauf le "
-          "directionnel et garde la mieux couverte ; sur un satin existant, seuls la méthode "
-          "et l'axe changent)",
+          "bord à bord imposés, `guides` avec `bar_end_mm`) ou best (coud chaque méthode et garde "
+          "celle qui a le moins de défauts visibles ; sur un satin existant, seuls la méthode et "
+          "l'axe changent)",
           false,
           "skeleton | parallel_sweep | medial_axis | guided_satin | directional_satin | best"},
          {"sweep_angle_deg", "number", "°",
@@ -1530,6 +1634,19 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
           false, "au plus 64"}},
         R"({"op":"auto_satin","object":1,"spacing_mm":0.4})",
         op_auto_satin});
+
+    out.push_back(OpSpec{
+        "improve_satins",
+        "Reprend tous les auto-satins visibles qui ont un défaut visible (trou, débord, cassure, "
+        "surépaisseur, fils couchés) : chaque méthode est cousue, la meilleure n'est gardée que "
+        "si elle fait nettement mieux. S'il reste un défaut, un contour en escalier de pixels peut "
+        "être lissé et les branches séparées de leur tronc, sauf forme verrouillée ou partagée. "
+        "Réglages, autres formes et satins guidés à la main inchangés. `unsuited` nomme les formes "
+        "auxquelles le satin ne convient pas (aucun point, ou défaut au double de son seuil).",
+        {{"convert_unsuited", "boolean", "",
+          "les passer en point droit (filet) ou en tatami (défaut faux)", false, ""}},
+        R"({"op":"improve_satins"})",
+        op_improve_satins});
 }
 
 } // namespace openstitch::project_ops::detail

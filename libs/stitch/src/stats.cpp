@@ -68,4 +68,23 @@ std::vector<ObjectEndpoints> object_endpoints(const StitchSequence& sequence) {
     return out;
 }
 
+std::map<std::uint64_t, std::vector<StitchCommand>>
+commands_by_object(const StitchSequence& sequence) {
+    std::map<std::uint64_t, std::vector<StitchCommand>> out;
+    ObjectId last{};
+    for (const StitchCommand& cmd : sequence.commands) {
+        if (cmd.source.valid()) {
+            auto& commands = out[cmd.source.value];
+            if (cmd.source != last) {
+                StitchCommand gap = cmd;
+                gap.type = CommandType::Jump;
+                commands.push_back(gap);
+            }
+            commands.push_back(cmd);
+        }
+        last = cmd.source;
+    }
+    return out;
+}
+
 } // namespace openstitch::stitch

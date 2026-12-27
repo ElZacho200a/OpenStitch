@@ -48,7 +48,7 @@ SkeletonSatinResult sew(const geometry::PathSet& region, const std::vector<Direc
     p.strategy = SatinStrategy::Directional;
     p.bars = bars;
     p.measure_coverage = true;
-    auto r = generate_directional_satin(region, p);
+    auto r = generate_satin(SatinStrategy::Directional, region, p);
     REQUIRE(r);
     return *r;
 }

@@ -258,8 +258,10 @@ TEST_CASE("generation: un guide absolu incline les traversees", "[skeleton_satin
     REQUIRE(guided.size() > 10);
     REQUIRE(plain.size() > 10);
     // Sans guide : traversées verticales (même x aux deux extrémités). Avec guide : non.
+    // Au milieu de la colonne : les fils des coins, plus courts, sont moins décalés.
     const auto slant = [](const std::vector<Vec2um>& pts) {
-        return std::abs(pts[1].x.value - pts[0].x.value);
+        const std::size_t i = pts.size() / 4 * 2;
+        return std::abs(pts[i + 1].x.value - pts[i].x.value);
     };
     CHECK(slant(plain) < 5);
     CHECK(slant(guided) > 500);

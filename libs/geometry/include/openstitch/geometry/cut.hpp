@@ -29,7 +29,7 @@ namespace openstitch::geometry {
                                                         Micrometers cut_width = Micrometers{20});
 
 // Variante BORNEE de `cut_path_set` (2026-08-22) : retire la meme bande de
-// largeur `cut_width`, perpendiculaire a [a,b] et centree sur son milieu,
+// largeur `cut_width`, le long de [a,b] et centree sur son milieu,
 // mais limitee a `reach_um` de part et d'autre du milieu au lieu de
 // s'etendre jusqu'a la boite englobante de la region. Necessaire quand
 // plusieurs branches paralleles d'une meme region occupent la MEME plage

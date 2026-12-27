@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <vector>
 
@@ -36,6 +37,14 @@ inline double dot(P2 a, P2 b) {
 }
 inline double norm(P2 a) {
     return std::sqrt(dot(a, a));
+}
+
+inline P2 to_p2(Vec2um v) {
+    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
+}
+inline Vec2um to_um(P2 p) {
+    return {Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
+            Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
 }
 
 using Poly = std::vector<P2>;

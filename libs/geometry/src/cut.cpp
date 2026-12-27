@@ -87,7 +87,7 @@ Result<std::vector<PathSet>> subtract_clip(const PathSet& region,
 }
 
 // Implementation commune a `cut_path_set`/`cut_path_set_bounded` : retire
-// une bande de largeur `cut_width`, perpendiculaire a [a,b], centree sur son
+// une bande de largeur `cut_width`, le long de [a,b], centree sur son
 // milieu, etendue de `reach` de part et d'autre -- seule differe la maniere
 // dont `reach` est determine par chaque appelant public (boite englobante de
 // la region pour l'un, valeur explicite fournie par l'appelant pour l'autre).

@@ -196,12 +196,10 @@ class CompareTest(unittest.TestCase):
 class MeasureTest(unittest.TestCase):
     def test_empty_satin_is_reported_and_project_is_left_alone(self):
         def fake(cli, *args, **kwargs):
-            if '--object' in args:
-                return {'object': {'stitches': None}, 'geometry': {'paths': []}}
             return {'embroidery_objects': [
                 {'id': 1, 'type': 'tatami'},
                 {'id': 2, 'type': 'auto_satin', 'region_area_mm2': 0.4,
-                 'params': {'strategy': 'skeleton'}}]}
+                 'params': {'strategy': 'skeleton'}, 'stitches': {'total': 0}}]}
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(mod, 'call', side_effect=fake):
             result = mod.measure_projects('/cli', [Path('p.osp')], Path(tmp), 'x', False, 1)

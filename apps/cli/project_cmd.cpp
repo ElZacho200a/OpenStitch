@@ -906,6 +906,7 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
         std::optional<std::uint64_t> object;
         bool noStitches{false};
         bool geometry{false};
+        bool satinQuality{false};
     };
     auto inArgs = std::make_shared<InspectArgs>();
     c = project->add_subcommand("inspect", "Inspecte un projet (ou un objet) : JSON stable avec "
@@ -915,6 +916,8 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
     c->add_flag("--no-stitches", inArgs->noStitches,
                 "N'exécute pas la génération de points (inspection légère)");
     c->add_flag("--geometry", inArgs->geometry, "Inclut les contours (nœuds en mm) avec --object");
+    c->add_flag("--satin-quality", inArgs->satinQuality,
+                "Mesure le pire endroit de chaque satin (trou, cassure, paquet) avec --json");
     c->add_flag("--json", jsonOut, "Document JSON unique sur stdout");
     c->callback([inArgs, &jsonOut] {
         int rc = 0;
@@ -926,6 +929,7 @@ CLI::App* register_project_commands(CLI::App& app, bool& jsonOut) {
         po::InspectOptions options;
         options.with_stitches = !inArgs->noStitches;
         options.with_geometry = inArgs->geometry;
+        options.satin_quality = inArgs->satinQuality;
         if (inArgs->object) {
             const auto text = po::inspect_object_json(
                 opened->project, openstitch::ObjectId{*inArgs->object}, options);

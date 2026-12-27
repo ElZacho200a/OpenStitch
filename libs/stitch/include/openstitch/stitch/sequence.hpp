@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <vector>
 
 #include "openstitch/core/ids.hpp"
@@ -75,5 +76,10 @@ struct ObjectEndpoints {
 };
 
 [[nodiscard]] std::vector<ObjectEndpoints> object_endpoints(const StitchSequence& sequence);
+
+// Commandes de chaque objet source (clé : identifiant). Une reprise après un autre objet commence
+// par un saut : jamais un fil entre deux points qui n'étaient pas consécutifs.
+[[nodiscard]] std::map<std::uint64_t, std::vector<StitchCommand>>
+commands_by_object(const StitchSequence& sequence);
 
 } // namespace openstitch::stitch
