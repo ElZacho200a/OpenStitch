@@ -175,6 +175,40 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(all('timing' not in r for r in baseline['rows']))
         self.assertEqual(mod.compare(baseline, baseline)['regressions'], [])
 
+    def test_visual_regression_is_named_and_old_baseline_is_accepted(self):
+        def with_visual(gap):
+            return {**row('a', 'skeleton'), 'visual': {'gap_mm': gap, 'break_ratio': 0.0}}
+        report = mod.compare(doc([with_visual(0.1)]), doc([with_visual(0.5)]))
+        self.assertEqual([r['metric'] for r in report['regressions']], ['gap_mm'])
+        report = mod.compare(doc([row('a', 'skeleton')]), doc([with_visual(0.5)]))
+        self.assertEqual(report['regressions'], [])
+
+    def test_visual_baseline_is_complete(self):
+        baseline = json.loads((CORPUS / 'baseline-visuelle/results.json')
+                              .read_text(encoding='utf-8'))
+        self.assertEqual(baseline['schema'], mod.SCHEMA)
+        done = [r for r in baseline['rows'] if r['status'] == 'ok']
+        self.assertTrue(done and all(r['visual'] for r in done))
+        self.assertTrue(all('timing' not in r for r in baseline['rows']))
+        self.assertEqual(mod.compare(baseline, baseline)['regressions'], [])
+
+
+class MeasureTest(unittest.TestCase):
+    def test_empty_satin_is_reported_and_project_is_left_alone(self):
+        def fake(cli, *args, **kwargs):
+            if '--object' in args:
+                return {'object': {'stitches': None}, 'geometry': {'paths': []}}
+            return {'embroidery_objects': [
+                {'id': 1, 'type': 'tatami'},
+                {'id': 2, 'type': 'auto_satin', 'region_area_mm2': 0.4,
+                 'params': {'strategy': 'skeleton'}}]}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mod, 'call', side_effect=fake):
+            result = mod.measure_projects('/cli', [Path('p.osp')], Path(tmp), 'x', False, 1)
+        self.assertEqual([(r['object'], r['error']) for r in result['rows']],
+                         [(2, 'aucun point produit')])
+        self.assertEqual(result['summary']['miette']['empty'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
