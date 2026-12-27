@@ -45,6 +45,7 @@ add_library(openstitch_project_ops
     src/embroidery_fonts.cpp
     src/font_import.cpp
     src/satin_dir_guides.cpp
+    src/speed_plan.cpp
 )
 add_library(openstitch::project_ops ALIAS openstitch_project_ops)
 

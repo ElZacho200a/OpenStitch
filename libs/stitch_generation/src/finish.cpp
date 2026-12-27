@@ -15,6 +15,7 @@
 #include "openstitch/stitch_generation/lock.hpp"
 #include "openstitch/stitch_generation/tatami.hpp"
 #include "region_order.hpp"
+#include "speed_passes.hpp"
 #include "underlay_order.hpp"
 
 namespace openstitch::stitch_generation {
@@ -92,6 +93,14 @@ void append(std::vector<StitchCommand>& out, const std::vector<StitchCommand>& m
     out.insert(out.end(), more.begin(), more.end());
 }
 
+double run_length_um(const std::vector<StitchCommand>& cmds, const Run& run) {
+    double length = 0.0;
+    for (std::size_t k = run.begin + 1; k < run.end; ++k) {
+        length += length_um(cmds[k].pos - cmds[k - 1].pos);
+    }
+    return length;
+}
+
 bool starts_with_lock(const std::vector<StitchCommand>& cmds, const Run& run) {
     return cmds[run.begin].pass == StitchPass::Lock ||
            (run.end - run.begin >= 2 && cmds[run.begin + 1].pass == StitchPass::Lock);
@@ -133,6 +142,8 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
     report.length_split = bounded.report.split;
     report.length_short_left = bounded.report.short_left;
     report.length_long_left = bounded.report.long_left;
+    // HP-SEQ-009 : tracés inutiles retirés, îlots réordonnés, points alignés réunis.
+    bounded.commands = apply_speed_passes(std::move(bounded.commands), project, f, report.speed);
     auto regionOrder = reorder_regions_same_color(bounded.commands, project, f);
     report.region_groups = regionOrder.groups;
     report.regions_moved = regionOrder.regions_moved;
@@ -202,6 +213,19 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
         return it == connectors.end() ? document::ConnectorMode::Inherit : it->second;
     };
 
+    // HP-SEQ-009 : un tracé très court se contente d'un point d'arrêt d'une seule passe.
+    const auto locks = [&](const Run& run, bool atStart) {
+        if (f.speed.short_run_single_lock.value > 0 && f.lock_passes > 1 &&
+            run_length_um(cmds, run) < f.speed.short_run_single_lock.value) {
+            document::SequenceFinishing single = f;
+            single.lock_passes = 1;
+            auto points = lock_points(cmds, run, atStart, single);
+            report.speed.short_locks += points.empty() || !atStart ? 0 : 1;
+            return points;
+        }
+        return lock_points(cmds, run, atStart, f);
+    };
+
     stitch::StitchSequence out;
     out.commands.reserve(cmds.size() + runs.size() * 8);
     std::size_t cursor = 0;
@@ -215,8 +239,8 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
         // point du verrou, jusqu'à `lock_length` plus loin : c'est CE point qui
         // décide de la coupe, pas p0 (sinon un déplacement jugé à 2,9 mm
         // devient 3,5 mm sans coupe -- défaut mesuré sur la marine).
-        const auto entryCandidate = starts_with_lock(cmds, run) ? std::vector<StitchCommand>{}
-                                                                : lock_points(cmds, run, true, f);
+        const auto entryCandidate =
+            starts_with_lock(cmds, run) ? std::vector<StitchCommand>{} : locks(run, true);
         const bool arrivesByJump = run.begin > cursor &&
                                    cmds[run.begin - 1].type == CommandType::Jump &&
                                    cmds[run.begin - 1].pos == cmds[run.begin].pos;
@@ -251,8 +275,17 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
             const bool alwaysTrim = connector == document::ConnectorMode::AlwaysTrim;
             report.forced_no_trim += neverTrim ? 1 : 0;
             report.forced_trims += alwaysTrim ? 1 : 0;
+            // HP-SEQ-009 : écart minuscule de même fil, cousu d'un point droit.
+            const bool directLink =
+                f.speed.direct_link.value > 0 && !colorChange && !hasTrim && !alwaysTrim &&
+                length_um(cmds[run.begin].pos - last.pos) <= f.speed.direct_link.value &&
+                std::all_of(cmds.begin() + static_cast<std::ptrdiff_t>(cursor),
+                            cmds.begin() + static_cast<std::ptrdiff_t>(run.begin),
+                            [](const StitchCommand& c) {
+                                return c.type == CommandType::Jump && c.pass != StitchPass::Manual;
+                            });
             const bool needTrim =
-                !neverTrim &&
+                !neverTrim && !directLink &&
                 (alwaysTrim || (!hasTrim && (travel > f.trim_threshold.value || objectGap ||
                                              (colorChange && f.trim_before_color_change))));
             // Pont caché : seulement un écart qui recevrait une coupe, de même fil, sans coupe
@@ -314,14 +347,19 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
                 ++report.trims_removed;
             }
             const bool cut = !bridged && (needTrim || hasTrim || colorChange);
-            if (!bridged && !neverTrim && (boundary || cut) && !ends_with_lock(cmds, *prev)) {
-                append(out.commands, lock_points(cmds, *prev, false, f));
+            if (!bridged && !neverTrim && !directLink && (boundary || cut) &&
+                !ends_with_lock(cmds, *prev)) {
+                append(out.commands, locks(*prev, false));
             }
             if (needTrim && !bridged) {
                 out.commands.push_back(
                     {last.pos, CommandType::Trim, last.source, StitchPass::Travel});
             }
-            entryLock = !bridged && !neverTrim && (boundary || cut);
+            entryLock = !bridged && !neverTrim && !directLink && (boundary || cut);
+            if (directLink) {
+                ++report.speed.direct_links;
+                cursor = run.begin; // les sauts disparaissent : le premier point fait le lien
+            }
             if (travelPlan.decision == TravelDecision::Bridge) {
                 // Les sauts d'origine sont remplacés par le trajet cousu, sur le même fil.
                 ++report.bridges;
@@ -355,7 +393,7 @@ FinishResult finish_sequence_report(const stitch::StitchSequence& sequence,
         prev = &run;
     }
     if (prev != nullptr && !ends_with_lock(cmds, *prev)) {
-        append(out.commands, lock_points(cmds, *prev, false, f));
+        append(out.commands, locks(*prev, false));
     }
     // Coupe FINALE : sans elle la machine s'arrête fil attaché au dernier point (fil volant à
     // couper à la main). Pas de doublon si la suite de la séquence en porte déjà une.
