@@ -184,14 +184,23 @@ guidés à la main, que l'opération ne touche pas. Deux filets d'environ 0,3 mm
 pour un satin, ne produisent aucun point.
 
 **Quand le satin ne convient pas.** `improve_satins` nomme dans `unsuited` les formes sans aucun
-point, et les satins non guidés qui restent au-delà du double d'un seuil : 98 sur le corpus, dont
-quelques miettes de moins de 1 mm². `convert_unsuited=true` passe en point droit un filet que son
-contour couvre, en tatami les autres, si le tatami ne laisse pas de trou plus grand que le satin.
-Comptés à part, 50 satins de 1 mm² ou plus sont convertis (48 en tatami, 2 en point droit) ; aucun
-n'était propre. Il reste 14 012 satins, dont les mêmes 13 857 sans défaut : la conversion n'ajoute
-aucun satin propre. 43 restent au-delà du double, faute de mieux. Sans l'option, les 265 projets
-sortent inchangés. Un tatami dans un trait d'un demi-millimètre fait beaucoup de points courts : à
-regarder avant de broder.
+point, et les satins non guidés qui restent au-delà du double d'un seuil, jugés sur leurs points
+dans le projet amélioré. `convert_unsuited=true` passe en point droit un filet que son contour
+couvre, en tatami les autres, si le tatami ne laisse pas de trou plus grand que le satin ; un contour
+par-dessus est ajouté s'il faut fermer les creux entre bouts de rangées. Comptés à part, 88 satins de
+1 mm² ou plus sont convertis (86 en tatami, 2 en point droit) ; aucun n'était propre. Il reste
+13 974 satins, dont les mêmes 13 857 sans défaut : la conversion n'ajoute aucun satin propre. Sans
+l'option, les 265 projets sortent inchangés. Un tatami dans un trait d'un demi-millimètre fait
+beaucoup de points courts : à regarder avant de broder.
+
+Sur les 117 satins encore fautifs, 33 sont guidés à la main et 84 non : dépassement médian de 1,16
+fois le seuil. Une seule forme non guidée dépasse le double, un globe quadrillé présent dans cinq
+projets : ses traits se croisent, le fil y change forcément de sens. Avec conversion, 211 projets sur
+265 n'ont plus que des satins propres ou convertis.
+
+Contrôle indépendant de `gap_mm` (dessin des fils et des contours, courbes comprises, puis carte de
+distance) sur les 135 contours lissés : 0,031 mm d'écart au plus. Essai abandonné : balayer tous les
+5° les formes encore fautives (+8 satins propres, 1 dégradé, 40 % de calcul en plus).
 
 Essai abandonné : recoudre les
 poches nues par de petites colonnes ajoutées (+24 satins propres sur 5 212, mais 43 dégradés et des
