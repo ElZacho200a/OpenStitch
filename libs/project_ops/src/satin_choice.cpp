@@ -3,6 +3,7 @@
 #include "openstitch/project_ops/auto_satin_service.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "openstitch/auto_satin/axis_guide.hpp"
 #include "openstitch/auto_satin/branch_split.hpp"
 #include "openstitch/auto_satin/edge_pairing.hpp"
 #include "openstitch/auto_satin/satin_strategy.hpp"
@@ -78,41 +80,46 @@ Result<AutoSatinPlan> plan_and_sew(const document::Project& project, ObjectId ve
     return plan;
 }
 
-// Gravité d'un plan (0 = rien à redire). Une colonne de plus est un saut et une reprise visibles ;
-// un fil trop long se fractionne et se lit comme un tatami.
+// Défauts visibles d'un plan (0 = rien à redire).
+double defect_severity(const AutoSatinPlan& plan) {
+    constexpr double kUnmeasured = 1e3; // aucun fil mesurable
+    return plan.visual ? stitch_analysis::satin_severity(*plan.visual) : kUnmeasured;
+}
+
+// Défauts visibles, plus ce qui se voit sans être un défaut. Une colonne de plus est un saut et une
+// reprise ; un fil trop long se fractionne et se lit comme un tatami. Un balayage parallèle ne
+// tourne pas avec la forme : sans ce coût il gagnerait toujours, puisqu'il n'a par construction
+// aucune cassure.
 double look_severity(const AutoSatinPlan& plan) {
     constexpr double kColumnCost = 0.1;
-    constexpr double kLongCost = 0.1;   // par mm au-delà de `kLongStitchMm`
-    constexpr double kUnmeasured = 1e3; // aucun fil mesurable
+    constexpr double kLongCost = 0.1;  // par mm au-delà de `kLongStitchMm`
+    constexpr double kSweepCost = 3.0; // vaut une densité et une obliquité un peu fortes
+    const bool sweep = plan.params.strategy == document::AutoSatinStrategy::ParallelSweep;
     const double extra = plan.columns > 1 ? static_cast<double>(plan.columns - 1) : 0.0;
-    return (plan.visual ? stitch_analysis::satin_severity(*plan.visual) : kUnmeasured) +
-           kColumnCost * extra + kLongCost * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
+    return defect_severity(plan) + (sweep ? kSweepCost : 0.0) + kColumnCost * extra +
+           kLongCost * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
 }
 
 bool is_clean(const AutoSatinPlan& plan) {
     return plan.visual && stitch_analysis::satin_defects(*plan.visual).empty();
 }
 
-// Forme d'un seul morceau cousue d'un seul tenant, bords appariés ; absent si elle ne s'y prête
-// pas.
-std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
-                                               ObjectId vector_object,
-                                               const AutoSatinPlanRequest& request,
-                                               const std::vector<geometry::PathSet>& contour) {
-    if (contour.size() != 1) {
-        return std::nullopt; // un barreau n'appartient qu'à un morceau
-    }
-    document::AutoSatinParams probe = request.base;
-    if (request.spacing) {
-        probe.spacing = *request.spacing;
-    }
+// Forme cousue en satin directionnel par ces barreaux ; absent si elle ne s'y prête pas.
+std::optional<AutoSatinPlan> plan_from_bars(const document::Project& project,
+                                            ObjectId vector_object,
+                                            const AutoSatinPlanRequest& request,
+                                            const std::vector<auto_satin::DirectionalBar>& bars) {
     AutoSatinPlanRequest attempt = request;
     attempt.strategy = document::AutoSatinStrategy::Directional;
     attempt.compact_axis = false;
     attempt.guides.clear();
+    // Des fils qui tournent se serrent au creux du virage ; un autre réglage est un choix,
+    // respecté.
+    if (attempt.base.short_stitch == document::SatinShortStitch::SingleInset) {
+        attempt.base.short_stitch = document::SatinShortStitch::MultiLevelInset;
+    }
     std::uint32_t id = 0;
-    for (const auto& bar :
-         auto_satin::pair_edges(contour.front(), stitch_generation::auto_satin_engine(probe))) {
+    for (const auto& bar : bars) {
         auto guide = make_satin_dir_bar(bar.a, bar.b, ++id, document::GuideOrigin::Automatic);
         if (!guide) {
             return std::nullopt;
@@ -127,6 +134,35 @@ std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
         return std::nullopt;
     }
     return std::move(*plan);
+}
+
+// Satins d'un seul tenant qui tournent avec une forme d'un seul morceau : bords appariés, puis fils
+// perpendiculaires à l'axe plus ou moins lissé.
+std::vector<AutoSatinPlan> plan_turning(const document::Project& project, ObjectId vector_object,
+                                        const AutoSatinPlanRequest& request,
+                                        const std::vector<geometry::PathSet>& contour) {
+    if (contour.size() != 1) {
+        return {}; // un barreau n'appartient qu'à un morceau
+    }
+    document::AutoSatinParams probe = request.base;
+    if (request.spacing) {
+        probe.spacing = *request.spacing;
+    }
+    constexpr std::array<double, 3> kSmoothing{0.5, 1.0, 2.0};
+    std::array<std::optional<AutoSatinPlan>, 1 + kSmoothing.size()> trials;
+    parallel_for(trials.size(), [&](std::size_t i) {
+        const auto bars = i == 0 ? auto_satin::pair_edges(
+                                       contour.front(), stitch_generation::auto_satin_engine(probe))
+                                 : auto_satin::axis_bars(contour.front(), kSmoothing[i - 1]);
+        trials[i] = plan_from_bars(project, vector_object, request, bars);
+    });
+    std::vector<AutoSatinPlan> out;
+    for (auto& trial : trials) {
+        if (trial) {
+            out.push_back(std::move(*trial));
+        }
+    }
+    return out;
 }
 
 // Toutes les façons de coudre la forme, dans l'ordre de préférence à allure égale.
@@ -181,11 +217,10 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
     if ((look_severity(cleanest) >= 1.0 || cleanest.columns >= kChoppedColumns) &&
         request.guides.empty()) {
         const auto* shape = project.findObject(vector_object);
-        if (auto paired = plan_paired_edges(project, vector_object, request,
-                                            cleanest.restored_contour ? *cleanest.restored_contour
-                                                                      : shape->paths)) {
-            plans.push_back(std::move(*paired));
-        }
+        auto turning =
+            plan_turning(project, vector_object, request,
+                         cleanest.restored_contour ? *cleanest.restored_contour : shape->paths);
+        std::move(turning.begin(), turning.end(), std::back_inserter(plans));
     }
     // Une méthode qui laisse à nu ce qu'une autre couvre n'est jamais « la meilleure ».
     constexpr double kCoverageMargin = 0.10;
@@ -196,6 +231,16 @@ Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, Obj
     std::erase_if(plans, [&](const AutoSatinPlan& plan) {
         return plan.coverage_ratio < best_coverage - kCoverageMargin;
     });
+    constexpr double kGapMarginMm = 0.25;
+    const auto gap_mm = [](const AutoSatinPlan& plan) {
+        return plan.visual ? plan.visual->gap_mm : std::numeric_limits<double>::infinity();
+    };
+    double least_gap = std::numeric_limits<double>::infinity();
+    for (const auto& plan : plans) {
+        least_gap = std::min(least_gap, gap_mm(plan));
+    }
+    std::erase_if(
+        plans, [&](const AutoSatinPlan& plan) { return gap_mm(plan) > least_gap + kGapMarginMm; });
     const double lowest = look_severity(*std::min_element(plans.begin(), plans.end(), look_less));
     const AutoSatinPlan* best = nullptr;
     for (const auto& plan : plans) {
@@ -301,6 +346,7 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     const auto consider = [&](const document::Project& source, bool frank) {
         auto best = plan_best_auto_satin(source, shape->id, request);
         if (!best || !best->accepted || look_severity(*best) + kSameLook > to_beat ||
+            defect_severity(*best) > defect_severity(*now) ||
             (frank && !is_clean(*best) && 2.0 * look_severity(*best) > to_beat)) {
             return false;
         }

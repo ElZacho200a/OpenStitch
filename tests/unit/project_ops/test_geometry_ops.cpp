@@ -1021,7 +1021,7 @@ TEST_CASE("improve_satins reprend les satins abimes et eux seuls",
     }
 }
 
-TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou partagee",
+TEST_CASE("improve_satins fait tourner les fils avec une arche, pas un balayage parallele",
           "[project_ops][geometry][auto_satin][improve_satins]") {
     // Arche de 3 mm de large, telle que la rend une image a 0,7 mm par pixel.
     Env env;
@@ -1056,6 +1056,48 @@ TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou
         points.push_back(*it);
     }
     points.erase(std::unique(points.begin(), points.end()), points.end()); // marche nulle
+    REQUIRE(env.run("add_shape", json{{"points_mm", points}}).ok);
+    const ObjectId id = env.project.embroidery_objects.back().id;
+    REQUIRE(env.run("auto_satin", json{{"object", id.value}, {"strategy", "skeleton"}}).ok);
+    const ObjectId vector = env.project.findEmbroidery(id)->source_vector;
+    const auto before = env.project.findObject(vector)->paths;
+
+    const auto r = env.run("improve_satins", json::object());
+    REQUIRE(r.ok);
+    REQUIRE(r.result["changed"].size() == 1);
+    CHECK(r.result["changed"][0]["strategy"] == "directional_satin");
+    CHECK(r.result["changed"][0]["columns"] == 1);
+    CHECK(env.project.findObject(vector)->paths == before); // le dessin reste celui d'avant
+    const auto& params =
+        std::get<document::AutoSatinParams>(env.project.findEmbroidery(id)->params);
+    CHECK_FALSE(project_ops::is_hand_guided(params));
+    CHECK(params.short_stitch == document::SatinShortStitch::MultiLevelInset);
+    // Aux deux pieds de l'arche les fils sont a plat, au sommet ils sont debout.
+    std::vector<double> flat;
+    for (const auto& guide : params.guides) {
+        REQUIRE(guide.bar_end);
+        const double dx = std::abs(static_cast<double>((*guide.bar_end - guide.anchor).x.value));
+        const double dy = std::abs(static_cast<double>((*guide.bar_end - guide.anchor).y.value));
+        flat.push_back(std::atan2(dy, dx) * 180.0 / std::numbers::pi);
+    }
+    REQUIRE_FALSE(flat.empty());
+    CHECK(*std::max_element(flat.begin(), flat.end()) > 70.0);
+    CHECK(*std::min_element(flat.begin(), flat.end()) < 30.0);
+}
+
+TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou partagee",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    // Trait en crochet releve sur une image, a 0,324 mm par pixel.
+    Env env;
+    constexpr double kPx = 0.324;
+    json points = json::array();
+    for (const auto& [x, y] : std::vector<std::pair<int, int>>{
+             {0, 11}, {2, 11},  {2, 9},   {3, 9},   {3, 6},  {4, 6},  {4, 2},
+             {5, 2},  {5, 0},   {7, 0},   {7, 2},   {6, 2},  {6, 5},  {5, 5},
+             {5, 10}, {7, 10},  {7, 9},   {8, 9},   {8, 8},  {11, 8}, {11, 9},
+             {14, 9}, {14, 11}, {10, 11}, {10, 12}, {2, 12}, {2, 13}, {0, 13}}) {
+        points.push_back({x * kPx, y * kPx});
+    }
     const auto added = env.run("add_shape", json{{"points_mm", points}});
     INFO(added.error.message);
     REQUIRE(added.ok);
@@ -1064,7 +1106,7 @@ TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou
     const ObjectId vector = env.project.findEmbroidery(id)->source_vector;
     const auto before = env.project.findObject(vector)->paths;
 
-    SECTION("contour lisse, a un pixel pres, en une seule annulation") {
+    SECTION("contour lisse, a 1,2 pixel pres, en une seule annulation") {
         const auto r = env.run("improve_satins", json::object());
         REQUIRE(r.ok);
         REQUIRE(r.result["changed"].size() == 1);
@@ -1072,7 +1114,8 @@ TEST_CASE("improve_satins lisse un escalier de pixels, sauf forme verrouillee ou
         const auto& after = env.project.findObject(vector)->paths;
         REQUIRE(after.size() == 1);
         CHECK(after.front().outer.nodes.size() < before.front().outer.nodes.size());
-        CHECK(geometry::hausdorff_distance_um(after.front().outer, before.front().outer) < 700.0);
+        CHECK(geometry::hausdorff_distance_um(after.front().outer, before.front().outer) <
+              1.2 * 1000.0 * kPx);
         env.stack.undo(env.project);
         CHECK(env.project.findObject(vector)->paths == before);
     }

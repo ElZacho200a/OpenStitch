@@ -16,6 +16,7 @@ add_library(openstitch_auto_satin
     src/axis_sampler.cpp
     src/orientation_solver.cpp
     src/skeleton_satin.cpp
+    src/axis_guide.cpp
     src/branch_split.cpp
     src/column_ends.cpp
     src/coverage.cpp
