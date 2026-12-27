@@ -322,35 +322,40 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     const auto is_clean = [](const AutoSatinPlan& plan) {
         return plan.visual && stitch_analysis::satin_defects(*plan.visual).empty();
     };
-    if (auto best = plan_best_auto_satin(project, shape->id, request);
-        best && best->accepted && look_severity(*best) + kSameLook <= to_beat) {
+    // Garde le meilleur satin de `source` s'il se voit ; `frank` : seulement s'il est sans défaut
+    // ou deux fois moins grave.
+    const auto consider = [&](const document::Project& source, bool frank) {
+        auto best = plan_best_auto_satin(source, shape->id, request);
+        if (!best || !best->accepted || look_severity(*best) + kSameLook > to_beat ||
+            (frank && !is_clean(*best) && 2.0 * look_severity(*best) > to_beat)) {
+            return false;
+        }
         to_beat = look_severity(*best);
         kept = std::move(*best);
-    }
+        return true;
+    };
+    consider(project, false);
     if (!contour_is_free(project, *shape)) {
         return kept;
     }
-    // Des marches de pixels ou une jonction cassent les colonnes quelle que soit la méthode.
-    // Toucher au dessin se mérite : le satin devient sans défaut, ou sa gravité est divisée par
-    // deux.
-    // Les retouches s'enchaînent, même si la première seule ne suffit pas.
-    document::VectorObject retouched = *shape;
-    for (const auto retouch : {smooth_staircase, split_junctions}) {
-        if (kept && is_clean(*kept)) {
-            break;
+    // Des marches de pixels ou une jonction cassent les colonnes quelle que soit la méthode. Lisser
+    // des marches rend le dessin voulu ; le découper le change, et doit donc apporter un gain
+    // franc.
+    const auto retouch = [&](std::vector<geometry::PathSet> contour, bool frank) {
+        if (contour == shape->paths || (kept && is_clean(*kept))) {
+            return;
         }
-        auto contour = retouch(retouched.paths);
-        if (contour == retouched.paths) {
-            continue;
+        document::VectorObject retouched = *shape;
+        retouched.paths = contour;
+        if (consider(solo_project(project, std::move(retouched)), frank)) {
+            kept->restored_contour = std::move(contour);
         }
-        retouched.paths = std::move(contour);
-        auto best = plan_best_auto_satin(solo_project(project, retouched), shape->id, request);
-        if (best && best->accepted && look_severity(*best) + kSameLook <= to_beat &&
-            (is_clean(*best) || 2.0 * look_severity(*best) <= to_beat)) {
-            to_beat = look_severity(*best);
-            kept = std::move(*best);
-            kept->restored_contour = retouched.paths;
-        }
+    };
+    const auto smooth = smooth_staircase(shape->paths);
+    retouch(smooth, false);
+    retouch(split_junctions(smooth), true);
+    if (smooth != shape->paths) {
+        retouch(split_junctions(shape->paths), true);
     }
     return kept;
 }
