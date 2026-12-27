@@ -1184,7 +1184,14 @@ TEST_CASE("un satin tres casse a un tatami de repli, pas un satin sain ni guide 
     document::AutoSatinParams params; // le squelette y casse la direction des fils
     params.spacing = Micrometers{350};
     object.params = params;
-    const auto fallback = project_ops::plan_satin_fallback(env.project, object, nullptr);
+    const document::VectorObject original = *env.project.findObject(object.source_vector);
+    const auto judge = [&] {
+        const auto sequence = stitch_generation::effective_sequence(env.project);
+        REQUIRE(sequence);
+        return project_ops::plan_satin_fallback(
+            env.project, object, stitch::commands_by_object(*sequence)[object.id.value], original);
+    };
+    const auto fallback = judge();
     REQUIRE((fallback && fallback->instead));
     CHECK_FALSE(fallback->no_stitches);
     const auto* tatami = std::get_if<document::TatamiParams>(&*fallback->instead);
@@ -1194,13 +1201,36 @@ TEST_CASE("un satin tres casse a un tatami de repli, pas un satin sain ni guide 
 
     const auto better = project_ops::plan_satin_improvement(env.project, object);
     REQUIRE((better && *better));
-    CHECK_FALSE(project_ops::plan_satin_fallback(env.project, object, &**better));
+    object.params = (*better)->params;
+    if ((*better)->restored_contour) {
+        env.project.findObject(object.source_vector)->paths = *(*better)->restored_contour;
+    }
+    CHECK_FALSE(judge());
 
     document::AutoSatinGuide guide;
     guide.anchor = {Micrometers{5500}, Micrometers{5500}};
     params.guides = {guide};
     object.params = params;
-    CHECK_FALSE(project_ops::plan_satin_fallback(env.project, object, nullptr));
+    CHECK_FALSE(judge());
+}
+
+TEST_CASE("le tatami de repli recoit un contour quand ses rangees laissent des creux au bord",
+          "[project_ops][auto_satin][improve_satins]") {
+    Env env;
+    // Deux anneaux carres qui se touchent : jonctions partout, bords fins dans deux directions.
+    const json rings{{0, 0},     {8, 0},     {8, 5},     {0, 5},     {0, 0.7},
+                     {0.7, 0.7}, {0.7, 4.3}, {3.6, 4.3}, {3.6, 0.7}, {4.3, 0.7},
+                     {4.3, 4.3}, {7.3, 4.3}, {7.3, 0.6}, {0, 0.6}};
+    REQUIRE(env.run("add_shape", json{{"points_mm", rings}}).ok);
+    auto& object = env.project.embroidery_objects.back();
+    object.params = document::AutoSatinParams{};
+    const auto& shape = *env.project.findObject(object.source_vector);
+    const auto sequence = stitch_generation::effective_sequence(env.project);
+    REQUIRE(sequence);
+    const auto fallback = project_ops::plan_satin_fallback(
+        env.project, object, stitch::commands_by_object(*sequence)[object.id.value], shape);
+    REQUIRE((fallback && fallback->instead));
+    CHECK(std::get<document::TatamiParams>(*fallback->instead).edge_outline);
 }
 
 TEST_CASE("un bord irregulier voulu n'est pas mesure comme un trou",

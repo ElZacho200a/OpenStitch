@@ -8,11 +8,13 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "openstitch/geometry/primitives.hpp"
 #include "openstitch/project_ops/auto_satin_service.hpp"
 #include "openstitch/project_ops/satin_dir_guides.hpp"
+#include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_analysis/uncovered_pockets.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -1341,60 +1344,107 @@ OpStatus op_auto_satin(OpContext& ctx) {
     return OpStatus::success(std::move(result));
 }
 
+bool is_shown_auto_satin(const document::EmbroideryObject& object) {
+    return object.is_auto_satin() && object.visible;
+}
+
+// Meilleur satin de chaque objet à reprendre, par identifiant d'objet.
+using SatinPlans = std::map<std::uint64_t, AutoSatinPlan>;
+
+Result<SatinPlans> plan_satin_improvements(const document::Project& project) {
+    SatinPlans plans;
+    for (const auto& object : project.embroidery_objects) {
+        if (!is_shown_auto_satin(object)) {
+            continue;
+        }
+        auto better = plan_satin_improvement(project, object);
+        if (!better) {
+            return std::unexpected(better.error());
+        }
+        if (*better) {
+            plans.emplace(object.id.value, std::move(**better));
+        }
+    }
+    return plans;
+}
+
+document::Project with_satin_plans(document::Project project, const SatinPlans& plans) {
+    for (const auto& [id, plan] : plans) {
+        auto& object = *project.findEmbroidery(ObjectId{id});
+        object.params = plan.params;
+        if (plan.restored_contour) {
+            project.findObject(object.source_vector)->paths = *plan.restored_contour;
+        }
+    }
+    return project;
+}
+
 OpStatus op_improve_satins(OpContext& ctx) {
     const json option = ctx.args.value("convert_unsuited", json(false));
     if (!option.is_boolean()) {
         return OpStatus::failure(code::kUsage, "« convert_unsuited » : true ou false");
     }
     const bool convert = option.get<bool>();
+    const auto plans = plan_satin_improvements(ctx.project);
+    if (!plans) {
+        return OpStatus::failure(code::kInternal, plans.error().message);
+    }
+    // Ce qui reste se juge sur les points réels du projet amélioré.
+    const document::Project improved = with_satin_plans(ctx.project, *plans);
+    const auto sequence = stitch_generation::effective_sequence(improved);
+    if (!sequence) {
+        return OpStatus::failure(code::kInternal, sequence.error().message);
+    }
+    auto sewn = stitch::commands_by_object(*sequence);
+
     auto group = std::make_unique<commands::CompositeCommand>("Améliorer les satins");
-    std::size_t examined = 0;
     json changed = json::array();
     json unsuited = json::array();
-    bool touched = false;
-    for (const auto& object : ctx.project.embroidery_objects) {
-        if (!object.is_auto_satin() || !object.visible) {
+    std::size_t examined = 0;
+    for (const auto& object : improved.embroidery_objects) {
+        if (!is_shown_auto_satin(object)) {
             continue;
         }
         ++examined;
-        const auto better = plan_satin_improvement(ctx.project, object);
-        if (!better) {
-            return OpStatus::failure(code::kInternal, better.error().message);
-        }
-        const AutoSatinPlan* plan = *better ? &**better : nullptr;
-        if (auto fallback = plan_satin_fallback(ctx.project, object, plan)) {
+        const ObjectId id = object.id;
+        const auto fallback = plan_satin_fallback(improved, object, sewn[id.value],
+                                                  *ctx.project.findObject(object.source_vector));
+        if (fallback) {
             const auto& instead = fallback->instead;
             const bool fill = instead && std::holds_alternative<document::TatamiParams>(*instead);
             const bool converted = convert && instead;
             unsuited.push_back(
-                {{"id", object.id.value},
+                {{"id", id.value},
                  {"reason", fallback->no_stitches ? "no_stitches" : "defects"},
                  {"suggested", instead ? json(fill ? "tatami" : "running") : json(nullptr)},
                  {"converted", converted}});
             if (converted) {
-                touched = true;
                 group->add(std::make_unique<commands::SetStitchParamsCommand>(
-                    object.id, *instead, fill ? "Type : tatami" : "Type : point droit"));
+                    id, *instead, fill ? "Type : tatami" : "Type : point droit"));
                 continue;
             }
         }
-        if (plan == nullptr) {
+        const auto plan = plans->find(id.value);
+        if (plan == plans->end()) {
             continue;
         }
-        touched = true;
-        if (plan->restored_contour) {
+        const AutoSatinPlan& better = plan->second;
+        const auto& contour = better.restored_contour;
+        if (contour) {
             group->add(std::make_unique<commands::SetVectorPathsCommand>(
-                object.source_vector, *plan->restored_contour, "Contour adapté au satin"));
+                object.source_vector, *contour, "Contour adapté au satin"));
         }
         changed.push_back(
-            {{"id", object.id.value},
-             {"strategy", std::string(document::auto_satin_strategy_id(plan->params.strategy))},
-             {"columns", plan->columns},
-             {"contour_changed", plan->restored_contour.has_value()}});
-        group->add(std::make_unique<commands::SetStitchParamsCommand>(object.id, plan->params,
-                                                                      "Type : satin"));
+            {{"id", id.value},
+             {"strategy", std::string(document::auto_satin_strategy_id(better.params.strategy))},
+             {"columns", better.columns},
+             {"contour_changed", contour.has_value()}});
+        group->add(
+            std::make_unique<commands::SetStitchParamsCommand>(id, better.params, "Type : satin"));
     }
-    if (touched) {
+    const bool converted =
+        std::ranges::any_of(unsuited, [](const json& u) { return u["converted"].get<bool>(); });
+    if (converted || !changed.empty()) {
         ctx.stack.execute(std::move(group), ctx.project);
     }
     return OpStatus::success({{"examined", examined},

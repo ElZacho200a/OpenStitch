@@ -110,13 +110,14 @@ struct SatinFallback {
     std::optional<document::StitchParams> instead; // absent si aucun autre point ne la couvre
 };
 
-// Juge le satin tel qu'il sera cousu (`better` s'il est remplacé) ; absent s'il convient. Aucun
-// point : point droit si le contour couvre la forme (un filet), sinon tatami. Un défaut au-delà du
-// double de son seuil, sans guide posé à la main : tatami. Le tatami va jusqu'au bord du contour
-// d'origine et n'est proposé que s'il ne laisse pas de trou plus grand que le satin.
+// Juge un satin sur ses points dans le projet ; absent s'il convient. Aucun point : point droit si
+// le contour couvre la forme (un filet), sinon tatami. Un défaut au-delà du double de son seuil,
+// sans guide posé à la main : tatami. Il remplit `original`, le contour d'avant toute retouche, et
+// n'est proposé que s'il ne laisse pas de trou plus grand que le satin.
 [[nodiscard]] std::optional<SatinFallback>
 plan_satin_fallback(const document::Project& project, const document::EmbroideryObject& object,
-                    const AutoSatinPlan* better);
+                    const std::vector<stitch::StitchCommand>& commands,
+                    const document::VectorObject& original);
 
 // À partir de ce nombre de colonnes, une forme se lit comme hachée (sauts, changements de sens).
 inline constexpr std::size_t kChoppedColumns = 4;
