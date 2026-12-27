@@ -5,6 +5,9 @@ add_executable(openstitch-cli
     project_cmd.cpp
     ai_cmd.cpp
 )
+if(MSVC)
+    target_sources(openstitch-cli PRIVATE utf8.manifest)
+endif()
 target_link_libraries(openstitch-cli
     PRIVATE CLI11::CLI11 openstitch::core openstitch::image openstitch::formats
             openstitch::stitch openstitch::geometry openstitch::stitch_generation
