@@ -53,6 +53,7 @@ Item {
             sheet.active = true
         }
         onOpened: flick.forceActiveFocus()
+        onHasPagesChanged: if (hasPages && opened) flick.forceActiveFocus()
         onClosed: sheet.active = false
 
         contentItem: ColumnLayout {
@@ -134,11 +135,12 @@ Item {
                 Flickable {
                     id: flick
                     objectName: "sheetFlick"
-                    // Les flèches font défiler la fiche ; elles ne déplacent pas la sélection.
+                    // Les flèches font défiler la fiche ; elles ne déplacent pas la sélection. Toujours
+                    // visible, même sans page : un élément caché ne reçoit pas le clavier, qui
+                    // resterait alors sur la broderie derrière la fiche.
                     readonly property bool ownsKeyboard: true
                     anchors.fill: parent
                     anchors.margins: 1
-                    visible: dialog.hasPages
                     clip: true
                     activeFocusOnTab: true
                     boundsBehavior: Flickable.StopAtBounds
