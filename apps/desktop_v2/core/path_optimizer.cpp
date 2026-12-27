@@ -19,6 +19,9 @@ namespace {
 
 [[nodiscard]] optimization::OrderStrategy engine(PathStrategy s) {
     switch (s) {
+    case PathStrategy::FastestSameLook:
+    case PathStrategy::FastestLighter:
+        break; // plan de vitesse : `project_ops::plan_speed`
     case PathStrategy::ByColor:
         return optimization::OrderStrategy::ByColor;
     case PathStrategy::ByProximity:
@@ -98,10 +101,56 @@ struct Footprint {
     return buffer;
 }
 
+[[nodiscard]] PathMetrics toPath(const project_ops::SpeedMetrics& m) {
+    return {m.stitches, m.jumps, m.trims, m.color_changes, m.jump_mm, m.thread_m};
+}
+
+[[nodiscard]] std::string duration(double seconds) {
+    const auto total = static_cast<long>(std::lround(seconds));
+    char buffer[40];
+    std::snprintf(buffer, sizeof buffer, "%ld min %02ld s", total / 60, total % 60);
+    return buffer;
+}
+
+Result<PathProposal> proposeSpeed(const document::Project& project, std::uint64_t revision,
+                                  PathStrategy strategy, const TaskContext& task) {
+    if (project.embroidery_objects.empty()) {
+        return fail(ErrorCategory::OperationImpossible, "Rien à accélérer",
+                    "Il faut au moins un objet brodé.");
+    }
+    auto plan = project_ops::plan_speed(project,
+                                        strategy == PathStrategy::FastestLighter
+                                            ? project_ops::SpeedLevel::Lighter
+                                            : project_ops::SpeedLevel::SameLook,
+                                        task);
+    if (!plan) {
+        return std::unexpected(plan.error());
+    }
+    PathProposal proposal;
+    proposal.strategy = strategy;
+    proposal.revision = revision;
+    proposal.before = toPath(plan->before);
+    proposal.after = toPath(plan->after);
+    proposal.changes = plan->changes();
+    for (const auto id : plan->order) {
+        proposal.order.push_back(id.value);
+    }
+    proposal.speed = std::make_shared<const project_ops::SpeedPlan>(std::move(*plan));
+    return proposal;
+}
+
 } // namespace
+
+bool isSpeedStrategy(PathStrategy strategy) {
+    return strategy == PathStrategy::FastestSameLook || strategy == PathStrategy::FastestLighter;
+}
 
 std::string pathStrategyLabel(PathStrategy strategy) {
     switch (strategy) {
+    case PathStrategy::FastestSameLook:
+        return "Vitesse maximale, même rendu";
+    case PathStrategy::FastestLighter:
+        return "Vitesse maximale, points allégés";
     case PathStrategy::ByColor:
         return "Regrouper les couleurs";
     case PathStrategy::ByProximity:
@@ -118,6 +167,9 @@ bool PathProposal::improves() const {
     if (!changes) {
         return false;
     }
+    if (speed) {
+        return speed->after.seconds < speed->before.seconds;
+    }
     const bool better = after.colorChanges < before.colorChanges || after.jumps < before.jumps ||
                         after.trims < before.trims ||
                         after.jumpLengthMm + 1e-6 < before.jumpLengthMm;
@@ -129,6 +181,14 @@ bool PathProposal::improves() const {
 
 std::vector<std::string> PathProposal::summary() const {
     std::vector<std::string> out;
+    if (speed) {
+        const double from = speed->before.seconds;
+        const double percent = from > 0.0 ? 100.0 * (speed->after.seconds / from - 1.0) : 0.0;
+        char gain[32];
+        std::snprintf(gain, sizeof gain, " (%+.0f %%)", percent);
+        out.push_back("Durée estimée : " + duration(from) + " → " + duration(speed->after.seconds) +
+                      gain);
+    }
     out.push_back(delta("Changements de fil", static_cast<double>(before.colorChanges),
                         static_cast<double>(after.colorChanges), "", 0));
     out.push_back(
@@ -138,6 +198,18 @@ std::vector<std::string> PathProposal::summary() const {
     out.push_back(delta("Déplacements à vide", before.jumpLengthMm, after.jumpLengthMm, "mm", 1));
     out.push_back(delta("Points", static_cast<double>(before.stitches),
                         static_cast<double>(after.stitches), "", 0));
+    if (speed) {
+        out.push_back("Optimisations gardées : " + std::to_string(speed->applied_count()) +
+                      " sur " + std::to_string(speed->steps.size()));
+        for (const auto& step : speed->steps) {
+            if (step.applied) {
+                char gain[40];
+                std::snprintf(gain, sizeof gain, " (%+.1f s)",
+                              step.after.seconds - step.before.seconds);
+                out.push_back("• " + step.label + gain);
+            }
+        }
+    }
     return out;
 }
 
@@ -146,6 +218,9 @@ Result<PathProposal> proposeOrder(std::shared_ptr<const document::Project> proje
                                   const TaskContext& task) {
     if (!project) {
         return fail(ErrorCategory::Internal, "Optimisation demandée sans projet");
+    }
+    if (isSpeedStrategy(strategy)) {
+        return proposeSpeed(*project, revision, strategy, task);
     }
     if (project->embroidery_objects.size() < 2) {
         return fail(ErrorCategory::OperationImpossible, "Rien à réordonner",
@@ -220,6 +295,10 @@ ServiceResult applyProposal(DocumentSession& session, const PathProposal& propos
     }
     if (!proposal.changes) {
         return {false, "Cet ordre est déjà celui proposé : rien à changer."};
+    }
+    if (proposal.speed) {
+        session.execute(project_ops::make_speed_command(session.project(), *proposal.speed));
+        return {true, {}};
     }
     std::vector<ObjectId> order;
     order.reserve(proposal.order.size());

@@ -492,15 +492,16 @@ void AnalysisController::measureFidelity() {
 
 QStringList AnalysisController::strategies() const {
     QStringList list;
-    for (const auto s : {PathStrategy::ByColor, PathStrategy::ByProximity,
-                         PathStrategy::ColorThenProximity, PathStrategy::Layered}) {
+    for (const auto s :
+         {PathStrategy::FastestSameLook, PathStrategy::FastestLighter, PathStrategy::ByColor,
+          PathStrategy::ByProximity, PathStrategy::ColorThenProximity, PathStrategy::Layered}) {
         list.push_back(q(pathStrategyLabel(s)));
     }
     return list;
 }
 
 void AnalysisController::proposeOrder(int strategy, bool improve) {
-    if (strategy < 0 || strategy > 3) {
+    if (strategy < 0 || strategy > static_cast<int>(PathStrategy::Layered)) {
         say(false, QStringLiteral("Stratégie inconnue"));
         return;
     }
@@ -523,7 +524,7 @@ void AnalysisController::proposeOrder(int strategy, bool improve) {
             emit proposalChanged();
             say(proposal_->changes, proposal_->changes
                                         ? QStringLiteral("Proposition prête : comparez avant/après")
-                                        : QStringLiteral("L'ordre actuel est déjà le meilleur "
+                                        : QStringLiteral("Le motif est déjà au mieux "
                                                          "pour cette stratégie"));
         });
 }
@@ -548,8 +549,10 @@ bool AnalysisController::applyProposal() {
         return false;
     }
     const auto result = desktop_v2::applyProposal(studio_.session(), *proposal_);
-    say(result.ok, result.ok ? QStringLiteral("Ordre de couture optimisé (annulable en une étape)")
-                             : q(result.message));
+    const QString done = proposal_->speed
+                             ? QStringLiteral("Broderie accélérée (annulable en une étape)")
+                             : QStringLiteral("Ordre de couture optimisé (annulable en une étape)");
+    say(result.ok, result.ok ? done : q(result.message));
     if (result.ok) {
         proposal_.reset(); // consumed
         emit proposalChanged();

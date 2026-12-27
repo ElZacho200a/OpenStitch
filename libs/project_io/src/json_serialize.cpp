@@ -2354,6 +2354,17 @@ json project_to_json(const document::Project& project) {
                         {"reorderUnderlay", f.hidden_travel.reorder_underlay},
                         {"reorderRegions", f.hidden_travel.reorder_regions},
                         {"underlap", f.hidden_travel.underlap.value}}}};
+    // HP-SEQ-009 : écrit seulement si au moins une finition de vitesse est réglée.
+    if (f.speed != document::SpeedFinishing{}) {
+        j["finishing"]["speed"] = {{"shortRunSingleLock", f.speed.short_run_single_lock.value},
+                                   {"directLink", f.speed.direct_link.value},
+                                   {"hiddenMaxStitch", f.speed.hidden_max_stitch.value},
+                                   {"straightMaxStitch", f.speed.straight_max_stitch.value},
+                                   {"minUnderlayRun", f.speed.min_underlay_run.value},
+                                   {"minIsland", f.speed.min_island.value},
+                                   {"dropHiddenRuns", f.speed.drop_hidden_runs},
+                                   {"reorderIslands", f.speed.reorder_islands}};
+    }
     // HP-SEQ-008 : écrits seulement s'ils existent (fichier identique sinon).
     if (f.design_start) {
         j["finishing"]["designStart"] = vec_to_json(*f.design_start);
@@ -2816,6 +2827,22 @@ Result<document::Project> project_from_json(const json& j) {
                     Micrometers{std::clamp(hj.value("underlap", hd.underlap.value), 0, 3'000)};
             } else {
                 f.hidden_travel.enabled = false;
+            }
+            // HP-SEQ-009 : absent -> tout désactivé (même fichier machine qu'avant).
+            if (fj.contains("speed")) {
+                const auto& sj = fj.at("speed");
+                auto& s = f.speed;
+                const auto length = [&](const char* key, int max) {
+                    return Micrometers{std::clamp(sj.value(key, 0), 0, max)};
+                };
+                s.short_run_single_lock = length("shortRunSingleLock", 50'000);
+                s.direct_link = length("directLink", 2'000);
+                s.hidden_max_stitch = length("hiddenMaxStitch", 7'000);
+                s.straight_max_stitch = length("straightMaxStitch", 7'000);
+                s.min_underlay_run = length("minUnderlayRun", 20'000);
+                s.min_island = length("minIsland", 20'000);
+                s.drop_hidden_runs = sj.value("dropHiddenRuns", false);
+                s.reorder_islands = sj.value("reorderIslands", false);
             }
             if (fj.contains("designStart")) {
                 f.design_start = vec_from_json(fj.at("designStart"));

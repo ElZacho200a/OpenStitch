@@ -38,6 +38,7 @@
 #include "openstitch/project_ops/boundary_blend.hpp"
 #include "openstitch/project_ops/boundary_blend_proposals.hpp"
 #include "openstitch/project_ops/satin_dir_guides.hpp"
+#include "openstitch/project_ops/speed_plan.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/directional_fill.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -2260,6 +2261,60 @@ OpSpec op_optimize_order() {
     return s;
 }
 
+json speed_json(const SpeedMetrics& m) {
+    return {{"seconds", round1(m.seconds)},
+            {"stitches", m.stitches},
+            {"trims", m.trims},
+            {"jumps", m.jumps},
+            {"color_changes", m.color_changes},
+            {"jump_mm", round1(m.jump_mm)}};
+}
+
+// HP-SEQ-009 : plan « Vitesse maximale ».
+OpSpec op_optimize_speed() {
+    OpSpec s;
+    s.name = "optimize_speed";
+    s.summary = "Accélère la couture : essaie un catalogue d'optimisations (ordre, trajets cachés, "
+                "points superflus), mesure chacune sur la séquence réelle et garde celles qui "
+                "font gagner du temps. Une seule étape d'annulation.";
+    s.args = {arg("level", "string",
+                  "same_look : rien de visible ne change ; lighter : aussi moins de points "
+                  "visibles (densité, longueur de point, sous-couches)",
+                  false, {}, "same_look | lighter (défaut same_look)")};
+    s.example = R"({"op":"optimize_speed","level":"same_look"})";
+    s.apply = guarded([](OpContext& ctx) {
+        const std::string name =
+            ctx.args.contains("level") ? need_string(ctx.args, "level") : "same_look";
+        if (name != "same_look" && name != "lighter") {
+            refuse(code::kOutOfRange, "level : « " + name + " » inconnu", "same_look | lighter");
+        }
+        const auto plan =
+            plan_speed(ctx.project, name == "lighter" ? SpeedLevel::Lighter : SpeedLevel::SameLook);
+        if (!plan) {
+            refuse(code::kRefused, plan.error().message, plan.error().detail);
+        }
+        json steps = json::array();
+        for (const SpeedStep& step : plan->steps) {
+            json item = {{"id", step.id}, {"label", step.label}, {"applied", step.applied}};
+            if (step.tried) {
+                item["before"] = speed_json(step.before);
+                item["after"] = speed_json(step.after);
+            }
+            steps.push_back(std::move(item));
+        }
+        if (auto command = make_speed_command(ctx.project, *plan)) {
+            ctx.stack.execute(std::move(command), ctx.project);
+        }
+        return OpStatus::success({{"level", name},
+                                  {"changed", plan->changes()},
+                                  {"applied", plan->applied_count()},
+                                  {"before", speed_json(plan->before)},
+                                  {"after", speed_json(plan->after)},
+                                  {"steps", std::move(steps)}});
+    });
+    return s;
+}
+
 // --- Opérations : projet ---------------------------------------------------------------------
 
 OpSpec op_remove_object() {
@@ -2493,6 +2548,21 @@ const std::vector<Field<document::SequenceFinishing>>& finishing_fields() {
         v.push_back(
             bool_field<P>("hidden_travel_same_color_surface", ht(&H::allow_same_color_surface)));
         v.push_back(mm_field<P>("hidden_travel_underlap_mm", ht(&H::underlap), 0.0, 3.0));
+        // HP-SEQ-009 : finitions de vitesse.
+        const auto sp = [](auto member) {
+            return [member](auto& f) -> auto& { return f.speed.*member; };
+        };
+        using S = document::SpeedFinishing;
+        v.push_back(mm_field<P>("speed_short_run_single_lock_mm", sp(&S::short_run_single_lock),
+                                0.0, 50.0));
+        v.push_back(mm_field<P>("speed_direct_link_mm", sp(&S::direct_link), 0.0, 2.0));
+        v.push_back(mm_field<P>("speed_hidden_max_stitch_mm", sp(&S::hidden_max_stitch), 0.0, 7.0));
+        v.push_back(
+            mm_field<P>("speed_straight_max_stitch_mm", sp(&S::straight_max_stitch), 0.0, 7.0));
+        v.push_back(mm_field<P>("speed_min_underlay_run_mm", sp(&S::min_underlay_run), 0.0, 20.0));
+        v.push_back(mm_field<P>("speed_min_island_mm", sp(&S::min_island), 0.0, 20.0));
+        v.push_back(bool_field<P>("speed_drop_hidden_runs", sp(&S::drop_hidden_runs)));
+        v.push_back(bool_field<P>("speed_reorder_islands", sp(&S::reorder_islands)));
         return v;
     }();
     return fields;
@@ -2650,6 +2720,7 @@ void register_param_ops(std::vector<OpSpec>& out) {
     out.push_back(op_set_params());
     out.push_back(op_set_order());
     out.push_back(op_optimize_order());
+    out.push_back(op_optimize_speed());
     out.push_back(op_remove_object());
     out.push_back(op_discard_overrides());
     out.push_back(op_set_canvas());

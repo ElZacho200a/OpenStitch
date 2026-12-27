@@ -346,6 +346,8 @@ description: Optimiser l'ordre de couture du projet OpenStitch ouvert pour rédu
    sauts et coupes de départ.
 2. Opération `optimize_order` (stratégie et `improve` : voir `project_operations`) : les objets
    verrouillés ne bougent pas. Pour un cas précis : `set_order` (position, avant/après, début/fin).
+   Pour coudre plus vite sans inverser de superposition : `optimize_speed` (`same_look`, ou `lighter`
+   qui allège aussi les points visibles : demande l'accord).
 3. Règle métier : le fond se coud avant les détails ; un objet recouvert ne passe pas après ce qui le
    recouvre. En cas de doute, ne déplace pas et explique pourquoi.
 4. `live_preview` : compare sauts, coupes et changements de fil avant/après ; n'annonce un gain que

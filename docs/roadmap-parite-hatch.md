@@ -39,10 +39,10 @@ Revue partielle du 2026-10-13 (`main` = `4a8088b`) : vague 1 — objets, cadres,
 |---|---|---|---|---|
 | 2026-10-26 | Claude (IA PR-02) | **Contrat de backend IA générique** `openstitch.ai.backend/1` : worker Python `ai-worker/` (adaptateur SAM 2.1 sans modifier `sam-worker/`, deux faux backends), client sans Qt dans `libs/ai_segmentation` (protocole, session avec annulation/délais, transport processus Windows+POSIX, registre de découverte avec repli classique), `openstitch-cli ai backends`, outil MCP `ai_backends` en lecture seule, 5 nouveaux codes d'erreur, tests Catch2 + Python. Le desktop garde son client SAM v1 (migration prévue). |
 | P0 | 16 | 29 | 0 | 45 |
-| P1 | 34 | 126 | 13 | 173 |
+| P1 | 34 | 127 | 13 | 174 |
 | P2 | 4 | 42 | 119 | 165 |
 | P3 | 0 | 4 | 37 | 41 |
-| **Total** | **54** | **201** | **169** | **424** |
+| **Total** | **54** | **202** | **169** | **425** |
 
 Tableau recalculé le 2026-11-11 par comptage mécanique des titres `### HP-… [Px] — ☑/◐/☐` (`main` `819e8e5`) ; il ne revérifie aucun statut contre le code. Les 424 titres comptés remplacent le total précédent (428) ; l'écart vient du format des titres, pas d'entrées retirées.
 
@@ -2538,6 +2538,12 @@ La recette physique des raccords et des reprises reste à faire.
 - Hatch : départ/fin au centre, en haut à gauche…
 - Livré (2026-11-17) : **point zéro de l'aiguille** (origine machine, distinct du premier point cousu). `SequenceFinishing::needle_origin` (`.osp` `finishing.needleOrigin`), `setNeedleOrigin` (une commande annulable), appliqué à l'export DST/PES/JEF/EXP de Studio par `project_io::with_start_point` : point choisi, sinon centre de la broderie. Outil « Point zéro de l'aiguille » (`needle.origin`, raccourci O, rail Points) : un clic le place, Suppr ou « Revenir au centre » le remet ; repère affiché sur le canevas (plein = choisi, pointillé = centre par défaut). Livré ensuite (2026-11-17) : saisie numérique X / Y (mm) dans la barre d'options de l'outil (`ToolController::setNeedleOriginMm`, une commande annulable, champs suivant annuler / rétablir) et bouton « Centre » ; opération `set_needle_origin` (`needle_x_mm` / `needle_y_mm`, absents = effacer) ; `project_io::project_start` : `openstitch-cli osp2dst`, `project export` et `project_export` (MCP) partent du point du projet quand aucun `--start` n'est donné (sinon `first`, comportement inchangé). Repère visible dans Points et Vecteurs (pas d'Image/Segmentation : aucun point cousu à situer). Reste : point de retour final.
 - À faire : point de retour final.
+
+### HP-SEQ-009 — Plan « Vitesse maximale » : moins de points, moins de coupes [P1] — ◐ Partiel (2026-12-27, en PR)
+- Livré : 29 optimisations mesurées une par une sur la séquence réelle, deux niveaux (même rendu, points allégés), une seule annulation ; Studio (« Optimiser l'ordre »), opération `optimize_speed`, finitions `finishing.speed`. Contrairement aux stratégies d'ordre existantes, jamais de superposition inversée. 25 projets réels : −8,5 % de temps estimé et −11,4 % de coupes à rendu égal ; −20,5 % de temps en allégé.
+- Reste : essai brodé et chronométré (durées estimées, modèle non calibré) ; bureau V1 non câblé (transition vers Studio).
+- Modules : `project_ops/speed_plan`, `optimization/path_plan`, `stitch_generation/speed_passes`.
+- Dépend de : HP-SEQ-006.a.
 
 ---
 
@@ -5101,3 +5107,4 @@ ouvrant le lot (§0.1).
 | 2026-12-24 | Claude (import de polices Ink/Stitch) | HP-TXT-015 passe à ◐ : conversion des polices Ink/Stitch en `.osfont` (106 sur 150 en entier), Studio et CLI. Nouveau réglage de satin `continuous` (colonne jamais interrompue, faux par défaut) : la sortie des projets existants ne change pas. Aucun essai brodé. |
 | 2026-12-26 | Claude (fiche de production dans Studio) | HP-PROD-001 inchangée (☑) : la fiche se lit dans l'application, avec le même dessin que le PDF. Détail : `docs/source/production-sheet.md`. |
 | 2026-12-26 | Claude (UX-NOVICE-02 : couleurs d'abord en mode Simple) | Aucune entrée HP créée ni changée de statut. Plan de couleurs : chaque couleur est remplie, dessinée au trait ou laissée au tissu, avec aperçu ; traits cousus sur leur ligne centrale par-dessus les aplats ; marges vides retirées. CLI `--colour-plan`, désactivé par défaut. Corrigés : dernier côté d'un satin de bordure fermé non cousu, onglet infini d'un demi-tour, traits affichés en surfaces dans l'espace Vecteur. Jugé à l'œil sur 32 images, jamais brodé. Détail : `docs/desktop-v2/41-mode-simple.md`. |
+| 2026-12-27 | Claude (plan de vitesse) | **HP-SEQ-009 créé, ◐** : 29 optimisations mesurées pour coudre plus vite (points, coupes, sauts), Studio et `optimize_speed`. Même rendu : −8,5 % de temps estimé, −8,1 % de points, −11,4 % de coupes sur 25 projets réels ; points allégés : −20,5 %, −23,8 %, −23,0 %. Débord caché (`underlap`) écarté du plan : il élargit la silhouette. Aucun essai brodé. |

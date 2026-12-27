@@ -236,7 +236,8 @@ DocumentSession::BatchResult DocumentSession::applyBatch(std::string_view batchJ
             op == "auto_fill_angle") {
             return false;
         }
-        if (op == "set_params" || op == "set_order" || op == "optimize_order") {
+        if (op == "set_params" || op == "set_order" || op == "optimize_order" ||
+            op == "optimize_speed") {
             return false;
         }
         if (op == "set_machine" || op == "set_finishing" || op == "set_canvas") {

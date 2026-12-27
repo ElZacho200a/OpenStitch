@@ -133,6 +133,10 @@ Compression (2026-10) : l'image PNG, déjà compressée, est stockée telle quel
   `coverMargin` (µm, défaut 150, [0 ; 2000]), `allowSameColorSurface` (bool,
   défaut faux), `betweenObjects`, `withinObject`, `reorderUnderlay` (bool, défaut vrai : niveaux de
   l'optimisation des trajets), `reorderRegions` (bool, défaut faux : mode avancé).
+  Sous-bloc `speed` (HP-SEQ-009, écrit seulement si une valeur est réglée ; absent = tout
+  désactivé, longueurs en µm, 0 = désactivé) : `shortRunSingleLock` ([0 ; 50000]), `directLink`
+  ([0 ; 2000]), `hiddenMaxStitch` et `straightMaxStitch` ([0 ; 7000]), `minUnderlayRun` et
+  `minIsland` ([0 ; 20000]), `dropHiddenRuns` et `reorderIslands` (bool).
 - Lot « moteur de points », clés additives d'un objet de broderie, écrites
   seulement hors défaut et bornées à la lecture : `join` (0 hérite du projet, 1
   automatique, 2 désactivé) ; `knockout` / `knockoutMargin` (HP-ENG-011 : absent = désactivé ; booléen, recouvrement conservé en µm, défaut 300) ; `connector` (HP-SEQ-005 : 0 hérite, 1 toujours couper, 2 ne jamais couper) ; dans `params` : tatami `pullCompensation` (µm,

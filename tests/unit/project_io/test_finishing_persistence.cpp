@@ -76,11 +76,22 @@ TEST_CASE("finishing : ponts caches -- round-trip, defaut active, ancien bloc re
     h.within_object = true;
     h.reorder_underlay = false;
     h.reorder_regions = true;
+    // HP-SEQ-009 : finitions de vitesse.
+    auto& s = project.finishing.speed;
+    s.short_run_single_lock = Micrometers{15'000};
+    s.direct_link = Micrometers{500};
+    s.hidden_max_stitch = Micrometers{4'000};
+    s.straight_max_stitch = Micrometers{4'500};
+    s.min_underlay_run = Micrometers{3'000};
+    s.min_island = Micrometers{2'500};
+    s.drop_hidden_runs = true;
+    s.reorder_islands = true;
     const auto path = fs::temp_directory_path() / "openstitch_hidden_travel_roundtrip.osp";
     REQUIRE(project_io::save_project(path, project).has_value());
     const auto loaded = project_io::load_project(path);
     REQUIRE(loaded.has_value());
     CHECK(loaded->finishing.hidden_travel == project.finishing.hidden_travel);
+    CHECK(loaded->finishing.speed == project.finishing.speed);
     fs::remove(path);
 
     // Valeur enregistrée `enabled: false` (défaut d'avant le 2026-11-20) : relue telle quelle, le
@@ -107,5 +118,6 @@ TEST_CASE("finishing : ponts caches -- round-trip, defaut active, ancien bloc re
     REQUIRE(old.has_value());
     CHECK(old->finishing.enabled);
     CHECK_FALSE(old->finishing.hidden_travel.enabled);
+    CHECK(old->finishing.speed == document::SpeedFinishing{});
     fs::remove(legacy);
 }
