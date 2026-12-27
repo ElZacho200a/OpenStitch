@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <vector>
 
 #include "openstitch/stitch_generation/generate.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
@@ -177,6 +179,35 @@ TEST_CASE("satin : le point d'entree oriente la couture") {
     };
     CHECK(firstTop(without).x.value < 5'000); // sans entrée : démarre à x~0
     CHECK(firstTop(with).x.value > 15'000);   // avec entrée : démarre à x~20000
+}
+
+TEST_CASE("auto-satin : arriver par l'autre bout coud les memes fils a l'envers") {
+    auto project = make_project(1);
+    auto& nodes = project.vector_objects[0].paths[0].outer.nodes; // bande de 20 x 3 a 5 mm
+    nodes[1].pos = {Micrometers{20'000}, Micrometers{0}};
+    nodes[2].pos = {Micrometers{20'000}, Micrometers{5'000}};
+    nodes[3].pos = {Micrometers{0}, Micrometers{3'000}};
+    const auto top = [&](std::int32_t entry_x) {
+        document::AutoSatinParams params;
+        params.entry_point = Vec2um{Micrometers{entry_x}, Micrometers{2'000}};
+        project.embroidery_objects[0].params = params;
+        std::vector<Vec2um> out;
+        const auto seq = generate_sequence(project);
+        REQUIRE(seq.has_value());
+        for (const auto& c : seq->commands) {
+            if (c.type == stitch::CommandType::Stitch && c.pass == stitch::StitchPass::TopStitch) {
+                out.push_back(c.pos);
+            }
+        }
+        return out;
+    };
+    const auto from_left = top(0);
+    auto from_right = top(20'000);
+    REQUIRE(from_left.size() > 20);
+    CHECK(from_left.front().x < from_left.back().x);
+    CHECK(from_right.front().x > from_right.back().x);
+    std::reverse(from_right.begin(), from_right.end());
+    CHECK(from_left == from_right);
 }
 
 TEST_CASE("tatami : sous-couche taggee Underlay, remplissage TopStitch") {
