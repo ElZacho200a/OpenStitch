@@ -1072,10 +1072,11 @@ std::vector<geometry::PathSet> fill_regions_in_sewing_order(const stitch::Stitch
 
 // Passe de contour d'un tatami (`edge_outline`) : point droit le long du bord de la région et de
 // ses trous, cousu PAR-DESSUS le remplissage pour masquer les bouts de rangées (bords
-// « effilochés »). Chaque boucle démarre au plus près de l'aiguille et lui est reliée par un
-// trajet caché dans la région quand il existe (sinon saut).
+// « effilochés »). Chaque boucle démarre au plus près de l'aiguille. Plus rien ne cachera la
+// liaison : elle n'est cousue que si elle tient en un point, sinon c'est un saut.
 constexpr std::int32_t kEdgeOutlineStitchUm = 2'000;
 constexpr std::int32_t kEdgeOutlineMinUm = 500;
+constexpr std::int32_t kEdgeOutlineChordUm = 100; // au-delà, un point long coupe le virage
 
 void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet& region,
                        ObjectId source, Micrometers underlay_inset) {
@@ -1087,6 +1088,7 @@ void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet
         RunningConfig cfg;
         cfg.target_length = Micrometers{kEdgeOutlineStitchUm};
         cfg.min_length = Micrometers{kEdgeOutlineMinUm};
+        cfg.chord_tolerance = Micrometers{kEdgeOutlineChordUm};
         if (!sequence.commands.empty()) {
             cfg.start = sequence.commands.back().pos;
         }
@@ -1094,11 +1096,14 @@ void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet
         if (points.size() < 2) {
             return;
         }
-        if (!sequence.commands.empty() &&
-            sequence.commands.back().type == stitch::CommandType::Stitch) {
+        const bool near =
+            !sequence.commands.empty() &&
+            sequence.commands.back().type == stitch::CommandType::Stitch &&
+            length_um(points.front() - sequence.commands.back().pos) <= kEdgeOutlineStitchUm;
+        if (near) {
             linker.set_tail(sequence.commands.back().pos);
         }
-        if (linker.link_to(sequence, points.front(), source)) {
+        if (near && linker.link_to(sequence, points.front(), source)) {
             for (std::size_t i = 1; i < points.size(); ++i) {
                 sequence.commands.push_back({points[i], stitch::CommandType::Stitch, source,
                                              stitch::StitchPass::TopStitch});

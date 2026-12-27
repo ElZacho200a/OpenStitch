@@ -1115,6 +1115,44 @@ TEST_CASE("bords : contour cousu par-dessus le remplissage, trous compris") {
     CHECK(same_sequence(*seqOn, *generate_sequence(on)));
 }
 
+TEST_CASE("bords : le contour suit les virages et ne traverse pas le remplissage") {
+    // Disque de 5 mm de rayon, trou decentre : le contour passe du bord au trou.
+    const auto circle = [](double cx, double radius) {
+        geometry::Path path;
+        path.closed = true;
+        for (int k = 0; k < 72; ++k) {
+            const double a = k * std::numbers::pi / 36.0;
+            path.nodes.push_back({um(static_cast<int>(std::lround(cx + radius * std::cos(a))),
+                                     static_cast<int>(std::lround(radius * std::sin(a))))});
+        }
+        return path;
+    };
+    auto params = tatami();
+    params.underlay_edge = params.underlay_parallel = false;
+    document::Project project;
+    const geometry::PathSet region{circle(0, 5'000), {circle(2'000, 800)}};
+    add_object(project, region, params);
+    const auto fill = generate_sequence(project);
+    params.edge_outline = true;
+    project.embroidery_objects.back().params = params;
+    const auto sewn = generate_sequence(project);
+    REQUIRE((fill && sewn));
+    double cut = 0.0; // plus grande distance entre un fil du contour et le bord
+    for (std::size_t i = fill->commands.size(); i < sewn->commands.size(); ++i) {
+        const auto& a = sewn->commands[i - 1];
+        const auto& b = sewn->commands[i];
+        if (a.type != CmdType::Stitch || b.type != CmdType::Stitch) {
+            continue;
+        }
+        const double x = (a.pos.x.value + b.pos.x.value) / 2.0;
+        const double y = (a.pos.y.value + b.pos.y.value) / 2.0;
+        cut = std::max(cut, std::min(std::abs(std::hypot(x, y) - 5'000.0),
+                                     std::abs(std::hypot(x - 2'000.0, y) - 800.0)));
+    }
+    CHECK(cut > 0.0);
+    CHECK(cut < 200.0); // points de 0,5 mm au moins ; de 2 mm, ils couperaient tout le trou
+}
+
 TEST_CASE("bords : le remplissage directionnel peut aussi coudre un contour par-dessus") {
     const geometry::PathSet region{rect_at(0, 0, 20'000, 10'000), {}};
     document::DirectionalFillParams base;
