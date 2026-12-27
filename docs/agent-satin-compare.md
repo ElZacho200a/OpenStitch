@@ -181,7 +181,19 @@ par deux. Les autres formes ne changent pas.
 Restent 203 satins avec un défaut, dont 91 au-delà du double d'un seuil : surtout des formes que la
 découpe aux jonctions ne suffit pas à nettoyer (le fil change de sens, quelques poches nues). 33 sont
 guidés à la main, que l'opération ne touche pas. Deux filets d'environ 0,3 mm de large, trop fins
-pour un satin, ne produisent aucun point. Essai abandonné : recoudre les
+pour un satin, ne produisent aucun point.
+
+**Quand le satin ne convient pas.** `improve_satins` nomme dans `unsuited` les formes sans aucun
+point, et les satins non guidés qui restent au-delà du double d'un seuil : 98 sur le corpus, dont
+quelques miettes de moins de 1 mm². `convert_unsuited=true` passe en point droit un filet que son
+contour couvre, en tatami les autres, si le tatami ne laisse pas de trou plus grand que le satin.
+Comptés à part, 50 satins de 1 mm² ou plus sont convertis (48 en tatami, 2 en point droit) ; aucun
+n'était propre. Il reste 14 012 satins, dont les mêmes 13 857 sans défaut : la conversion n'ajoute
+aucun satin propre. 43 restent au-delà du double, faute de mieux. Sans l'option, les 265 projets
+sortent inchangés. Un tatami dans un trait d'un demi-millimètre fait beaucoup de points courts : à
+regarder avant de broder.
+
+Essai abandonné : recoudre les
 poches nues par de petites colonnes ajoutées (+24 satins propres sur 5 212, mais 43 dégradés et des
 formes simples morcelées).
 
