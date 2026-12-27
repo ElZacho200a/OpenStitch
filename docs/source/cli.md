@@ -48,6 +48,9 @@ interfaces destinées à être scriptées.
 Avant tout calcul coûteux, la commande vérifie que le **dossier de sortie
 existe** (elle ne le crée pas) et, avec `--no-clobber`, que le fichier n'existe pas.
 
+Les chemins peuvent contenir des accents. Sous Windows, le manifeste `apps/cli/utf8.manifest` met le
+programme entier en UTF-8 (Windows 10 version 1903 ou plus récente).
+
 ## info
 
 ```
