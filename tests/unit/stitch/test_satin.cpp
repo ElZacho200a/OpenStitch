@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -358,6 +359,25 @@ TEST_CASE("short stitches : inset modifie le rail interieur en virage") {
     CHECK(multi.satin != off.satin);
     CHECK(single.satin != off.satin);
     CHECK(multi.satin.size() == off.satin.size());
+}
+
+TEST_CASE("short stitches : les retraits etages laissent de la place au bord interieur") {
+    // Eventail : bord interieur de 2 mm, exterieur de 20 mm, soit 0,04 mm par fil au creux.
+    const auto railA = open_path({{9'000, 0}, {11'000, 0}});
+    const auto railB = open_path({{0, 8'000}, {20'000, 8'000}});
+    const std::vector<SatinRungSeg> rungs{rung(9'000, 0, 0, 8'000), rung(11'000, 0, 20'000, 8'000)};
+    const auto at_edge = [&](ShortStitchMode mode) {
+        SatinConfig cfg;
+        cfg.short_stitch = mode;
+        const auto satin = fill_satin_columns(railA, railB, rungs, cfg).satin;
+        return std::count_if(satin.begin(), satin.end(),
+                             [](const auto& p) { return p.y.value < 200; });
+    };
+    const auto off = at_edge(ShortStitchMode::Disabled);
+    const auto staged = at_edge(ShortStitchMode::MultiLevelInset);
+    CHECK(off >= 20);
+    CHECK(staged >= 6);  // le bord interieur reste couvert
+    CHECK(staged <= 10); // un trou d'aiguille tous les 0,25 mm au plus, sur 2 mm
 }
 
 TEST_CASE("short stitches : remove-and-redistribute reduit les penetrations") {

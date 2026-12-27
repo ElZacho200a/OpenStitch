@@ -1736,8 +1736,9 @@ l'inspecteur (section satin) ; elles sont persistées dans le `.osp`.
 
 - **Points courts** (`ShortStitchMode`) : dans un virage serré (le rail intérieur
   avance beaucoup moins que l'extérieur), les pénétrations intérieures sont
-  *rentrées* vers l'axe (`SingleInset`, `MultiLevelInset` = motif triangulaire de
-  profondeurs) pour ne pas s'entasser sur le bord, ou allégées
+  *rentrées* vers l'axe pour ne pas s'entasser sur le bord (`SingleInset` : toutes
+  de la même profondeur ; `MultiLevelInset` : chaque fil aussi près du bord que la
+  place le permet, un trou d'aiguille tous les 0,25 mm), ou allégées
   (`RemoveAndRedistribute` : un fil serré sur deux, jamais un barreau, jamais deux
   d'affilée).
 - **Split** (`SplitStitchMode`) : une traversée plus longue que `max_stitch_length`

@@ -384,10 +384,14 @@ sous-couches ci-dessous) :
    `min/max < short_stitch_curvature` (0,55 par défaut) et que l'avance
    minimale est sous `short_stitch_min_gap` (250 µm), le virage est jugé
    "serré". `RemoveAndRedistribute` marque le fil `dropped` un fil sur deux
-   (jamais deux d'affilée) ; `SingleInset`/`MultiLevelInset` rentrent le point
-   du rail intérieur vers le milieu d'une fraction `short_stitch_inset`
-   (0,35 par défaut), triangulaire sur `short_stitch_levels` (2 par défaut)
-   niveaux en mode `MultiLevelInset`.
+   (jamais deux d'affilée) ; `SingleInset` rentre chaque point du rail intérieur
+   vers le milieu, de la même fraction `short_stitch_inset` (0,35 par défaut) :
+   l'amas recule sans s'éclaircir. `MultiLevelInset` choisit pour chaque fil, parmi
+   `short_stitch_levels` + 1 profondeurs de 0 à `multi_level_inset`, la plus proche
+   du bord où l'avance cumulée depuis le dernier fil arrivé là atteint
+   `short_stitch_min_gap` (à défaut, la plus profonde) : plus le virage est serré,
+   moins de fils vont jusqu'au bord. `improve_satins` et la méthode `best` posent
+   ce mode sur les satins qui tournent avec la forme.
 3. **Push** (`push_start`/`push_end`, §6.6) : `shiftEnd` étend/rétracte le
    premier et le dernier fil le long de l'axe vers leur voisin immédiat. Une
    rétraction (`amount < 0`) est bornée à `-(n-1)` (`n` = distance au voisin) :
@@ -500,7 +504,8 @@ telle quelle.
 | `short_stitch_curvature` | 0,55 | ratio avance intérieure/extérieure en dessous duquel un virage est "serré" |
 | `short_stitch_min_gap` | 250 µm | avance intérieure minimale avant d'agir |
 | `short_stitch_inset` | 0,35 | profondeur d'inset (fraction de demi-largeur) |
-| `short_stitch_levels` | 2 | nombre de niveaux en mode `MultiLevelInset` |
+| `short_stitch_levels` | 3 | nombre de profondeurs en mode `MultiLevelInset` |
+| `multi_level_inset` | 0,9 | profondeur la plus grande en mode `MultiLevelInset` (fraction de demi-largeur) |
 | `split_stitch` | `Disabled` | fractionnement des traversées longues |
 | `max_stitch_length` | 7 mm | seuil de fractionnement |
 | `cap_start`/`cap_end` | `Flat` | terminaisons (voir §6.3 pt 1 — `Automatic` ≡ `Flat` actuellement) |
