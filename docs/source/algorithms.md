@@ -152,6 +152,25 @@ optimize_order(items, stratégie):
 coût = distance de déplacement + 50000 * changements de couleur
 ```
 
+### Plan de vitesse (HP-SEQ-009)
+
+```
+plan_speed(projet, niveau):
+  courant = mesure(effective_sequence(projet))
+  pour chaque étape du catalogue, puis une seconde fois celles qui dépendent des autres:
+    appliquer l'étape à une copie ; mesurer la séquence réelle
+    étape par objet : rendre leurs réglages aux objets ralentis, mesurer de nouveau
+    garder si le temps estimé baisse, sans coupe ni changement de fil ajouté
+      (des points en plus ne sont admis que s'ils suppriment une coupe)
+  rendre une seule commande annulable
+```
+
+L'ordre passe par `optimization::group_colors` et `plan_path` (`path_plan.cpp`) : deux objets dont
+les emprises se touchent gardent leur ordre relatif, contrairement à `optimize_order`. `plan_path`
+part du plus proche voisin, puis améliore par déplacement et retournement de segments ; il ne rend
+jamais un parcours plus cher que l'original. Le test le compare à la force brute (6 nœuds au plus) :
+moins de 5 % d'écart cumulé.
+
 ## Implémentation associée
 
 Voir chaque chapitre thématique et `docs/stitch-engine-research.md` pour les

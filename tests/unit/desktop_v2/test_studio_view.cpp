@@ -767,8 +767,11 @@ void StudioViewTest::mainQmlHostsEveryPanel() {
 
     QVERIFY(press(window, "diagnoseButton"));
     QTRY_VERIFY_WITH_TIMEOUT(analysis.diagnosticsReady(), 15'000);
+    // HP-SEQ-009 : le premier choix est le plan de vitesse, avec la durée avant/après.
+    QCOMPARE(named(window, "strategyBox")->property("currentIndex").toInt(), 0);
     QVERIFY(press(window, "proposeButton"));
     QTRY_VERIFY_WITH_TIMEOUT(analysis.proposalReady(), 15'000);
+    QVERIFY(analysis.proposalSummary().first().startsWith(QStringLiteral("Durée estimée")));
     QVERIFY(press(window, "checkHoopButton"));
     QVERIFY(!analysis.message().isEmpty());
 

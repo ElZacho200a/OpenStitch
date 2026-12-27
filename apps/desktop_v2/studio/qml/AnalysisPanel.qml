@@ -149,12 +149,12 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
-                StudioCheckBox { id: improveBox; text: qsTr("Affiner"); wrapLabel: false; palette.windowText: Theme.muted }
+                StudioCheckBox { id: improveBox; text: qsTr("Affiner"); wrapLabel: false; visible: strategyBox.currentIndex > 1; palette.windowText: Theme.muted }
                 StudioButton { objectName: "proposeButton"; text: qsTr("Calculer"); onClicked: panel.controller.proposeOrder(strategyBox.currentIndex, improveBox.checked) }
             }
             Repeater {
                 model: panel.controller.proposalSummary
-                delegate: Text { required property string modelData; text: modelData; color: Theme.foreground; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
+                delegate: Text { required property string modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: modelData; color: Theme.foreground; font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize }
             }
             Text {
                 visible: panel.controller.proposalStale

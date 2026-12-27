@@ -26,6 +26,7 @@ add_executable(test_project_ops
     test_fuzz_batches.cpp
     test_satin_dir_guides.cpp
     test_satin_dir_integration.cpp
+    test_speed_plan.cpp
 )
 target_link_libraries(test_project_ops
     PRIVATE openstitch::project_ops openstitch::project_io openstitch::commands openstitch::stitch_generation
