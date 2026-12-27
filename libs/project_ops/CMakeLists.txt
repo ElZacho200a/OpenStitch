@@ -24,6 +24,8 @@ add_library(openstitch_project_ops
     src/semantic.cpp
     src/auto_satin_service.cpp
     src/satin_choice.cpp
+    src/satin_fallback.cpp
+    src/solo_sewing.cpp
     src/quality.cpp
     src/render.cpp
     src/recipe_swatch.cpp

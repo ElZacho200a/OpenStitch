@@ -458,12 +458,13 @@ double oblique_ratio(const std::vector<Seg>& threads, const std::vector<Pt>& dir
     return total == 0 ? 0.0 : static_cast<double>(low) / static_cast<double>(total);
 }
 
-} // namespace
-
-std::optional<SatinVisual> satin_visual(const std::vector<stitch::StitchCommand>& commands,
-                                        const std::vector<geometry::PathSet>& shape) {
+struct Outline {
     std::vector<Seg> edges;
-    double area = 0.0;
+    double area{0.0}; // mm²
+};
+
+Outline outline_of(const std::vector<geometry::PathSet>& shape) {
+    Outline out;
     for (const auto& raw : shape) {
         const auto set = geometry::flatten_to_polygon(raw, Micrometers{50});
         const auto add = [&](const geometry::Path& ring, double sign) {
@@ -473,29 +474,65 @@ std::optional<SatinVisual> satin_visual(const std::vector<stitch::StitchCommand>
                 const Pt b = to_mm(ring.nodes[(i + 1) % ring.nodes.size()].pos);
                 twice += a.x * b.y - b.x * a.y;
                 if (a != b) {
-                    edges.push_back({a, b});
+                    out.edges.push_back({a, b});
                 }
             }
-            area += sign * std::abs(twice) / 2.0;
+            out.area += sign * std::abs(twice) / 2.0;
         };
         add(set.outer, 1.0);
         for (const auto& hole : set.holes) {
             add(hole, -1.0);
         }
     }
-    const auto threads = crossings(commands);
-    if (threads.empty() || edges.empty()) {
+    return out;
+}
+
+std::optional<Grid> grid_of(const Outline& outline) {
+    if (outline.edges.empty()) {
         return std::nullopt;
     }
-    Grid grid = make_grid(edges, area < kSmallArea ? 0.05 : 0.1);
-    if (std::find(grid.in.begin(), grid.in.end(), 1) == grid.in.end()) {
+    Grid grid = make_grid(outline.edges, outline.area < kSmallArea ? 0.05 : 0.1);
+    const bool any = std::find(grid.in.begin(), grid.in.end(), 1) != grid.in.end();
+    return any ? std::optional(std::move(grid)) : std::nullopt;
+}
+
+} // namespace
+
+std::optional<SatinVisual> satin_visual(const std::vector<stitch::StitchCommand>& commands,
+                                        const std::vector<geometry::PathSet>& shape) {
+    const auto outline = outline_of(shape);
+    const auto& edges = outline.edges;
+    const auto threads = crossings(commands);
+    auto grid = grid_of(outline);
+    if (threads.empty() || !grid) {
         return std::nullopt;
     }
     const auto direction = directions(threads);
-    lay_threads(grid, threads);
-    return SatinVisual{gap(grid, threads, edges), spill(threads, edges),
-                       break_ratio(grid, threads, direction), density_peak(grid),
+    lay_threads(*grid, threads);
+    return SatinVisual{gap(*grid, threads, edges), spill(threads, edges),
+                       break_ratio(*grid, threads, direction), density_peak(*grid),
                        oblique_ratio(threads, direction, edges)};
+}
+
+std::optional<double> bare_gap_mm(const std::vector<stitch::StitchCommand>& commands,
+                                  const std::vector<geometry::PathSet>& shape) {
+    std::vector<Seg> threads;
+    const stitch::StitchCommand* previous = nullptr;
+    for (const auto& c : commands) {
+        const bool top =
+            c.type == stitch::CommandType::Stitch && c.pass == stitch::StitchPass::TopStitch;
+        if (top && previous != nullptr && previous->pos != c.pos) {
+            threads.push_back({to_mm(previous->pos), to_mm(c.pos)});
+        }
+        previous = top ? &c : nullptr;
+    }
+    const auto outline = outline_of(shape);
+    auto grid = grid_of(outline);
+    if (threads.empty() || !grid) {
+        return std::nullopt;
+    }
+    lay_threads(*grid, threads);
+    return gap(*grid, threads, outline.edges);
 }
 
 std::vector<std::string_view> satin_defects(const SatinVisual& visual) {

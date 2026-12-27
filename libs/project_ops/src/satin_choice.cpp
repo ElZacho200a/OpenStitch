@@ -21,7 +21,7 @@
 #include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch/sequence.hpp"
 #include "openstitch/stitch_generation/auto_satin_engine.hpp"
-#include "openstitch/stitch_generation/overrides.hpp"
+#include "solo_sewing.hpp"
 
 namespace openstitch::project_ops {
 
@@ -44,6 +44,12 @@ double auto_satin_score(const AutoSatinPlan& plan) {
     return score;
 }
 
+bool is_hand_guided(const document::AutoSatinParams& params) {
+    return std::any_of(params.guides.begin(), params.guides.end(), [](const auto& guide) {
+        return guide.origin == document::GuideOrigin::Manual;
+    });
+}
+
 std::optional<stitch_analysis::SatinVisual>
 satin_look(const std::vector<stitch::StitchCommand>& commands,
            const std::vector<geometry::PathSet>& shape, const document::AutoSatinParams& params) {
@@ -59,44 +65,15 @@ namespace {
 // Écart de gravité sous lequel deux satins se valent à l'œil (un défaut franc vaut 1 ou plus).
 constexpr double kSameLook = 0.25;
 
-// Projet réduit à une forme, avec les finitions et le tissu du projet.
-document::Project solo_project(const document::Project& project, document::VectorObject shape) {
-    document::Project solo;
-    solo.finishing = project.finishing;
-    solo.fabric = project.fabric;
-    solo.vector_objects.push_back(std::move(shape));
-    return solo;
-}
-
-// Mesure les points que l'objet donnerait, cousu seul.
-std::optional<stitch_analysis::SatinVisual> sewn_visual(const document::Project& project,
-                                                        const document::VectorObject& shape,
-                                                        const document::AutoSatinParams& params) {
-    document::Project solo = solo_project(project, shape);
-    document::EmbroideryObject satin;
-    satin.id = shape.id;
-    satin.source_vector = shape.id;
-    satin.params = params;
-    solo.embroidery_objects.push_back(std::move(satin));
-    const auto sequence = stitch_generation::effective_sequence(solo);
-    if (!sequence) {
-        return std::nullopt;
-    }
-    const auto commands = stitch::commands_by_object(*sequence);
-    const auto it = commands.find(shape.id.value);
-    return it == commands.end() ? std::nullopt : satin_look(it->second, shape.paths, params);
-}
-
 // Plan accepté, avec la mesure de ses points.
 Result<AutoSatinPlan> plan_and_sew(const document::Project& project, ObjectId vector_object,
                                    const AutoSatinPlanRequest& request) {
     auto plan = plan_auto_satin(project, vector_object, request);
     if (plan && plan->accepted) {
-        document::VectorObject shape = *project.findObject(vector_object);
-        if (plan->restored_contour) {
-            shape.paths = *plan->restored_contour;
-        }
-        plan->visual = sewn_visual(project, shape, plan->params);
+        const auto shape =
+            detail::with_contour(*project.findObject(vector_object), plan->restored_contour);
+        plan->visual =
+            satin_look(detail::sew_solo(project, shape, plan->params), shape.paths, plan->params);
     }
     return plan;
 }
@@ -110,6 +87,10 @@ double look_severity(const AutoSatinPlan& plan) {
     const double extra = plan.columns > 1 ? static_cast<double>(plan.columns - 1) : 0.0;
     return (plan.visual ? stitch_analysis::satin_severity(*plan.visual) : kUnmeasured) +
            kColumnCost * extra + kLongCost * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
+}
+
+bool is_clean(const AutoSatinPlan& plan) {
+    return plan.visual && stitch_analysis::satin_defects(*plan.visual).empty();
 }
 
 // Forme d'un seul morceau cousue d'un seul tenant, bords appariés ; absent si elle ne s'y prête
@@ -296,11 +277,7 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
         return fail(ErrorCategory::UserInput,
                     "objet " + std::to_string(object.id.value) + " : auto-satin attendu");
     }
-    const bool guided =
-        std::any_of(params->guides.begin(), params->guides.end(), [](const auto& guide) {
-            return guide.origin == document::GuideOrigin::Manual;
-        });
-    if (guided) {
+    if (is_hand_guided(*params)) {
         return std::nullopt;
     }
     AutoSatinPlanRequest request;
@@ -314,14 +291,11 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
     if (!now) {
         return std::unexpected(now.error());
     }
-    if (now->visual && stitch_analysis::satin_defects(*now->visual).empty()) {
+    if (is_clean(*now)) {
         return std::nullopt;
     }
     std::optional<AutoSatinPlan> kept;
     double to_beat = look_severity(*now);
-    const auto is_clean = [](const AutoSatinPlan& plan) {
-        return plan.visual && stitch_analysis::satin_defects(*plan.visual).empty();
-    };
     // Garde le meilleur satin de `source` s'il se voit ; `frank` : seulement s'il est sans défaut
     // ou deux fois moins grave.
     const auto consider = [&](const document::Project& source, bool frank) {
@@ -345,9 +319,7 @@ plan_satin_improvement(const document::Project& project, const document::Embroid
         if (contour == shape->paths || (kept && is_clean(*kept))) {
             return;
         }
-        document::VectorObject retouched = *shape;
-        retouched.paths = contour;
-        if (consider(solo_project(project, std::move(retouched)), frank)) {
+        if (consider(detail::solo_project(project, detail::with_contour(*shape, contour)), frank)) {
             kept->restored_contour = std::move(contour);
         }
     };

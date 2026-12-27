@@ -279,3 +279,28 @@ TEST_CASE("Satin visuel : rien a mesurer", "[satin-visual]") {
     CHECK_FALSE(sa::satin_visual({}, kRect));
     CHECK_FALSE(sa::satin_visual(band(0, 20), {}));
 }
+
+TEST_CASE("trou d'un remplissage en rangees, qui n'a pas de traversees de zigzag") {
+    const auto area = shape({{0, 0}, {8, 0}, {8, 4}, {0, 4}});
+    const auto rows = [](double skip_from, double skip_to) {
+        std::vector<Mm> points;
+        bool right = true;
+        for (double y = 0.2; y < 4.0; y += 0.4) {
+            if (y > skip_from && y < skip_to) {
+                continue;
+            }
+            points.push_back({right ? 0.2 : 7.8, y});
+            points.push_back({right ? 7.8 : 0.2, y});
+            right = !right;
+        }
+        Commands out;
+        sew(out, points);
+        return out;
+    };
+    const auto full = sa::bare_gap_mm(rows(9, 9), area);
+    const auto holed = sa::bare_gap_mm(rows(1.5, 2.5), area);
+    REQUIRE((full && holed));
+    CHECK(*full < 0.1);
+    CHECK(*holed > 0.4); // deux ou trois rangees sautees
+    CHECK_FALSE(sa::bare_gap_mm({}, area));
+}

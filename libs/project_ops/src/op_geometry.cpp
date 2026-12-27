@@ -1342,39 +1342,64 @@ OpStatus op_auto_satin(OpContext& ctx) {
 }
 
 OpStatus op_improve_satins(OpContext& ctx) {
+    const json option = ctx.args.value("convert_unsuited", json(false));
+    if (!option.is_boolean()) {
+        return OpStatus::failure(code::kUsage, "« convert_unsuited » : true ou false");
+    }
+    const bool convert = option.get<bool>();
     auto group = std::make_unique<commands::CompositeCommand>("Améliorer les satins");
     std::size_t examined = 0;
     json changed = json::array();
+    json unsuited = json::array();
+    bool touched = false;
     for (const auto& object : ctx.project.embroidery_objects) {
         if (!object.is_auto_satin() || !object.visible) {
             continue;
         }
         ++examined;
-        auto better = plan_satin_improvement(ctx.project, object);
+        const auto better = plan_satin_improvement(ctx.project, object);
         if (!better) {
             return OpStatus::failure(code::kInternal, better.error().message);
         }
-        if (!*better) {
+        const AutoSatinPlan* plan = *better ? &**better : nullptr;
+        if (auto fallback = plan_satin_fallback(ctx.project, object, plan)) {
+            const auto& instead = fallback->instead;
+            const bool fill = instead && std::holds_alternative<document::TatamiParams>(*instead);
+            const bool converted = convert && instead;
+            unsuited.push_back(
+                {{"id", object.id.value},
+                 {"reason", fallback->no_stitches ? "no_stitches" : "defects"},
+                 {"suggested", instead ? json(fill ? "tatami" : "running") : json(nullptr)},
+                 {"converted", converted}});
+            if (converted) {
+                touched = true;
+                group->add(std::make_unique<commands::SetStitchParamsCommand>(
+                    object.id, *instead, fill ? "Type : tatami" : "Type : point droit"));
+                continue;
+            }
+        }
+        if (plan == nullptr) {
             continue;
         }
-        const auto& params = (*better)->params;
-        const auto& contour = (*better)->restored_contour;
-        if (contour) {
+        touched = true;
+        if (plan->restored_contour) {
             group->add(std::make_unique<commands::SetVectorPathsCommand>(
-                object.source_vector, *contour, "Contour adapté au satin"));
+                object.source_vector, *plan->restored_contour, "Contour adapté au satin"));
         }
         changed.push_back(
             {{"id", object.id.value},
-             {"strategy", std::string(document::auto_satin_strategy_id(params.strategy))},
-             {"columns", (*better)->columns},
-             {"contour_changed", contour.has_value()}});
-        group->add(
-            std::make_unique<commands::SetStitchParamsCommand>(object.id, params, "Type : satin"));
+             {"strategy", std::string(document::auto_satin_strategy_id(plan->params.strategy))},
+             {"columns", plan->columns},
+             {"contour_changed", plan->restored_contour.has_value()}});
+        group->add(std::make_unique<commands::SetStitchParamsCommand>(object.id, plan->params,
+                                                                      "Type : satin"));
     }
-    if (!changed.empty()) {
+    if (touched) {
         ctx.stack.execute(std::move(group), ctx.project);
     }
-    return OpStatus::success({{"examined", examined}, {"changed", std::move(changed)}});
+    return OpStatus::success({{"examined", examined},
+                              {"changed", std::move(changed)},
+                              {"unsuited", std::move(unsuited)}});
 }
 
 // --- Catalogue ------------------------------------------------------------------------
@@ -1566,8 +1591,10 @@ void register_geometry_ops(std::vector<OpSpec>& out) {
         "surépaisseur, fils couchés) : chaque méthode est cousue, la meilleure n'est gardée que "
         "si elle fait nettement mieux. S'il reste un défaut, un contour en escalier de pixels peut "
         "être lissé et les branches séparées de leur tronc, sauf forme verrouillée ou partagée. "
-        "Réglages, autres formes et satins guidés à la main inchangés.",
-        {},
+        "Réglages, autres formes et satins guidés à la main inchangés. `unsuited` nomme les formes "
+        "auxquelles le satin ne convient pas (aucun point, ou défaut au double de son seuil).",
+        {{"convert_unsuited", "boolean", "",
+          "les passer en point droit (filet) ou en tatami (défaut faux)", false, ""}},
         R"({"op":"improve_satins"})",
         op_improve_satins});
 }

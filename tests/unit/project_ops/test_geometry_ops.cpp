@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <numbers>
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <string>
@@ -17,6 +18,7 @@
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/curve_fit.hpp"
 #include "openstitch/geometry/primitives.hpp"
+#include "openstitch/project_ops/auto_satin_service.hpp"
 #include "openstitch/project_ops/inspect.hpp"
 #include "openstitch/stitch_generation/overrides.hpp"
 
@@ -1123,6 +1125,82 @@ TEST_CASE("improve_satins separe les branches d'une lettre A",
     CHECK(area > 0.98 * geometry::path_set_area_um2(before.front())); // rien n'est perdu
     env.stack.undo(env.project);
     CHECK(env.project.findObject(vector)->paths == before);
+}
+
+TEST_CASE("improve_satins nomme les formes sans point et ne les convertit que sur demande",
+          "[project_ops][geometry][auto_satin][improve_satins]") {
+    Env env;
+    // Courbe guide restee loin de la forme (projet mis a l'echelle par une ancienne version) : le
+    // satin ne coud rien, et un guide pose a la main n'est jamais remplace.
+    document::AutoSatinParams empty;
+    empty.strategy = document::AutoSatinStrategy::Guided;
+    document::AutoSatinGuide guide;
+    guide.absolute = true;
+    guide.path = {{Micrometers{-90'000}, Micrometers{-90'000}},
+                  {Micrometers{-80'000}, Micrometers{-80'000}}};
+    guide.anchor = guide.path.front();
+    empty.guides = {guide};
+    const auto add_satin = [&](const json& points, const document::AutoSatinParams& params) {
+        REQUIRE(env.run("add_shape", json{{"points_mm", points}}).ok);
+        auto& object = env.project.embroidery_objects.back();
+        object.params = params;
+        return object.id;
+    };
+    const auto params_of = [&](ObjectId id) { return env.project.findEmbroidery(id)->params; };
+    const ObjectId band = add_satin(json{{20, 0}, {40, 0}, {40, 4}, {20, 4}}, {});
+    const ObjectId fillet = add_satin(json{{0, 0}, {4, 0}, {4, 0.25}, {0, 0.25}}, empty);
+    const ObjectId patch = add_satin(json{{0, 10}, {5, 10}, {5, 15}, {0, 15}}, empty);
+    const document::StitchParams satin = empty;
+
+    const auto told = env.run("improve_satins", json::object());
+    REQUIRE(told.ok);
+    INFO(told.result.dump());
+    const auto& unsuited = told.result["unsuited"];
+    REQUIRE(unsuited.size() == 2);
+    CHECK(unsuited[0]["id"] == fillet.value);
+    CHECK(unsuited[0]["reason"] == "no_stitches");
+    CHECK(unsuited[0]["suggested"] == "running");
+    CHECK(unsuited[0]["converted"] == false);
+    CHECK(unsuited[1]["id"] == patch.value);
+    CHECK(unsuited[1]["suggested"] == "tatami"); // son contour ne le couvre pas
+    CHECK((params_of(fillet) == satin && params_of(patch) == satin));
+
+    REQUIRE(env.run("improve_satins", json{{"convert_unsuited", true}}).ok);
+    CHECK(std::holds_alternative<document::RunningStitchParams>(params_of(fillet)));
+    CHECK(std::holds_alternative<document::TatamiParams>(params_of(patch)));
+    CHECK(params_of(band) == document::StitchParams{document::AutoSatinParams{}});
+    env.stack.undo(env.project);
+    CHECK((params_of(fillet) == satin && params_of(patch) == satin));
+    CHECK_FALSE(env.run("improve_satins", json{{"convert_unsuited", "oui"}}).ok);
+}
+
+TEST_CASE("un satin tres casse a un tatami de repli, pas un satin sain ni guide a la main",
+          "[project_ops][auto_satin][improve_satins]") {
+    Env env;
+    const json cross{{0, 4},  {4, 4}, {4, 0},  {7, 0},  {7, 4}, {11, 4},
+                     {11, 7}, {7, 7}, {7, 11}, {4, 11}, {4, 7}, {0, 7}};
+    REQUIRE(env.run("add_shape", json{{"points_mm", cross}}).ok);
+    auto& object = env.project.embroidery_objects.back();
+    document::AutoSatinParams params; // le squelette y casse la direction des fils
+    params.spacing = Micrometers{350};
+    object.params = params;
+    const auto fallback = project_ops::plan_satin_fallback(env.project, object, nullptr);
+    REQUIRE((fallback && fallback->instead));
+    CHECK_FALSE(fallback->no_stitches);
+    const auto* tatami = std::get_if<document::TatamiParams>(&*fallback->instead);
+    REQUIRE(tatami != nullptr);
+    CHECK(tatami->row_spacing == Micrometers{350});
+    CHECK(tatami->inset.value == 0);
+
+    const auto better = project_ops::plan_satin_improvement(env.project, object);
+    REQUIRE((better && *better));
+    CHECK_FALSE(project_ops::plan_satin_fallback(env.project, object, &**better));
+
+    document::AutoSatinGuide guide;
+    guide.anchor = {Micrometers{5500}, Micrometers{5500}};
+    params.guides = {guide};
+    object.params = params;
+    CHECK_FALSE(project_ops::plan_satin_fallback(env.project, object, nullptr));
 }
 
 TEST_CASE("un bord irregulier voulu n'est pas mesure comme un trou",

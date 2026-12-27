@@ -101,6 +101,23 @@ satin_look(const std::vector<stitch::StitchCommand>& commands,
 [[nodiscard]] Result<std::optional<AutoSatinPlan>>
 plan_satin_improvement(const document::Project& project, const document::EmbroideryObject& object);
 
+// Fils orientés par au moins un guide posé à la main : un choix de l'utilisateur, jamais remplacé.
+[[nodiscard]] bool is_hand_guided(const document::AutoSatinParams& params);
+
+// Forme à laquelle le satin ne convient pas.
+struct SatinFallback {
+    bool no_stitches{false};                       // aucun fil visible ; sinon il reste mauvais
+    std::optional<document::StitchParams> instead; // absent si aucun autre point ne la couvre
+};
+
+// Juge le satin tel qu'il sera cousu (`better` s'il est remplacé) ; absent s'il convient. Aucun
+// point : point droit si le contour couvre la forme (un filet), sinon tatami. Un défaut au-delà du
+// double de son seuil, sans guide posé à la main : tatami. Le tatami va jusqu'au bord du contour
+// d'origine et n'est proposé que s'il ne laisse pas de trou plus grand que le satin.
+[[nodiscard]] std::optional<SatinFallback>
+plan_satin_fallback(const document::Project& project, const document::EmbroideryObject& object,
+                    const AutoSatinPlan* better);
+
 // À partir de ce nombre de colonnes, une forme se lit comme hachée (sauts, changements de sens).
 inline constexpr std::size_t kChoppedColumns = 4;
 

@@ -50,6 +50,11 @@ inline constexpr std::array<SatinVisualLimit, 5> kSatinVisualLimits{{
 satin_visual(const std::vector<stitch::StitchCommand>& commands,
              const std::vector<geometry::PathSet>& shape);
 
+// Profondeur du plus grand trou (comme `gap_mm`) sous TOUS les fils de la couche supérieure, pour
+// un point quelconque : les rangées d'un tatami ne sont pas des traversées de zigzag.
+[[nodiscard]] std::optional<double> bare_gap_mm(const std::vector<stitch::StitchCommand>& commands,
+                                                const std::vector<geometry::PathSet>& shape);
+
 [[nodiscard]] std::vector<std::string_view> satin_defects(const SatinVisual& visual);
 
 // Gravité pour comparer deux satins de la même forme : 0 sans défaut, sinon un point par défaut
