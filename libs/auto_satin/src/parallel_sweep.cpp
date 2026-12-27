@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -23,11 +22,6 @@ using detail::ChordInterval;
 using detail::P2;
 
 constexpr double kMinOverlapUm = 1.0; // recouvrement minimal pour relier deux intervalles
-
-Vec2um to_um(P2 p) {
-    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
 
 // Angle des traversées : explicite, ou perpendiculaire à l'axe principal d'inertie quand la
 // forme est assez allongée (les fils traversent sa largeur), horizontal sinon.

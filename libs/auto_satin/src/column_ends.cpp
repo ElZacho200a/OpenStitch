@@ -23,15 +23,6 @@ constexpr double kScan = 50.0;    // pas de recherche du bout de la forme
 constexpr double kSample = 100.0; // pas de contrôle le long d'un fil
 constexpr std::size_t kOwnThreads = 4; // fils du bout, forcément voisins du prolongement
 
-P2 to_p2(Vec2um v) {
-    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return {Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-            Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
-
 double distance(P2 p, const SkeletonSatinCrossing& c) {
     const P2 a = to_p2(c.a);
     const P2 ab = to_p2(c.b) - a;

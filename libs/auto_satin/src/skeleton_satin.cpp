@@ -39,15 +39,7 @@ using detail::P2;
 using detail::Poly;
 using detail::SamplerContext;
 using detail::SamplerParams;
-
-P2 to_p2(Vec2um v) {
-    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
+using detail::to_p2;
 
 // Éventail à la jonction de deux pièces. Un coude coupé en deux pièces perd la rotation
 // qui se produit juste à la coupe : la dernière corde de la première pièce et la première

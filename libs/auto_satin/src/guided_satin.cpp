@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <limits>
 #include <string>
 #include <utility>
@@ -24,11 +23,6 @@ using Path = std::vector<P2>;
 
 P2 point(Vec2um p) {
     return {static_cast<double>(p.x.value), static_cast<double>(p.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return {{static_cast<std::int32_t>(std::lround(p.x))},
-            {static_cast<std::int32_t>(std::lround(p.y))}};
 }
 
 double cross(P2 a, P2 b) {

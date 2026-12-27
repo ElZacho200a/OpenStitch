@@ -2,8 +2,7 @@
 #include "openstitch/auto_satin/branch_split.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdint>
+#include <cstddef>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -20,17 +19,9 @@ namespace openstitch::auto_satin {
 namespace {
 
 using detail::P2;
+using detail::to_p2;
 
 constexpr double kMinPiece = 5.0e5; // µm² : une branche plus petite ne fait pas une colonne
-
-P2 to_p2(Vec2um v) {
-    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return {Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-            Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
 
 // Départ d'une branche : direction en quittant la jonction, et coupe au bord du tronc.
 struct Branch {
@@ -68,6 +59,61 @@ std::optional<Branch> leave(const SkeletonEdge& edge, bool from_start, double ju
     return std::nullopt;
 }
 
+std::vector<Branch> branches_at(const SkeletonGraph& graph, const SkeletonNode& node) {
+    std::vector<Branch> out;
+    const auto add = [&](const SkeletonEdge& edge, bool from_start) {
+        if (const auto branch = leave(edge, from_start, node.local_radius_um)) {
+            out.push_back(*branch);
+        }
+    };
+    for (const auto& edge : graph.edges) {
+        if (edge.from == node.id) {
+            add(edge, true);
+        }
+        if (edge.to == node.id) {
+            add(edge, false);
+        }
+    }
+    return out;
+}
+
+// Retire le tronc : les deux branches les plus alignées, qui se cousent d'un seul tenant.
+void drop_trunk(std::vector<Branch>& branches) {
+    std::pair<std::size_t, std::size_t> trunk{0, 1};
+    double straightest = 1.0;
+    for (std::size_t i = 0; i < branches.size(); ++i) {
+        for (std::size_t j = i + 1; j < branches.size(); ++j) {
+            const double c = dot(branches[i].direction, branches[j].direction);
+            if (c < straightest) {
+                straightest = c;
+                trunk = {i, j};
+            }
+        }
+    }
+    branches.erase(branches.begin() + static_cast<std::ptrdiff_t>(trunk.second));
+    branches.erase(branches.begin() + static_cast<std::ptrdiff_t>(trunk.first));
+}
+
+// Coupe chaque morceau au pied de la branche ; intact si un bout serait trop petit.
+std::vector<geometry::PathSet> cut_at(const Branch& branch,
+                                      const std::vector<geometry::PathSet>& pieces) {
+    const P2 across{-branch.direction.y * 50.0, branch.direction.x * 50.0};
+    const auto large = [](const geometry::PathSet& p) {
+        return geometry::path_set_area_um2(p) >= kMinPiece;
+    };
+    std::vector<geometry::PathSet> out;
+    for (const auto& piece : pieces) {
+        auto cut = geometry::cut_path_set_bounded(piece, to_um(branch.at - across),
+                                                  to_um(branch.at + across), branch.reach);
+        if (cut && std::all_of(cut->begin(), cut->end(), large)) {
+            std::move(cut->begin(), cut->end(), std::back_inserter(out));
+        } else {
+            out.push_back(piece);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<geometry::PathSet> split_branches(const geometry::PathSet& region) {
@@ -78,51 +124,13 @@ std::vector<geometry::PathSet> split_branches(const geometry::PathSet& region) {
     }
     const auto& graph = analysis->debug.graph;
     for (const auto& node : graph.nodes) {
-        std::vector<Branch> branches;
-        for (const auto& edge : graph.edges) {
-            for (const bool start : {true, false}) {
-                if ((start ? edge.from : edge.to) == node.id) {
-                    if (auto branch = leave(edge, start, node.local_radius_um)) {
-                        branches.push_back(*branch);
-                    }
-                }
-            }
-        }
+        auto branches = branches_at(graph, node);
         if (branches.size() < 3) {
             continue;
         }
-        std::pair<std::size_t, std::size_t> trunk{0, 1};
-        double straightest = 1.0;
-        for (std::size_t i = 0; i < branches.size(); ++i) {
-            for (std::size_t j = i + 1; j < branches.size(); ++j) {
-                const double c = dot(branches[i].direction, branches[j].direction);
-                if (c < straightest) {
-                    straightest = c;
-                    trunk = {i, j};
-                }
-            }
-        }
-        for (std::size_t i = 0; i < branches.size(); ++i) {
-            if (i == trunk.first || i == trunk.second) {
-                continue;
-            }
-            const Branch& b = branches[i];
-            const P2 across{-b.direction.y * 50.0, b.direction.x * 50.0};
-            std::vector<geometry::PathSet> next;
-            for (const auto& piece : pieces) {
-                auto cut = geometry::cut_path_set_bounded(piece, to_um(b.at - across),
-                                                          to_um(b.at + across), b.reach);
-                const bool usable =
-                    cut && std::all_of(cut->begin(), cut->end(), [](const geometry::PathSet& p) {
-                        return geometry::path_set_area_um2(p) >= kMinPiece;
-                    });
-                if (usable) {
-                    std::move(cut->begin(), cut->end(), std::back_inserter(next));
-                } else {
-                    next.push_back(piece);
-                }
-            }
-            pieces = std::move(next);
+        drop_trunk(branches);
+        for (const auto& branch : branches) {
+            pieces = cut_at(branch, pieces);
         }
     }
     return pieces;
