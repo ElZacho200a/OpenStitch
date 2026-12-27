@@ -45,6 +45,16 @@ TEST_CASE("the production sheet counts stitches and lists thread blocks", "[desk
     }
     CHECK(total == sheet->stitches);
     CHECK(sheet->fitsHoop);
+    CHECK(sheet->blocks.front().thread.empty()); // couleur libre : aucune référence inventée
+    // référence de nuancier : marque, gamme, code et nom
+    auto threaded = s.project();
+    for (auto& object : threaded.embroidery_objects) {
+        object.thread = thread_palette::ThreadKey{"generic", "G01"};
+    }
+    const auto named = buildProductionSheet(threaded, TaskContext{});
+    REQUIRE(named.has_value());
+    CHECK(named->blocks.front().thread.ends_with("G01 - Blanc"));
+    CHECK(named->blocks.front().thread != "generic G01");
     // déterministe : même document, même fiche
     const auto again = buildProductionSheet(s.project(), TaskContext{});
     REQUIRE(again.has_value());

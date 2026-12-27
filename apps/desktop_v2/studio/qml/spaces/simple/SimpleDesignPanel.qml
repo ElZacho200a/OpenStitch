@@ -58,6 +58,14 @@ ColumnLayout {
             text: panel.viewer ? panel.duration(panel.viewer.sewingSeconds) : ""
         }
     }
+    StudioButton {
+        objectName: "simpleSheetButton"
+        Layout.fillWidth: true
+        text: qsTr("Fiche de production…")
+        iconName: "list"
+        tooltip: qsTr("Dimensions, durée et fils dans l'ordre de couture, à lire ou à exporter en PDF")
+        onClicked: panel.space.fileDialogs.openProductionSheet()
+    }
     SimpleHoopRow { Layout.fillWidth: true; space: panel.space }
     StudioLabel {
         objectName: "simpleHoopWarning"
@@ -136,7 +144,7 @@ ColumnLayout {
     StudioLabel {
         Layout.fillWidth: true
         visible: panel.editable
-        text: qsTr("Cliquez sur une zone de la broderie pour changer sa couleur, sa taille ou sa place.")
+        text: qsTr("Cliquez sur une zone de la broderie pour changer sa couleur, ses points, sa forme ou sa taille.")
     }
     StudioButton {
         objectName: "simpleSelectAllButton"

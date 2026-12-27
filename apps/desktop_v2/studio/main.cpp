@@ -18,10 +18,13 @@
 #include <filesystem>
 #include <memory>
 
+#include "openstitch/core/app_info.hpp"
+
 #include "action_controller.hpp"
 #include "analysis_controller.hpp"
 #include "applique_controller.hpp"
 #include "boundary_blend_controller.hpp"
+#include "colour_plan_controller.hpp"
 #include "companion_controller.hpp"
 #include "detail_zone_controller.hpp"
 #include "digitize_gestures.hpp"
@@ -43,6 +46,7 @@
 #include "point_edit_controller.hpp"
 #include "points_space_controller.hpp"
 #include "preferences_controller.hpp"
+#include "production_sheet_controller.hpp"
 #include "pull_controller.hpp"
 #include "qml_dev_loader.hpp"
 #include "region_controller.hpp"
@@ -62,12 +66,17 @@ using namespace openstitch::desktop_v2;
 using namespace openstitch::desktop_v2::studio;
 
 int main(int argc, char** argv) {
+    // Qt garde le QML compilé dans un cache commun à toutes les versions de Studio. Quand une autre
+    // version le réécrit, celle qui est ouverte finit par lire le code de l'autre et plante. On ne
+    // garde que le code compilé d'avance dans les binaires ; à fixer avant le premier moteur QML.
+    if (!qEnvironmentVariableIsSet("QML_DISK_CACHE"))
+        qputenv("QML_DISK_CACHE", "aot");
     auto format = QSurfaceFormat::defaultFormat();
     format.setSamples(4);
     QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("OpenStitch Studio"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.1 experimental"));
+    QCoreApplication::setApplicationVersion(QString::fromUtf8(openstitch::kAppVersion));
     QIcon appIcon;
     for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
         appIcon.addFile(QStringLiteral(":/studio/brand/icone-neo-%1.png").arg(size),
@@ -75,7 +84,7 @@ int main(int argc, char** argv) {
     }
     QGuiApplication::setWindowIcon(appIcon);
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Prototype Qt Quick / canevas GPU OpenStitch"));
+    parser.setApplicationDescription(QStringLiteral("Numérisation libre pour broderie machine"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Projet .osp à ouvrir"));
@@ -103,10 +112,11 @@ int main(int argc, char** argv) {
              "Recette : ouvre ces panneaux avant --screenshot (liste séparée par des "
              "virgules : vue, fils, analyse, satin, fondu, points, tirage, applique, corriger, "
              "script, script-apercu (tout sélectionner puis aperçu du script), "
-             "inspecteur, preferences, avances, recherche:<texte>, simple (mode Simple), "
+             "inspecteur, preferences, fiche (fiche de production), avances, recherche:<texte>, "
+             "simple (mode Simple), simple-couleurs (étape des couleurs), "
              "simple-creer (puis création depuis l'image), simple-image, simple-confirmer, "
              "simple-lecture, simple-texte, simple-prenom, simple-forme, simple-reduire, "
-             "simple-tout ; un seul panneau à la fois "
+             "simple-tout, simple-couper ; un seul panneau à la fois "
              "par groupe, le dernier gagne)"),
          QStringLiteral("liste")});
     parser.addOption({QStringLiteral("theme"),
@@ -193,6 +203,7 @@ int main(int argc, char** argv) {
     DetailZoneController lineworkZones(controller, imageTools,
                                        openstitch::document::MaskKind::Linework);
     ImageSpaceController imageSpace(controller, imageTools);
+    ColourPlanController colourPlan(controller, imageTools, imageSpace);
     SegmentationSpaceController segmentationSpace(controller, imageTools, regionTools);
     SatinController satin(controller);
     FadeController fade(controller);
@@ -214,9 +225,11 @@ int main(int argc, char** argv) {
     ScriptController selectionScript(controller);
 #endif
     PointsSpaceController pointsSpace(controller);
+    ProductionSheetController productionSheet(controller);
     VectorSpaceController vectorStage(controller);
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("pointsSpace"), &pointsSpace);
+    engine.rootContext()->setContextProperty(QStringLiteral("productionSheet"), &productionSheet);
     engine.rootContext()->setContextProperty(QStringLiteral("digitizer"), &digitizer);
     engine.rootContext()->setContextProperty(QStringLiteral("pull"), &pull);
     engine.rootContext()->setContextProperty(QStringLiteral("applique"), &applique);
@@ -249,6 +262,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("imageTools"), &imageTools);
     engine.rootContext()->setContextProperty(QStringLiteral("imageSpace"), &imageSpace);
     engine.rootContext()->setContextProperty(QStringLiteral("regionTools"), &regionTools);
+    engine.rootContext()->setContextProperty(QStringLiteral("colourPlan"), &colourPlan);
     engine.rootContext()->setContextProperty(QStringLiteral("detailZones"), &detailZones);
     engine.rootContext()->setContextProperty(QStringLiteral("objectPicker"), &objectPicker);
     engine.rootContext()->setContextProperty(QStringLiteral("lineworkZones"), &lineworkZones);
@@ -297,6 +311,10 @@ int main(int argc, char** argv) {
         auto* digitizeHub = window->findChild<QObject*>(QStringLiteral("digitizeHub"));
         for (const auto& raw : names) {
             const auto name = raw.trimmed().toLower();
+            if (name == QStringLiteral("premier-lancement")) {
+                QMetaObject::invokeMethod(window, "askExperienceMode");
+                continue;
+            }
             if (name.startsWith(QStringLiteral("simple"))) {
                 window->setProperty("simpleMode", true);
                 auto* steps = new QTimer(&app);
@@ -304,14 +322,14 @@ int main(int argc, char** argv) {
                 QObject::connect(
                     steps, &QTimer::timeout, &app,
                     [window, steps, name, &controller, &files, &imageTools, &regionTools,
-                     &recipeSimpleDone, rank = recipeSimpleQueued++, calm = 0,
+                     &colourPlan, &recipeSimpleDone, rank = recipeSimpleQueued++, calm = 0,
                      started = false]() mutable {
                         if (rank != recipeSimpleDone) {
                             return;
                         }
                         auto* space = window->findChild<QObject*>(QStringLiteral("simpleSpace"));
                         if (space == nullptr || controller.busy() || files.busy() ||
-                            imageTools.busy() || regionTools.busy()) {
+                            imageTools.busy() || regionTools.busy() || colourPlan.busy()) {
                             calm = 0;
                             return;
                         }
@@ -324,6 +342,10 @@ int main(int argc, char** argv) {
                             QMetaObject::invokeMethod(space, "attachView");
                             if (name == QStringLiteral("simple-creer")) {
                                 QMetaObject::invokeMethod(space, "create");
+                            } else if (name == QStringLiteral("simple-couleurs")) {
+                                space->setProperty("requestedView", QStringLiteral("source"));
+                                QMetaObject::invokeMethod(space, "chooseColours",
+                                                          Q_ARG(QVariant, 0));
                             } else if (name == QStringLiteral("simple-image")) {
                                 space->setProperty("requestedView", QStringLiteral("source"));
                             } else if (name == QStringLiteral("simple-confirmer")) {
@@ -351,6 +373,8 @@ int main(int argc, char** argv) {
                                 QMetaObject::invokeMethod(space, "shrinkToHoop");
                             } else if (name == QStringLiteral("simple-tout")) {
                                 QMetaObject::invokeMethod(space, "selectAll");
+                            } else if (name == QStringLiteral("simple-couper")) {
+                                QMetaObject::invokeMethod(space, "startCut");
                             }
                             QMetaObject::invokeMethod(space, "fit");
                             return;
@@ -474,6 +498,10 @@ int main(int argc, char** argv) {
                 window->setProperty("editOpen", true);
             } else if (name == QStringLiteral("preferences")) {
                 QMetaObject::invokeMethod(window, "openPreferences");
+            } else if (name == QStringLiteral("fiche")) {
+                if (auto* panel = window->findChild<QObject*>(QStringLiteral("filePanel"))) {
+                    QMetaObject::invokeMethod(panel, "openProductionSheet");
+                }
             } else if (name == QStringLiteral("ia") || name == QStringLiteral("ia-segmenter")) {
                 // Recette : onglet « IA » de l'espace Segmentation ; « ia-segmenter » lance en plus
                 // l'analyse (moteur : OPENSTITCH_AI_RECIPE_ENGINE, vide = backend préféré).
@@ -580,6 +608,10 @@ int main(int argc, char** argv) {
         files.openPath(startupPath);
         window->setProperty("startupOpening", controller.busy() || files.busy());
     }
+    if (!prefs.experienceModeChosen() && !parser.isSet(QStringLiteral("screenshot")) &&
+        !parser.isSet(QStringLiteral("frame-stats"))) {
+        QMetaObject::invokeMethod(window, "askExperienceMode");
+    }
     std::unique_ptr<FrameProbe> probe;
     if (parser.isSet(QStringLiteral("frame-stats"))) {
         probe = std::make_unique<FrameProbe>(*window, parser.value(QStringLiteral("frame-stats")),
@@ -620,8 +652,9 @@ int main(int argc, char** argv) {
             if (!canvas) {
                 canvas = window->findChild<GpuCanvas*>(); // canevas de l'espace courant
             }
-            if (controller.busy() || imageTools.busy() || recipeAiPending || recipeScrollPending ||
-                recipeScriptPending || recipeSimpleDone < recipeSimpleQueued) {
+            if (controller.busy() || productionSheet.busy() || imageTools.busy() ||
+                recipeAiPending || recipeScrollPending || recipeScriptPending ||
+                recipeSimpleDone < recipeSimpleQueued) {
                 return;
             }
             // Recette --digitize-mode : la surcouche des gestes est un Canvas QML repeint au

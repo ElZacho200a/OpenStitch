@@ -885,6 +885,57 @@ TEST_CASE("bordure : coins vifs contre arrondis sur un carre") {
     }
 }
 
+TEST_CASE("bordure : anneau ferme, les quatre cotes du carre sont cousus") {
+    const auto square = rect_at(0, 0, 20'000, 20'000);
+    for (const auto corner : {document::BorderCorner::Sharp, document::BorderCorner::Round}) {
+        document::BorderSatinSpec spec;
+        spec.width = Micrometers{3'000};
+        spec.corner = corner;
+        const auto params = border_satin_from_path(square, spec, Micrometers{400},
+                                                   ring_left_is_inside(square, false));
+        REQUIRE(params.has_value());
+        const auto seq = generate_sequence(satin_project(*params));
+        REQUIRE(seq.has_value());
+        const auto bars = top_bars(*seq);
+        // Tous les 1 mm du contour, un fil passe a moins de 0,6 mm.
+        for (int i = 0; i < 80; ++i) {
+            const int t = i % 20 * 1'000;
+            const Vec2um at = i < 20   ? um(t, 0)
+                              : i < 40 ? um(20'000, t)
+                              : i < 60 ? um(20'000 - t, 20'000)
+                                       : um(0, 20'000 - t);
+            double nearest = 1e9;
+            for (const Bar& b : bars) {
+                nearest = std::min(nearest, dist_to_polyline({b.a, b.b}, false, at));
+            }
+            INFO("contour " << i << " mm");
+            CHECK(nearest < 600.0);
+        }
+    }
+}
+
+TEST_CASE("bordure : un trace qui fait demi-tour reste pres de sa ligne") {
+    for (const std::int32_t drift : {0, 1, 40, 300}) {
+        geometry::Path hairpin;
+        hairpin.closed = false;
+        hairpin.nodes = {node(0, 0), node(10'000, 0), node(2'000, drift), node(2'000, 6'000)};
+        for (const auto corner : {document::BorderCorner::Sharp, document::BorderCorner::Round}) {
+            document::BorderSatinSpec spec;
+            spec.width = Micrometers{2'000};
+            spec.corner = corner;
+            const auto params = border_satin_from_path(hairpin, spec);
+            REQUIRE(params.has_value());
+            for (const auto& rung : params->rungs) {
+                for (const Vec2um p : {rung.a, rung.b}) {
+                    CHECK(p.x.value > -3'100);
+                    CHECK(p.x.value < 13'100);
+                    CHECK(std::abs(p.y.value) < 9'100);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("bordure : trace en S ouvert, regulier sans croisement") {
     geometry::Path s;
     s.closed = false;
@@ -1113,6 +1164,44 @@ TEST_CASE("bords : contour cousu par-dessus le remplissage, trous compris") {
     CHECK(onHole >= 6);   // 16 mm de périmètre du trou
     // Déterminisme.
     CHECK(same_sequence(*seqOn, *generate_sequence(on)));
+}
+
+TEST_CASE("bords : le contour suit les virages et ne traverse pas le remplissage") {
+    // Disque de 5 mm de rayon, trou decentre : le contour passe du bord au trou.
+    const auto circle = [](double cx, double radius) {
+        geometry::Path path;
+        path.closed = true;
+        for (int k = 0; k < 72; ++k) {
+            const double a = k * std::numbers::pi / 36.0;
+            path.nodes.push_back({um(static_cast<int>(std::lround(cx + radius * std::cos(a))),
+                                     static_cast<int>(std::lround(radius * std::sin(a))))});
+        }
+        return path;
+    };
+    auto params = tatami();
+    params.underlay_edge = params.underlay_parallel = false;
+    document::Project project;
+    const geometry::PathSet region{circle(0, 5'000), {circle(2'000, 800)}};
+    add_object(project, region, params);
+    const auto fill = generate_sequence(project);
+    params.edge_outline = true;
+    project.embroidery_objects.back().params = params;
+    const auto sewn = generate_sequence(project);
+    REQUIRE((fill && sewn));
+    double cut = 0.0; // plus grande distance entre un fil du contour et le bord
+    for (std::size_t i = fill->commands.size(); i < sewn->commands.size(); ++i) {
+        const auto& a = sewn->commands[i - 1];
+        const auto& b = sewn->commands[i];
+        if (a.type != CmdType::Stitch || b.type != CmdType::Stitch) {
+            continue;
+        }
+        const double x = (a.pos.x.value + b.pos.x.value) / 2.0;
+        const double y = (a.pos.y.value + b.pos.y.value) / 2.0;
+        cut = std::max(cut, std::min(std::abs(std::hypot(x, y) - 5'000.0),
+                                     std::abs(std::hypot(x - 2'000.0, y) - 800.0)));
+    }
+    CHECK(cut > 0.0);
+    CHECK(cut < 200.0); // points de 0,5 mm au moins ; de 2 mm, ils couperaient tout le trou
 }
 
 TEST_CASE("bords : le remplissage directionnel peut aussi coudre un contour par-dessus") {

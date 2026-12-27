@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 
-#include "openstitch/auto_satin/guided_satin.hpp"
+#include "openstitch/auto_satin/satin_strategy.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/geometry/moments.hpp"
@@ -441,7 +441,8 @@ std::optional<WideSatinPlan> plan_wide_guided_satin(const geometry::PathSet& reg
         }
         params.guides.push_back({plan.guide.front(), 0.0, false, plan.guide});
     }
-    const auto generated = auto_satin::generate_guided_satin(region, params);
+    const auto generated =
+        auto_satin::generate_satin(auto_satin::SatinStrategy::Guided, region, params);
     if (!generated || generated->columns.empty() || !generated->diagnostics.coverage_measured) {
         return std::nullopt;
     }

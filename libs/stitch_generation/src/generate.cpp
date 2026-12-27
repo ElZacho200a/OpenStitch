@@ -281,6 +281,24 @@ void generate_running(stitch::StitchSequence& sequence, const document::VectorOb
     }
 }
 
+// Coud les mêmes fils dans l'autre sens. Recalculer la colonne à l'envers donnerait un autre satin
+// : le zigzag repartirait du même bord et toutes ses diagonales basculeraient.
+void reverse_threads(SatinResult& result) {
+    const std::size_t n = result.satin.size();
+    std::reverse(result.satin.begin(), result.satin.end());
+    std::vector<std::size_t> ends;
+    ends.reserve(result.station_ends.size());
+    for (std::size_t i = result.station_ends.size(); i-- > 0;) {
+        ends.push_back(n - (i == 0 ? 0 : result.station_ends[i - 1]));
+    }
+    result.station_ends = std::move(ends);
+    // `jump_before[k]` marque l'arête (i-1, i) : inversée, elle précède l'ancien point i-1.
+    for (std::size_t& idx : result.jump_before) {
+        idx = n - idx;
+    }
+    std::reverse(result.jump_before.begin(), result.jump_before.end());
+}
+
 void generate_satin(stitch::StitchSequence& sequence, const document::EmbroideryObject& object,
                     const document::SatinParams& params) {
     SatinConfig config;
@@ -358,26 +376,7 @@ void generate_satin(stitch::StitchSequence& sequence, const document::Embroidery
             reversed += length_um(*params.exit_point - s);
         }
         if (reversed < normal) {
-            const std::size_t n = result.satin.size();
-            std::reverse(result.satin.begin(), result.satin.end());
-            if (!result.station_ends.empty()) {
-                const auto oldEnds = result.station_ends;
-                result.station_ends.clear();
-                result.station_ends.reserve(oldEnds.size());
-                for (std::size_t i = oldEnds.size(); i-- > 0;) {
-                    const auto first = i == 0 ? 0 : oldEnds[i - 1];
-                    result.station_ends.push_back(n - first);
-                }
-            }
-            // `jump_before[k]` marquait l'arête (i-1, i) comme sautée ; une
-            // fois la séquence inversée, ce même point physique se retrouve
-            // avant la nouvelle position de l'ancien point (i-1), soit
-            // n - i (cf. audit lettres/coude).
-            for (std::size_t& idx : result.jump_before) {
-                idx = n - idx;
-            }
-            // total-order-ok: valeurs scalaires ou entiers : les egalites sont indiscernables
-            std::sort(result.jump_before.begin(), result.jump_before.end());
+            reverse_threads(result);
         }
     }
 
@@ -743,9 +742,13 @@ FinishedPtr finish_prepared_satin(const PreparedPtr& p, ObjectId id, std::size_t
             return std::make_shared<const SatinResult>(
                 finish_satin_stations(p->columns[column], p->config));
         }
+        // Les sous-couches, elles, partent du bout d'où arrive le fil.
         auto stations = p->columns[column];
         std::reverse(stations.begin(), stations.end());
-        return std::make_shared<const SatinResult>(finish_satin_stations(stations, p->config));
+        SatinResult back = finish_satin_stations(p->columns[column], p->config);
+        reverse_threads(back);
+        back.underlays = finish_satin_stations(stations, p->config).underlays;
+        return std::make_shared<const SatinResult>(std::move(back));
     }();
     if (enabled) {
         std::size_t bytes = sizeof(SatinResult) + result->satin.capacity() * sizeof(Vec2um);
@@ -1069,10 +1072,11 @@ std::vector<geometry::PathSet> fill_regions_in_sewing_order(const stitch::Stitch
 
 // Passe de contour d'un tatami (`edge_outline`) : point droit le long du bord de la région et de
 // ses trous, cousu PAR-DESSUS le remplissage pour masquer les bouts de rangées (bords
-// « effilochés »). Chaque boucle démarre au plus près de l'aiguille et lui est reliée par un
-// trajet caché dans la région quand il existe (sinon saut).
+// « effilochés »). Chaque boucle démarre au plus près de l'aiguille. Plus rien ne cachera la
+// liaison : elle n'est cousue que si elle tient en un point, sinon c'est un saut.
 constexpr std::int32_t kEdgeOutlineStitchUm = 2'000;
 constexpr std::int32_t kEdgeOutlineMinUm = 500;
+constexpr std::int32_t kEdgeOutlineChordUm = 100; // au-delà, un point long coupe le virage
 
 void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet& region,
                        ObjectId source, Micrometers underlay_inset) {
@@ -1084,6 +1088,7 @@ void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet
         RunningConfig cfg;
         cfg.target_length = Micrometers{kEdgeOutlineStitchUm};
         cfg.min_length = Micrometers{kEdgeOutlineMinUm};
+        cfg.chord_tolerance = Micrometers{kEdgeOutlineChordUm};
         if (!sequence.commands.empty()) {
             cfg.start = sequence.commands.back().pos;
         }
@@ -1091,11 +1096,14 @@ void emit_edge_outline(stitch::StitchSequence& sequence, const geometry::PathSet
         if (points.size() < 2) {
             return;
         }
-        if (!sequence.commands.empty() &&
-            sequence.commands.back().type == stitch::CommandType::Stitch) {
+        const bool near =
+            !sequence.commands.empty() &&
+            sequence.commands.back().type == stitch::CommandType::Stitch &&
+            length_um(points.front() - sequence.commands.back().pos) <= kEdgeOutlineStitchUm;
+        if (near) {
             linker.set_tail(sequence.commands.back().pos);
         }
-        if (linker.link_to(sequence, points.front(), source)) {
+        if (near && linker.link_to(sequence, points.front(), source)) {
             for (std::size_t i = 1; i < points.size(); ++i) {
                 sequence.commands.push_back({points[i], stitch::CommandType::Stitch, source,
                                              stitch::StitchPass::TopStitch});

@@ -33,7 +33,6 @@ TEST_CASE("generic chart is free of brand data and has unique codes") {
     const ThreadChart chart = generic_basic_chart();
     CHECK(chart.chart_id == "generic");
     CHECK(chart.threads.size() >= 24);
-    CHECK_FALSE(is_demo_chart(chart));
     for (std::size_t i = 0; i < chart.threads.size(); ++i) {
         CHECK(chart.threads[i].key.chart_id == "generic");
         for (std::size_t j = i + 1; j < chart.threads.size(); ++j) {
@@ -42,12 +41,11 @@ TEST_CASE("generic chart is free of brand data and has unique codes") {
     }
 }
 
-TEST_CASE("library lists builtin charts first, generic first, demo charts flagged") {
+TEST_CASE("library lists the builtin generic chart first") {
     const ThreadLibrary lib = ThreadLibrary::with_builtin();
-    REQUIRE(lib.charts().size() >= 3);
+    REQUIRE(lib.charts().size() == 1);
     CHECK(lib.charts()[0].chart_id == "generic");
     CHECK(lib.is_builtin("generic"));
-    CHECK(is_demo_chart(*lib.find_chart("madeira_polyneon")));
 }
 
 TEST_CASE("library add_chart rejects duplicates and empty charts, remove only user charts") {

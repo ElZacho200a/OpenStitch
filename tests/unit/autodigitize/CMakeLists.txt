@@ -1,5 +1,5 @@
 add_executable(test_autodigitize
-    test_autodigitize.cpp
+    test_autodigitize.cpp test_colour_plan.cpp
     test_thread_limit.cpp
     test_two_color_blend.cpp
     test_line_layer.cpp

@@ -4,14 +4,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "chord.hpp"
-#include "coverage.hpp"
 #include "geometry_detail.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/geometry/moments.hpp"
@@ -25,11 +23,6 @@ using Path = std::vector<P2>;
 
 P2 point(Vec2um p) {
     return {static_cast<double>(p.x.value), static_cast<double>(p.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return {{static_cast<std::int32_t>(std::lround(p.x))},
-            {static_cast<std::int32_t>(std::lround(p.y))}};
 }
 
 double cross(P2 a, P2 b) {
@@ -307,9 +300,6 @@ Result<SkeletonSatinResult> generate_guided_satin(const geometry::PathSet& curve
     const double minWidth = std::max(0.0, static_cast<double>(params.min_thread_length.value));
     if (guidePaths.size() == 1 &&
         straight_ribbon_caps(polygons, guidePaths.front(), spacing, minWidth, result)) {
-        if (params.measure_coverage) {
-            detail::measure_coverage(region, result);
-        }
         return result;
     }
     int singles = 0;
@@ -384,9 +374,6 @@ Result<SkeletonSatinResult> generate_guided_satin(const geometry::PathSet& curve
     }
     if (result.columns.empty()) {
         diagnostics.messages.push_back("satin guidé : aucune colonne continue ; vérifiez le tracé");
-    }
-    if (params.measure_coverage) {
-        detail::measure_coverage(region, result);
     }
     return result;
 }

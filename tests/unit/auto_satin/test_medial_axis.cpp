@@ -30,7 +30,7 @@ as::SkeletonSatinParameters medial_params() {
 
 as::SkeletonSatinResult medial(const PathSet& region,
                                const as::SkeletonSatinParameters& p = medial_params()) {
-    const auto r = as::generate_medial_axis_satin(region, p);
+    const auto r = as::generate_satin(as::SatinStrategy::MedialAxis, region, p);
     REQUIRE(r.has_value());
     return *r;
 }
@@ -114,7 +114,7 @@ TEST_CASE("medial: la facade route la strategie et la forme compacte n'est plus 
           "[medial_axis]") {
     const auto region = shape("circle");
     const auto viaFacade = as::generate_satin(as::SatinStrategy::MedialAxis, region, {});
-    const auto direct = as::generate_medial_axis_satin(region, medial_params());
+    const auto direct = as::generate_satin(as::SatinStrategy::MedialAxis, region, medial_params());
     REQUIRE(viaFacade.has_value());
     REQUIRE(direct.has_value());
     CHECK(viaFacade->columns.size() == direct->columns.size());
@@ -156,7 +156,7 @@ TEST_CASE("medial: un anneau donne une colonne fermee", "[medial_axis]") {
 TEST_CASE("medial: un contour qui se coupe est refuse par une erreur nommee", "[medial_axis]") {
     // Noeud papillon : deux aretes se croisent franchement.
     const auto bowtie = polygon({{0, 0}, {10'000, 10'000}, {10'000, 0}, {0, 10'000}});
-    const auto r = as::generate_medial_axis_satin(bowtie, medial_params());
+    const auto r = as::generate_satin(as::SatinStrategy::MedialAxis, bowtie, medial_params());
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().message.find("se coupe") != std::string::npos);
 }
@@ -172,7 +172,7 @@ TEST_CASE("medial: un contour trop complexe est refuse, sans repli silencieux", 
         pts.push_back({static_cast<int>(std::lround(r * std::cos(a))),
                        static_cast<int>(std::lround(r * std::sin(a)))});
     }
-    const auto r = as::generate_medial_axis_satin(polygon(pts), medial_params());
+    const auto r = as::generate_satin(as::SatinStrategy::MedialAxis, polygon(pts), medial_params());
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().message.find("trop complexe") != std::string::npos);
 }

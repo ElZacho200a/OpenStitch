@@ -6,6 +6,7 @@
 
 #include "openstitch/auto_satin/graph_cleanup.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
+#include "openstitch/auto_satin/satin_strategy.hpp"
 #include "openstitch/auto_satin/shapes.hpp"
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 
@@ -163,7 +164,7 @@ TEST_CASE("satin du moteur : le t de Vera Bold garde fut et bras, sans eventail 
 
     // Axe médian vectoriel : la jonction y est dédoublée (deux nœuds de degré 3 reliés par une
     // arête courte) ; le fût et le bras gauche doivent rester des colonnes quand même.
-    const auto m = generate_medial_axis_satin(t, params);
+    const auto m = generate_satin(SatinStrategy::MedialAxis, t, params);
     REQUIRE(m.has_value());
     CAPTURE(m->columns.size(), m->diagnostics.fan_chords, m->diagnostics.coverage_ratio);
     CHECK(m->columns.size() >= 4);
@@ -368,7 +369,7 @@ TEST_CASE("trous d'epingle : comptes dans les diagnostics") {
     r.outer = square(0, 0, 30'000, 4'000);
     r.holes.push_back(square(14'900, 1'900, 15'100, 2'100));
     const auto a = generate_skeleton_satin(r, {});
-    const auto b = generate_medial_axis_satin(r, {});
+    const auto b = generate_satin(SatinStrategy::MedialAxis, r, {});
     REQUIRE(a.has_value());
     REQUIRE(b.has_value());
     CHECK(a->diagnostics.ignored_pinholes == 1);

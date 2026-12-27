@@ -625,11 +625,7 @@ void ThreadPanel::refreshCharts() {
         chartCombo_->addItem(tr("Tous les nuanciers"), QString());
         if (library_ != nullptr) {
             for (const auto& chart : library_->charts()) {
-                const bool demo = thread_palette::is_demo_chart(chart);
-                const QString name =
-                    demo ? tr("%1 (démo, données fictives)").arg(fromStd(chart.display_name))
-                         : fromStd(chart.display_name);
-                chartCombo_->addItem(name, fromStd(chart.chart_id));
+                chartCombo_->addItem(fromStd(chart.display_name), fromStd(chart.chart_id));
             }
         }
         const int idx = chartCombo_->findData(previous);
@@ -666,10 +662,6 @@ void ThreadPanel::rebuildCatalog() {
     QString note;
     if (const auto* chart = library_->find_chart(chartId.toStdString())) {
         note = fromStd(chart->source_note);
-        if (thread_palette::is_demo_chart(*chart)) {
-            note = tr("Données de démonstration (fictives) : ne pas utiliser comme référence "
-                      "colorimétrique. Importez votre propre nuancier.");
-        }
     } else {
         note = tr("%1 fil(s) affiché(s).").arg(catalogRows_.size());
     }

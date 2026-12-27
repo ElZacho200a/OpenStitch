@@ -6,6 +6,11 @@ motif pas à pas, voir le [Guide de prise en main](getting-started.md) ; pour un
 problème, [Dépannage](troubleshooting.md) ; pour les mots techniques,
 [Glossaire](glossary.md).
 
+> **Ce chapitre décrit l'ancienne interface** (Qt Widgets), sauf mention « Studio ». Elle n'est pas
+> installée avec la version 1.0.0. Les principes et les réglages de points restent valables, mais
+> les menus et leur emplacement diffèrent dans OpenStitch Studio. Pour débuter avec Studio, suivez le
+> [Guide de prise en main](getting-started.md) ; **Ctrl+K** y retrouve une commande par son nom.
+
 ## Disposition générale
 
 L'interface place le **canevas au centre** et l'entoure de zones fonctionnelles :
@@ -1099,9 +1104,8 @@ motif aux fils réels. Il a trois onglets ; une ligne en tête rappelle la séle
   CIEDE2000) de la couleur du premier objet sélectionné. *Importer un nuancier…* charge un
   fichier CSV ou JSON (format décrit dans *Fils ▸ Format d'import des nuanciers…*) ; les
   nuanciers importés sont conservés d'une session à l'autre et peuvent être retirés. Le
-  nuancier **Générique** (couleurs usuelles sans marque) est toujours disponible ; les
-  nuanciers de marques intégrés sont des **données de démonstration fictives**, signalées
-  comme telles : importez vos propres cartes de fils. La case **Je possède ce fil** ajoute le
+  nuancier **Générique** (couleurs usuelles sans marque) est toujours disponible ;
+  aucune carte de marque n'est livrée : importez les vôtres. La case **Je possède ce fil** ajoute le
   fil sélectionné à *Mes fils*.
 - **Mes fils** — votre stock de bobines : les fils cochés « Je possède ce fil » et ceux de votre
   nuancier personnel (*Ajouter un fil personnel…* : référence, nom, couleur ; *Retirer de mes

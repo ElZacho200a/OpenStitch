@@ -37,6 +37,28 @@ Item {
         return true
     }
     function openExportDialog() { if (ctl) { exportValues = ctl.exportOptions(); exportDialog.open(); ctl.requestExportCheck(exportDialog.format) } }
+    // Fiche de production : lue dans l'application ; l'export en PDF se fait depuis cette vue.
+    readonly property bool hasSheetView: typeof productionSheet !== "undefined" && productionSheet !== null
+    function openProductionSheet() {
+        if (!hasSheetView) {
+            exportProductionSheet()
+            return
+        }
+        sheetLoader.active = true
+        sheetLoader.item.open()
+    }
+    function exportProductionSheet() {
+        startExport("sheet", qsTr("Fiche de production"), [qsTr("PDF (*.pdf)")], "pdf")
+    }
+    Loader {
+        id: sheetLoader
+        active: false
+        source: "ProductionSheetDialog.qml"
+    }
+    Connections {
+        target: sheetLoader.item
+        function onExportRequested() { panel.exportProductionSheet() }
+    }
     function openHoopDialog() { if (ctl) hoopDialog.open() }
     function importImageDialog() { imageDialog.open() }
     function importVectorDialog() { vectorDialog.open() }
@@ -211,6 +233,7 @@ Item {
     }
     FileDialog {
         id: imageDialog
+        objectName: "importImagesDialog"
         title: qsTr("Importer des images en calques")
         fileMode: FileDialog.OpenFiles
         nameFilters: [qsTr("Image ou OpenRaster (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.ora)")]
@@ -432,7 +455,12 @@ Item {
             }
             Entry { objectName: "exportImageEntry"; text: qsTr("Image (PNG, JPEG)…"); onClicked: panel.openExportOptions("image") }
             Entry { objectName: "exportPhotoEntry"; text: qsTr("Rendu photo, lancer de rayons (PNG)…"); onClicked: panel.openExportOptions("photo") }
-            Entry { text: qsTr("Fiche de production (PDF)…"); onClicked: panel.startExport("sheet", qsTr("Fiche de production"), [qsTr("PDF (*.pdf)")], "pdf") }
+            Entry {
+                objectName: "productionSheetEntry"
+                text: qsTr("Fiche de production…")
+                tooltip: qsTr("Lire la fiche dans l'application, puis l'exporter en PDF si besoin")
+                onClicked: panel.openProductionSheet()
+            }
             Entry { objectName: "exportTemplateEntry"; text: qsTr("Gabarit de placement 1:1 (PDF)…"); onClicked: panel.openExportOptions("template") }
             Entry { text: qsTr("Liste des fils (CSV)…"); onClicked: panel.startExport("threads", qsTr("Liste des fils"), [qsTr("CSV (*.csv)")], "csv") }
             Entry { text: qsTr("Contours en DXF…"); onClicked: panel.startExport("dxf", qsTr("Contours DXF"), [qsTr("DXF (*.dxf)")], "dxf") }

@@ -164,7 +164,7 @@ ServiceResult setExportOptions(DocumentSession& session, const ExportOptions& op
     f.design_end =
         options.designEnd ? std::optional<Vec2um>{toVec(*options.designEnd)} : std::nullopt;
     if (f == session.project().finishing) { // comparaison en µm : aucune dérive flottante
-        return refuse("Ces options sont déjà celles du projet.");
+        return {true, {}}; // rien à changer : pas d'étape d'annulation, et l'export continue
     }
     session.execute(std::make_unique<commands::SetFinishingCommand>(f));
     return {true, {}};

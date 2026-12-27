@@ -16,12 +16,16 @@ add_library(openstitch_auto_satin
     src/axis_sampler.cpp
     src/orientation_solver.cpp
     src/skeleton_satin.cpp
+    src/axis_guide.cpp
+    src/branch_split.cpp
+    src/column_ends.cpp
     src/coverage.cpp
     src/medial_axis.cpp
     src/parallel_sweep.cpp
     src/guided_satin.cpp
     src/directional_satin.cpp
     src/edge_pairing.cpp
+    src/satin_generation.cpp
     src/satin_strategy.cpp
 )
 add_library(openstitch::auto_satin ALIAS openstitch_auto_satin)

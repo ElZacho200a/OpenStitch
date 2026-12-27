@@ -845,20 +845,30 @@ SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
 
     // --- Points courts (§7) : dans un virage serré, le rail intérieur reçoit
     // des pénétrations rentrées (inset), ou est allégé (remove/redistribute). ---
-    if (config.short_stitch != ShortStitchMode::Disabled) {
+    if (config.short_stitch != ShortStitchMode::Disabled && nThreads > 1) {
         const double minGap = static_cast<double>(config.short_stitch_min_gap.value);
         const int levels = std::max(1, config.short_stitch_levels);
         bool prevDropped = false;
+        // MultiLevel : avance cumulée, à chaque profondeur, depuis le dernier fil qui l'a atteinte,
+        // comptée sur les fils entiers et non sur les fils déjà rentrés.
+        const bool staged = config.short_stitch == ShortStitchMode::MultiLevelInset;
+        PointD wholeA = threads.front().a;
+        PointD wholeB = threads.front().b;
+        std::vector<double> since(static_cast<std::size_t>(levels) + 1, 0.0);
+        bool sinceOnA = false;
         for (int i = 1; i < nThreads; ++i) {
             auto& t = threads[static_cast<std::size_t>(i)];
             auto& p = threads[static_cast<std::size_t>(i - 1)];
-            const double advA = dist(t.a, p.a);
-            const double advB = dist(t.b, p.b);
+            const double advA = dist(t.a, staged ? wholeA : p.a);
+            const double advB = dist(t.b, staged ? wholeB : p.b);
+            wholeA = t.a;
+            wholeB = t.b;
             const double lo = std::min(advA, advB);
             const double hi = std::max(advA, advB);
             const bool tight = hi > 1e-6 && (lo / hi) < config.short_stitch_curvature;
             if (!tight || lo >= minGap || t.anchor) {
                 prevDropped = false;
+                std::fill(since.begin(), since.end(), 0.0);
                 continue;
             }
             const bool innerIsA = advA < advB;
@@ -884,13 +894,24 @@ SatinResult finish_satin_stations(const std::vector<SatinStation>& stations,
                 }
                 continue;
             }
-            // Inset : profondeur selon le niveau (triangulaire en MultiLevel).
             double frac = config.short_stitch_inset;
-            if (config.short_stitch == ShortStitchMode::MultiLevelInset) {
-                const int period = 2 * levels;
-                const int ph = i % period;
-                const int tri = ph <= levels ? ph : period - ph; // 0..levels..0
-                frac = config.short_stitch_inset * static_cast<double>(tri) / levels;
+            if (staged) {
+                // Chaque fil va aussi près du bord intérieur que la place le permet : moins le
+                // virage laisse de place, moins de fils atteignent le bord.
+                if (innerIsA != sinceOnA) {
+                    std::fill(since.begin(), since.end(), 0.0);
+                    sinceOnA = innerIsA;
+                }
+                const auto depth = [&](std::size_t level) {
+                    return config.multi_level_inset * static_cast<double>(level) / levels;
+                };
+                std::size_t reached = since.size() - 1;
+                for (std::size_t level = since.size(); level-- > 0;) {
+                    since[level] += lo + (hi - lo) * depth(level) / 2.0;
+                    reached = since[level] >= minGap ? level : reached;
+                }
+                std::fill(since.begin() + static_cast<std::ptrdiff_t>(reached), since.end(), 0.0);
+                frac = depth(reached);
             }
             const PointD m = midP(t.a, t.b);
             if (innerIsA) {

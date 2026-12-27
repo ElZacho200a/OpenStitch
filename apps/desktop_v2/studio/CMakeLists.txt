@@ -27,6 +27,7 @@ add_library(openstitch_studio_ui STATIC
     image_controller.cpp image_controller.hpp
     image_controller_palette.cpp
     region_controller.cpp region_controller.hpp
+    colour_plan_controller.cpp colour_plan_controller.hpp
     detail_zone_controller.cpp detail_zone_controller.hpp
     object_pick_controller.cpp object_pick_controller.hpp
     satin_controller.cpp satin_controller.hpp
@@ -46,6 +47,8 @@ add_library(openstitch_studio_ui STATIC
     help_controller.cpp help_controller.hpp
     digitize_gestures.cpp digitize_gestures.hpp
     pull_controller.cpp pull_controller.hpp
+    production_sheet_document.cpp production_sheet_document.hpp
+    production_sheet_controller.cpp production_sheet_controller.hpp
     applique_controller.cpp applique_controller.hpp
     fix_controller.cpp fix_controller.hpp
     image_space_controller.cpp image_space_controller.hpp
@@ -111,10 +114,11 @@ set(studio_qml_files
     qml/ViewPanel.qml qml/StitchScore.qml qml/AnalysisPanel.qml qml/ThreadPanel.qml
     qml/PreparePanel.qml qml/ImagePrepSection.qml qml/SegmentationSection.qml qml/SegmentationPalette.qml
     qml/RegionTools.qml qml/ThreadColorDialog.qml qml/AiSection.qml qml/CompanionPanel.qml qml/PreferencesDialog.qml
-    qml/HelpDialog.qml qml/ShortcutsSheet.qml
+    qml/HelpDialog.qml qml/ModeChoiceDialog.qml qml/ShortcutsSheet.qml
     qml/SatinPanel.qml qml/FadeProperties.qml qml/FadeStylePreview.qml qml/BoundaryBlendPanel.qml qml/BoundaryBlendFrontiers.qml qml/PointEditPanel.qml qml/DigitizeHub.qml qml/CanvasToolRail.qml qml/ToolRail.qml qml/ToolRailCard.qml qml/ToolOptions.qml qml/ToolOverlay.qml qml/RealisticToggle.qml qml/HandlesOverlay.qml qml/NeedleOriginMarker.qml qml/FillCenterMarker.qml qml/PullPanel.qml qml/AppliquePanel.qml qml/FixPanel.qml qml/ScriptPanel.qml qml/StudioTextArea.qml qml/qmldir
     qml/spaces/SpaceHost.qml qml/spaces/ImageSpace.qml qml/spaces/SegmentationSpace.qml
     qml/spaces/VectorSpace.qml qml/spaces/PointsSpace.qml)
+list(APPEND studio_qml_files qml/ProductionSheetDialog.qml)
 list(APPEND studio_qml_files qml/spaces/vector/VectorShapePanel.qml)
 list(APPEND studio_qml_files qml/spaces/vector/VectorQuickBar.qml)
 # Les sous-composants d'un espace (qml/spaces/<x>/...) s'ajoutent ICI, une ligne par fichier.
@@ -122,6 +126,7 @@ list(APPEND studio_qml_files qml/spaces/simple/SimpleSpace.qml qml/spaces/simple
     qml/spaces/simple/SimpleCreatePanel.qml qml/spaces/simple/SimpleCreateAction.qml
     qml/spaces/simple/SimpleDesignPanel.qml qml/spaces/simple/SimpleShapeRow.qml
     qml/spaces/simple/SimpleSelectionPanel.qml qml/spaces/simple/SimpleHoopRow.qml
+    qml/spaces/simple/SimpleCutPanel.qml qml/spaces/simple/SimpleColourPanel.qml
     qml/spaces/simple/SimplePlayer.qml)
 list(APPEND studio_qml_files qml/spaces/image/ImageOpStack.qml qml/spaces/image/CompareCurtain.qml
     qml/spaces/image/CropOverlay.qml qml/spaces/image/ImageToolOverlay.qml
@@ -172,6 +177,8 @@ endif()
 qt_add_resources(openstitch_v2_studio studio_qml PREFIX "/studio" FILES ${studio_qml_files})
 # SCRIPT-01 : bibliothèque standard Python à côté de openstitch.exe (<exe>/python/Lib).
 openstitch_deploy_python(openstitch_v2_studio)
+openstitch_deploy_msvc_runtime(openstitch_v2_studio)
+openstitch_deploy_licenses(openstitch_v2_studio)
 
 # Thèmes livrés à côté de l'exécutable (<exe>/themes) : données seulement, chargées sans
 # compilation par le moteur de thèmes.
@@ -200,11 +207,15 @@ endif()
 # commande copiée visait un fichier inexistant et le pont ne répondait jamais.
 if(TARGET openstitch-mcp)
     add_dependencies(openstitch_v2_studio openstitch-mcp)
+    # Windows : le dossier entier. vcpkg y a mis aussi les DLL dont dépendent les DLL (z, tiff,
+    # jpeg...), que TARGET_RUNTIME_DLLS ignore ; sans elles, le serveur installé ne démarre pas.
+    if(WIN32)
+        set(mcp_copy copy_directory_if_different "$<TARGET_FILE_DIR:openstitch-mcp>")
+    else()
+        set(mcp_copy copy_if_different "$<TARGET_FILE:openstitch-mcp>")
+    endif()
     add_custom_command(TARGET openstitch_v2_studio POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:openstitch-mcp>"
-            $<TARGET_RUNTIME_DLLS:openstitch-mcp>
-            "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
-        COMMAND_EXPAND_LISTS
+        COMMAND ${CMAKE_COMMAND} -E ${mcp_copy} "$<TARGET_FILE_DIR:openstitch_v2_studio>/mcp"
         COMMENT "Copie du serveur MCP et de ses DLL (mcp/) à côté de Studio")
 endif()

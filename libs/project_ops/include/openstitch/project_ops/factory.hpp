@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "openstitch/autodigitize/colour_plan.hpp"
 #include "openstitch/autodigitize/contour_objects.hpp"
 #include "openstitch/autodigitize/line_layer.hpp"
 #include "openstitch/autodigitize/stipple_objects.hpp"
@@ -140,6 +141,11 @@ struct DigitizeSettings {
     // Palette de fils : fusionne les couleurs les plus proches jusqu'à n'en garder que ce nombre
     // (`AutoOptions::max_threads`) ; 0 = pas de limite.
     std::size_t max_threads{0};
+    // Plan de couleurs (UX-NOVICE-02, mode formes) : chaque couleur est remplie, dessinée au trait
+    // ou laissée au tissu, voir `autodigitize::auto_digitize_colour_plan`. Remplace la règle de
+    // fond. `colour_choices` : décisions qui l'emportent sur les rôles proposés.
+    bool colour_plan{false};
+    std::vector<autodigitize::ColourChoice> colour_choices;
     // Tolérance de simplification des contours de formes (µm) ; absent = défaut du moteur.
     std::optional<int> simplify_tolerance_um;
     int stipple_points{2000};

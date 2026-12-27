@@ -1,147 +1,57 @@
 name: Release
 
-# Construit l'application desktop (build + tests complets, même recette que
-# ci.yml), l'empaquette en un installeur Windows (Inno Setup,
-# packaging/windows/installer.iss) et le publie comme pièce jointe de la
-# release GitHub correspondante -- objectif : pouvoir télécharger et
-# installer OpenStitch Studio depuis n'importe quel PC via la page
-# "Releases" du dépôt, sans compiler quoi que ce soit soi-même.
-#
-# Déclenchement : push d'un tag "vX.Y.Z" (flux standard -- `git tag v0.2.0
-# && git push origin v0.2.0`) crée/complète automatiquement la release
-# GitHub correspondante avec l'installeur en pièce jointe. `workflow_dispatch`
-# permet aussi un déclenchement manuel (rejoue sur le tag le plus récent par
-# défaut) pour tester le pipeline sans pousser un nouveau tag.
+# Publie une version stable. Rien n'est recompilé : le tag « vX.Y.Z » reprend l'installateur construit
+# et testé par la CI de `main` sur ce même commit (ci.yml, job windows-msvc). Conditions vérifiées :
+#   - le tag correspond à kAppVersion (app_info.hpp) ;
+#   - docs/releases/vX.Y.Z.md existe (notes de version) ;
+#   - la CI de push sur `main` est verte pour ce commit.
+# `workflow_dispatch` rejoue ces vérifications sur main sans rien publier.
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
 
-# Nécessaire pour créer/mettre à jour une release et y téléverser
-# l'installeur (GITHUB_TOKEN par défaut, jamais un secret supplémentaire à
-# configurer).
 permissions:
   contents: write
+  actions: read
 
 jobs:
-  windows-installer:
-    runs-on: windows-latest
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Restore vcpkg binary cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/vcpkg-bincache
-          key: vcpkg-release-windows-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-release-windows-
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.3"
-          arch: win64_msvc2022_64
-          modules: qtshadertools
-
-      - name: Set up vcpkg
-        shell: pwsh
+      - name: Vérifier la version et les notes
         run: |
-          # Manifest baselines require historical commits; keep the full history, as in ci.yml.
-          git clone https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP/vcpkg"
-          & "$env:RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
-          "VCPKG_ROOT=$env:RUNNER_TEMP/vcpkg" | Out-File -Append -FilePath $env:GITHUB_ENV
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/vcpkg-bincache" | Out-Null
-          "VCPKG_BINARY_SOURCES=clear;files,$env:RUNNER_TEMP/vcpkg-bincache,readwrite" | Out-File -Append -FilePath $env:GITHUB_ENV
+          version="$(sed -n 's/.*kAppVersion = "\([^"]*\)".*/\1/p' libs/core/include/openstitch/core/app_info.hpp)"
+          test -n "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à kAppVersion ($version)"
+            exit 1
+          fi
+          test -s "docs/releases/v$version.md" || { echo "::error::docs/releases/v$version.md manque"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Configure and build Release
-        shell: pwsh
+      - name: Récupérer les binaires validés par la CI
         run: |
-          $env:QT_ROOT = $env:QT_ROOT_DIR
-          ./scripts/build.ps1 -SkipBootstrap -Configuration Release
+          sha="$(git rev-parse HEAD)"
+          run="$(gh run list --workflow ci.yml --branch main --event push --commit "$sha" --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          test -n "$run" || { echo "::error::Aucune CI verte de main pour $sha"; exit 1; }
+          for name in openstitch-setup-windows-x64 openstitch-mcp-windows-x64 \
+                      openstitch-mcp-linux-x86_64 openstitch-cli-linux-x86_64; do
+            gh run download "$run" --name "$name" --dir dist
+          done
+          test -f "dist/OpenStitchStudio-Setup-$VERSION.exe"
+          (cd dist && sha256sum -c ./*.sha256 && ls -l)
 
-      # Disponible des la compilation, meme si les tests suivants echouent.
-      # La publication stable reste conditionnee au succes de tous les jobs.
-      - name: Upload Windows beta binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: openstitch-beta-windows-x64
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            build/msvc/apps/desktop_v2/studio/Release/
-            build/msvc/apps/cli/Release/
-            build/msvc/apps/mcp/Release/
-
-      # Même garde-fou qualité qu'un merge sur main (ci.yml) : une release
-      # ne se publie jamais sur un build dont les tests échouent.
-      - name: Test (Release)
-        run: ctest --preset msvc-release
-
-      - name: Package and smoke-test Windows MCP
-        shell: pwsh
+      - name: Publier la release GitHub
+        if: github.ref_type == 'tag'
         run: |
-          ./packaging/windows/package-mcp.ps1 -BinaryDir build/msvc/apps/mcp/Release -OutputDir dist/windows-mcp
-          $verify = Join-Path $env:RUNNER_TEMP "openstitch-mcp-release-smoke"
-          Expand-Archive -LiteralPath "dist/windows-mcp/openstitch-mcp-windows-x64.zip" -DestinationPath $verify -Force
-          $exe = Join-Path $verify "openstitch-mcp-windows-x64/openstitch-mcp.exe"
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "MCP --version failed" }
-          & $exe --doctor
-          if ($LASTEXITCODE -ne 0) { throw "MCP --doctor failed" }
-
-      - name: Determine version from tag
-        id: version
-        shell: pwsh
-        run: |
-          $refName = "${{ github.ref_name }}"
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            # Déclenchement manuel hors tag : version de secours horodatée,
-            # jamais un nom de release vide ou en conflit avec un vrai tag.
-            $version = "0.0.0-dev." + (Get-Date -Format "yyyyMMddHHmmss")
-            $tag = "manual-build"
-          } else {
-            $version = $refName -replace '^v', ''
-            $tag = $refName
-          }
-          "APP_VERSION=$version" | Out-File -Append -FilePath $env:GITHUB_ENV
-          "RELEASE_TAG=$tag" | Out-File -Append -FilePath $env:GITHUB_ENV
-
-      # Inno Setup n'est pas garanti préinstallé sur l'image du runner :
-      # installation explicite via Chocolatey plutôt qu'une hypothèse sur
-      # l'image (déjà présent -> réinstallation quasi instantanée, jamais un
-      # échec silencieux si l'image change).
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
-            /DMyAppVersion=$env:APP_VERSION `
-            packaging\windows\installer.iss
-
-      - name: Publish to GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $installer = Get-ChildItem "packaging\windows\dist\OpenStitchStudio-Setup-*.exe" | Select-Object -First 1
-          if (-not $installer) {
-            throw "Aucun installeur trouvé dans packaging\windows\dist\ -- ISCC.exe a-t-il réellement produit une sortie ?"
-          }
-          $tag = $env:RELEASE_TAG
-          $mcpZip = "dist/windows-mcp/openstitch-mcp-windows-x64.zip"
-          $mcpSha = "dist/windows-mcp/openstitch-mcp-windows-x64.zip.sha256"
-          gh release view $tag --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $installer.FullName $mcpZip $mcpSha --repo "${{ github.repository }}" --clobber
-          } else {
-            $prerelease = if ($tag -match '-') { "--prerelease" } else { "" }
-            gh release create $tag $installer.FullName $mcpZip $mcpSha `
-              --repo "${{ github.repository }}" `
-              --title $tag `
-              --generate-notes `
-              $prerelease
-          }
+          options=(--title "OpenStitch Studio $VERSION" --notes-file "docs/releases/v$VERSION.md" --verify-tag)
+          case "$VERSION" in *-*) options+=(--prerelease) ;; *) options+=(--latest) ;; esac
+          gh release create "$GITHUB_REF_NAME" "${options[@]}" dist/*

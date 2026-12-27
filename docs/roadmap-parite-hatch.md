@@ -556,6 +556,9 @@ des nuanciers de fabricants : c'est ce que l'utilisateur achète en magasin.
   pas redistribuées, l'utilisateur charge les siennes ; les deux nuanciers placeholder sont
   signalés « données de démonstration fictives » dans l'interface. L'entrée reste ◐ tant
   que les cartes officielles ne sont pas transcrites.
+- 2026-12-26 : les deux nuanciers inventés sont **retirés** pour la version 1.0.0
+  (`libs/thread_palette/data/` n'existe plus). Restent le Générique et l'import CSV/JSON. Un
+  projet qui cite un ancien fil de démonstration garde sa couleur et sa référence.
 - Reste (hors entrée) : transcription réelle des deux nuanciers (ci-dessus) ;
   les autres nuanciers de la liste Hatch (Robison-Anton, Sulky, Gunold,
   Marathon, Floriani, Coats, Brother, Janome, Pantone approximé) restent à
@@ -2711,6 +2714,7 @@ fil), analyse par règles (points courts/longs, sauts longs, trop de points,
 hors cadre, déplacement sans coupe), résumé avant export DST.
 
 ### HP-PROD-001 — Fiche de production imprimable [P0] — ☑ Fait (2026-10-30)
+- Livré (2026-12-26) : fiche lisible dans Studio sans export (modes Expert et Simple), mêmes pages que le PDF ; référence de fil et fichiers machine ajoutés à la fiche de Studio. Reste dans Studio : notes, client, consommation de fil et avertissements, présents dans la fiche V1.
 - Livré (2026-10-30) : vérification dans le code — la référence de fil (marque, code, nom) est lue du `thread_key` des blocs (`color_blocks.cpp`, HP-THR-004 fait) et rendue en JSON/HTML/PDF et dans la liste des consommations ; test `test_production_sheet.cpp` « référence de fil issue du thread_key ». Les « Reste » ci-dessous (fil, client, PDF CLI) sont donc périmés.
 - Livré (2026-10-25) : `production_to_pdf` sans Qt et `openstitch-cli production --output x.pdf --client`. Reste : références de fil par bloc (HP-THR-004).
 - Livré (2026-10-21, PR) : champ Client distinct des notes dans le dialogue, HTML/PDF et JSON (clé additive), avec tests Catch2/QTest.
@@ -3933,6 +3937,12 @@ release « latest » publiée par la CI (`ci.yml`) ; installateur non signé.
   l'installateur Inno sur un tag `vX.Y.Z` (notes générées) ; `ci.yml` publie une release
   « latest » (zip) ; `windeployqt` branché ; désinstallation propre. Manquent : signature de code,
   associations de fichiers, runtime MSVC, et une release taguée effectivement publiée.
+- 2026-12-26 (préparation de la 1.0.0) : l'installateur est construit et essayé par la CI de `main`
+  (installation, démarrage, mise à jour, désinstallation) ; `release.yml` publie ce même fichier sur
+  le tag. Runtime Visual C++, licences et association `.osp` inclus. Essai réussi dans
+  Windows Sandbox (Windows 11 vierge), une fois Smart App Control coupé dans cette machine jetable :
+  actif, il **bloque** l'installateur non signé. Reste : la signature de code et la publication du
+  tag `v1.0.0`.
 - À faire : installateur produit par la CI (Release), Qt déployé
   (`windeployqt`), runtime MSVC, signature de code (sinon SmartScreen bloque
   l'utilisateur), associations de fichiers (HP-FILE-005), désinstallation
@@ -5096,4 +5106,7 @@ ouvrant le lot (§0.1).
 | 2026-12-22 | Claude (UX-NOVICE-01 : mode Simple complet) | Aucune entrée HP créée ni changée de statut. Parcours débutant de l'image au fichier machine : création en un clic avec confirmation avant remplacement, textes et formes toutes prêtes, remplacement d'un fil, réduction au cadre, lecture de la couture, fichiers machine consultables. Non fait : recette avec de vrais débutants et broderie physique. Détail : `docs/desktop-v2/41-mode-simple.md`. |
 | 2026-12-24 | Claude (check-up V1 de Studio, PR #540) | Aucune entrée HP créée ni changée de statut. Édition des satins : 25 défauts corrigés (`docs/desktop-v2/42-audit-edition-satin.md`). Unlimited-SVG : le dessin remplace la numérisation de l'image au lieu de s'y ajouter, les formes posées par erreur sont retirées (lune : 15,2 % mal redessinés, puis 2,8 %), le démarrage du moteur est expliqué (`docs/ai/unlimited-svg.md`). Non fait : essai sur machine à broder. |
 | 2026-12-24 | Claude (import de polices Ink/Stitch) | HP-TXT-015 passe à ◐ : conversion des polices Ink/Stitch en `.osfont` (106 sur 150 en entier), Studio et CLI. Nouveau réglage de satin `continuous` (colonne jamais interrompue, faux par défaut) : la sortie des projets existants ne change pas. Aucun essai brodé. |
+| 2026-12-26 | Claude (fiche de production dans Studio) | HP-PROD-001 inchangée (☑) : la fiche se lit dans l'application, avec le même dessin que le PDF. Détail : `docs/source/production-sheet.md`. |
+| 2026-12-26 | Claude (UX-NOVICE-02 : couleurs d'abord en mode Simple) | Aucune entrée HP créée ni changée de statut. Plan de couleurs : chaque couleur est remplie, dessinée au trait ou laissée au tissu, avec aperçu ; traits cousus sur leur ligne centrale par-dessus les aplats ; marges vides retirées. CLI `--colour-plan`, désactivé par défaut. Corrigés : dernier côté d'un satin de bordure fermé non cousu, onglet infini d'un demi-tour, traits affichés en surfaces dans l'espace Vecteur. Jugé à l'œil sur 32 images, jamais brodé. Détail : `docs/desktop-v2/41-mode-simple.md`. |
 | 2026-12-27 | Claude (plan de vitesse) | **HP-SEQ-009 créé, ◐** : 29 optimisations mesurées pour coudre plus vite (points, coupes, sauts), Studio et `optimize_speed`. Même rendu : −8,5 % de temps estimé, −8,1 % de points, −11,4 % de coupes sur 25 projets réels ; points allégés : −20,5 %, −23,8 %, −23,0 %. Débord caché (`underlap`) écarté du plan : il élargit la silhouette. Aucun essai brodé. |
+| 2026-12-26 | Claude (satins des projets réels) | Aucune entrée HP créée ni changée de statut. Colonnes cousues jusqu'au bout de la forme pour toutes les méthodes d'auto-satin ; mesures visuelles dans le moteur (`project inspect --satin-quality`) ; `auto_satin strategy=best` choisit sur les points réellement cousus ; nouvelle opération `improve_satins` pour tout un projet. Sur 265 projets réels, formes uniques sans défaut visible : 63 → 97 % au-dessus de 10 mm², 84 → 99 % entre 1 et 10 mm², aucun projet en recul. Contours en escalier de pixels lissés et branches séparées de leur tronc si le satin y gagne nettement. Auto-satin abordé par l'autre bout : mêmes fils cousus à l'envers. Mesures simulées, seuils provisoires, aucun essai brodé. Restent les formes très ramifiées. |

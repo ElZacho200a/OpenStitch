@@ -3,7 +3,7 @@
 set(OPENSTITCH_CLI_CASES
     version help unknown_shape list_shapes usage_errors stitchdebug errors_prefix
     info_json digitize_json digitize_nothing legacy_technique_alias
-    project_new_inspect project_cycle project_introspection ai_backends render_png settings_profile)
+    project_new_inspect project_cycle project_introspection ai_backends render_png settings_profile accented_paths)
 
 # HP-QA-018 : validateur JSON Schema minimal ; chaque sortie --json des cas ci-dessous est
 # validee contre docs/schemas/ (un champ change sans le schema fait echouer le cas).

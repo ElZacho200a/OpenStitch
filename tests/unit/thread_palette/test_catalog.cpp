@@ -29,18 +29,21 @@ TEST_CASE("every ThreadChart has a non-empty source_note") {
     }
 }
 
-TEST_CASE("demo manufacturer charts have unmistakable public labels") {
-    for (const ThreadChart& chart : all_charts()) {
-        if (chart.source_note.starts_with("DONNEES PLACEHOLDER")) {
-            CHECK(chart.display_name.find("DEMO") != std::string::npos);
-        }
-    }
+// Aucune donnée de fabricant inventée ne doit être livrée : une couleur ou une référence fausse
+// ferait acheter la mauvaise bobine. Les cartes de marques s'importent (CSV/JSON).
+TEST_CASE("no manufacturer chart is shipped, only the generic one") {
+    const auto charts = all_charts();
+    REQUIRE(charts.size() == 1);
+    CHECK(charts[0].chart_id == "generic");
+    CHECK(find_chart("madeira_polyneon") == nullptr);
+    CHECK(find_chart("isacord_40") == nullptr);
+    CHECK_FALSE(find_by_code("madeira_polyneon", "1919").has_value());
 }
 
 TEST_CASE("find_chart resolves a known chart_id") {
-    const ThreadChart* chart = find_chart("madeira_polyneon");
+    const ThreadChart* chart = find_chart("generic");
     REQUIRE(chart != nullptr);
-    CHECK(chart->chart_id == "madeira_polyneon");
+    CHECK(chart->chart_id == "generic");
     CHECK(!chart->threads.empty());
 }
 
@@ -48,23 +51,23 @@ TEST_CASE("find_chart returns nullptr for an unknown chart_id") {
     CHECK(find_chart("does_not_exist") == nullptr);
 }
 
-TEST_CASE("find_by_code resolves a known thread in Madeira Polyneon") {
-    const auto thread = find_by_code("madeira_polyneon", "1919");
+TEST_CASE("find_by_code resolves a known generic thread") {
+    const auto thread = find_by_code("generic", "G06");
     REQUIRE(thread.has_value());
-    CHECK(thread->key.chart_id == "madeira_polyneon");
-    CHECK(thread->key.code == "1919");
+    CHECK(thread->key.chart_id == "generic");
+    CHECK(thread->key.code == "G06");
     CHECK(!thread->name.empty());
 }
 
 TEST_CASE("find_by_code returns empty optional for an unknown code") {
-    CHECK_FALSE(find_by_code("madeira_polyneon", "9999999").has_value());
-    CHECK_FALSE(find_by_code("does_not_exist", "1919").has_value());
+    CHECK_FALSE(find_by_code("generic", "9999999").has_value());
+    CHECK_FALSE(find_by_code("does_not_exist", "G06").has_value());
 }
 
 TEST_CASE("search_by_name is case insensitive and matches substrings") {
-    const auto lower = search_by_name("red");
-    const auto upper = search_by_name("RED");
-    const auto mixed = search_by_name("ReD");
+    const auto lower = search_by_name("rouge");
+    const auto upper = search_by_name("ROUGE");
+    const auto mixed = search_by_name("RoUgE");
     REQUIRE(!lower.empty());
     CHECK(lower.size() == upper.size());
     CHECK(lower.size() == mixed.size());
@@ -72,7 +75,7 @@ TEST_CASE("search_by_name is case insensitive and matches substrings") {
         std::string lowered_name = t.name;
         std::transform(lowered_name.begin(), lowered_name.end(), lowered_name.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        CHECK(lowered_name.find("red") != std::string::npos);
+        CHECK(lowered_name.find("rouge") != std::string::npos);
     }
 }
 
@@ -98,19 +101,4 @@ TEST_CASE("search_by_name returns results in registry order") {
     for (std::size_t i = 0; i < results.size(); ++i) {
         CHECK(results[i].key == expected_order[i]);
     }
-}
-
-TEST_CASE("all_charts contains exactly Madeira Polyneon and Isacord in declaration order") {
-    const auto charts = all_charts();
-    REQUIRE(charts.size() == 2);
-    CHECK(charts[0].chart_id == "madeira_polyneon");
-    CHECK(charts[1].chart_id == "isacord_40");
-}
-
-TEST_CASE("find_by_code resolves a known thread in Isacord 40") {
-    const auto thread = find_by_code("isacord_40", "1900");
-    REQUIRE(thread.has_value());
-    CHECK(thread->key.chart_id == "isacord_40");
-    CHECK(thread->key.code == "1900");
-    CHECK(!thread->name.empty());
 }

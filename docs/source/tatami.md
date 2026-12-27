@@ -371,9 +371,10 @@ vectorisés serrés) produit des pointes isolées : le bord ressemble à un peig
   dépasse `clip` est raccourcie — activer alors le contour.
 - **Contour cousu par-dessus** (`edge_outline`, `emit_edge_outline` dans
   `generate.cpp`) : après le remplissage de chaque région, point droit de 2 mm le
-  long du bord extérieur puis des trous (au retrait `inset` près), chaque boucle
-  démarrant au plus près de l'aiguille et reliée par un trajet caché dans la
-  région quand il existe (sinon saut).
+  long du bord extérieur puis des trous (au retrait `inset` près), raccourci dans
+  les virages pour ne pas s'écarter du bord de plus de 0,1 mm (point de 0,5 mm au
+  moins). Chaque boucle démarre au plus près de l'aiguille ; plus rien ne cachera
+  la liaison, qui n'est cousue que si elle tient en un point (sinon saut).
 
 Clés `.osp` facultatives `rowEndClip` (µm, [0 ; 5000]) et `edgeOutline`, écrites
 hors défaut. Inspecteur : « Écrêtage des bouts » et « Contour cousu par-dessus ».

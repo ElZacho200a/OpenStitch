@@ -51,7 +51,8 @@ struct SatinConfig {
         0.55}; // ratio avance intérieure/extérieure sous lequel c'est serré
     Micrometers short_stitch_min_gap{250}; // avance intérieure mini avant d'agir
     double short_stitch_inset{0.35};       // profondeur d'inset (fraction de demi-largeur)
-    int short_stitch_levels{2};            // nombre de niveaux (mode MultiLevel)
+    int short_stitch_levels{3};            // nombre de profondeurs (mode MultiLevel)
+    double multi_level_inset{0.9};         // profondeur la plus grande (mode MultiLevel)
 
     // --- Split (traversées longues) ---
     SplitStitchMode split_stitch{SplitStitchMode::Disabled};

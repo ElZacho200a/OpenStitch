@@ -1456,6 +1456,13 @@ void StudioFilesTest::exportOptionsAreOneUndoStepAndRefusedWhenInvalid() {
     QVERIFY(rig.waitIdle());
     QVERIFY(rig.studio.canUndo());
     QCOMPARE(rig.files->exportOptions().value(QStringLiteral("trimThresholdMm")).toDouble(), 5.5);
+    // Réexporter avec les mêmes réglages : le fichier est écrit, sans étape d'annulation de plus.
+    const auto steps = rig.session.undoNames().size();
+    rig.files->exportMachine(url(dir, "encore.dst"), {{QStringLiteral("trimThresholdMm"), 5.5}});
+    QVERIFY(rig.waitIdle());
+    QVERIFY2(!rig.files->messageIsError(), qPrintable(rig.files->message()));
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("encore.dst"))));
+    QCOMPARE(rig.session.undoNames().size(), steps);
     // La vérification tourne sur un worker : le texte arrive après « Vérification… ».
     rig.files->requestExportCheck(QStringLiteral("dst"));
     QTRY_VERIFY_WITH_TIMEOUT(!rig.files->exportCheckText().isEmpty() &&

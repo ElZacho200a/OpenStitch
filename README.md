@@ -10,8 +10,8 @@ Logiciel de bureau **libre et gratuit** de numérisation pour broderie machine :
 - **Langage** : C++ moderne (C++23, minimum requis C++20 pour les contributeurs)
 - **Plateforme prioritaire** : Windows 10/11 (cœur portable, build Linux vérifié en CI)
 - **Licence** : [Apache-2.0](LICENSE) — voir [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
-- **Interface** : Qt 6 Widgets (LGPL, liaison dynamique) — le cœur ne dépend jamais de Qt
-- **Fonctionnement** : 100 % local, sans compte, sans cloud, sans télémétrie
+- **Interface** : Qt 6 Quick (LGPL, liaison dynamique) — le cœur ne dépend jamais de Qt
+- **Fonctionnement** : local, sans compte ni télémétrie ; le compagnon IA, facultatif, est le seul à utiliser le réseau
 
 Les variantes du logo et leurs règles d’usage figurent dans le [guide de marque](resources/brand/README.md).
 
@@ -107,7 +107,7 @@ Voir [Installer le client Linux](docs/source/installation.md#client-cli-linux-x8
 10. **coupes DST** visibles par la machine (seuil réglable, coupe avant changement de fil, points d'arrêt, coupe finale) —
     **à tester sur votre machine** ;
 11. analyse pré-export (points trop courts/longs, sauts, hors cadre) et simulation de couture animée ;
-12. export/import **DST**, export SVG de diagnostic, échange DXF ;
+12. export/import **DST, PES, JEF, VP3 et EXP**, export SVG de diagnostic, échange DXF ;
 13. format de projet **`.osp`** (sauvegarde/chargement complet), projets récents, sauvegarde automatique et récupération.
 
 Undo/redo sur toutes les opérations. Un outil en ligne de commande, `openstitch-cli`, expose le même moteur sans

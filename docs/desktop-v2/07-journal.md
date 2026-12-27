@@ -614,3 +614,17 @@ encore le desktop principal.
   Le plafond d'absents (`plafond-absent.txt`) passe de 150 à **248** : c'est la première fois qu'il
   monte, à cause de cette suppression et pas d'une fonction perdue par accident. Parité mesurée :
   fait 161, partiel 24, absent 248, exclu 11 (sur 444 fonctions V1).
+
+## 2026-12-27 — plantages en changeant d'espace : cache QML partagé
+
+- Symptôme : `0xc0000005` dans `Qt6Qml.dll` à l'ouverture d'un espace, jamais au même endroit
+  (`QQmlObjectCreator::createInstance`, `CallGlobalLookup::call`, `VME::interpret`).
+- Cause : Qt garde le QML compilé dans `<cache>/qmlcache`, commun à toutes les versions de Studio, et
+  le lit directement depuis le disque. Quand une autre version réécrit ces fichiers, celle qui est
+  ouverte finit par lire le code de l'autre.
+- Preuve : dans un Windows vierge, une seconde version lancée à côté fait planter la première 6 fois
+  sur 6 (mémoire vidée pour forcer la relecture) ; 0 sur 6 seule, avec la même version, ou sans ce
+  cache. Quatre des cinq vidages relevés tombent à l'adresse d'un des plantages d'origine.
+- Correctif : `QML_DISK_CACHE=aot` au début de `main.cpp`. Seul le code compilé d'avance dans les
+  binaires sert ; le démarrage mesuré ne change pas de façon visible (environ 2,8 s dans les deux cas).
+- Test : `studio_no_shared_qml_cache` lance le vrai exécutable et refuse tout fichier de cache.

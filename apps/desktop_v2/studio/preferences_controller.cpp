@@ -33,6 +33,7 @@ void PreferencesController::load() {
     prefs_ = loadPreferences(prefsFile_);
     reducedMotion_ = false;
     experienceMode_ = QStringLiteral("expert");
+    experienceModeChosen_ = false;
     session_.clear();
     panelLayout_.clear();
     std::ifstream in(extraFile_);
@@ -47,6 +48,7 @@ void PreferencesController::load() {
         if (key == "experienceMode") {
             if (value == "simple" || value == "expert") {
                 experienceMode_ = QString::fromStdString(value);
+                experienceModeChosen_ = true;
             }
             continue;
         }
@@ -85,7 +87,9 @@ void PreferencesController::save() const {
     std::filesystem::create_directories(extraFile_.parent_path(), ec);
     std::ofstream out(extraFile_, std::ios::trunc);
     out << "reducedMotion=" << (reducedMotion_ ? "1" : "0") << '\n';
-    out << "experienceMode=" << experienceMode_.toStdString() << '\n';
+    if (experienceModeChosen_) { // sinon la question serait perdue à la première écriture
+        out << "experienceMode=" << experienceMode_.toStdString() << '\n';
+    }
     for (const auto& [key, value] : session_) {
         out << key << '=' << value << '\n';
     }
@@ -102,12 +106,16 @@ QString PreferencesController::experienceMode() const {
 
 void PreferencesController::setExperienceMode(const QString& id) {
     if ((id != QStringLiteral("simple") && id != QStringLiteral("expert")) ||
-        id == experienceMode_) {
+        (id == experienceMode_ && experienceModeChosen_)) {
         return;
     }
+    const bool modeChanged = id != experienceMode_;
     experienceMode_ = id;
+    experienceModeChosen_ = true;
     save();
-    emit experienceModeChanged();
+    if (modeChanged) {
+        emit experienceModeChanged();
+    }
 }
 
 QString PreferencesController::theme() const {

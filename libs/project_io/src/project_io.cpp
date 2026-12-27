@@ -297,13 +297,11 @@ Result<void> read_source_entries(const std::map<std::string, detail::Blob>& entr
     return {};
 }
 
-Result<document::Project> load_project_impl(const std::filesystem::path& path, LoadInfo* info) {
-    auto entries = detail::read_zip(path);
-    if (!entries) {
-        return std::unexpected(entries.error());
-    }
-    const auto jsonIt = entries->find(kJsonEntry);
-    if (jsonIt == entries->end()) {
+// Document de project.json, migré ; les images et étiquettes n'y sont pas encore rattachées.
+Result<document::Project> read_document(const std::map<std::string, detail::Blob>& entries,
+                                        LoadInfo* info) {
+    const auto jsonIt = entries.find(kJsonEntry);
+    if (jsonIt == entries.end()) {
         return fail(ErrorCategory::InvalidFile, "Archive projet invalide : project.json manquant");
     }
 
@@ -342,7 +340,15 @@ Result<document::Project> load_project_impl(const std::filesystem::path& path, L
         return fail(ErrorCategory::InvalidFile,
                     "project.json incomplet : section document absente");
     }
-    auto project = detail::project_from_json(root.at("document"));
+    return detail::project_from_json(root.at("document"));
+}
+
+Result<document::Project> load_project_impl(const std::filesystem::path& path, LoadInfo* info) {
+    const auto entries = detail::read_zip(path);
+    if (!entries) {
+        return std::unexpected(entries.error());
+    }
+    auto project = read_document(*entries, info);
     if (!project) {
         return std::unexpected(project.error());
     }
@@ -363,19 +369,39 @@ Result<document::Project> load_project_impl(const std::filesystem::path& path, L
     return project;
 }
 
-} // namespace
-
-Result<document::Project> load_project(const std::filesystem::path& path, LoadInfo* info) {
-    // Un JSON syntaxiquement valide mais de structure inattendue lève des
-    // exceptions nlohmann (type_error, out_of_range...) : aucune ne doit fuir.
+// Un JSON syntaxiquement valide mais de structure inattendue lève des
+// exceptions nlohmann (type_error, out_of_range...) : aucune ne doit fuir.
+template <typename Load> Result<document::Project> without_exceptions(Load&& load) {
     try {
-        return load_project_impl(path, info);
+        return load();
     } catch (const nlohmann::json::exception& ex) {
         return fail(ErrorCategory::InvalidFile, "Fichier projet invalide (structure inattendue)",
                     ex.what());
     } catch (const std::exception& ex) {
         return fail(ErrorCategory::InvalidFile, "Fichier projet illisible", ex.what());
     }
+}
+
+} // namespace
+
+Result<document::Project> load_project(const std::filesystem::path& path, LoadInfo* info) {
+    return without_exceptions([&] { return load_project_impl(path, info); });
+}
+
+Result<document::Project> load_project_design(std::span<const std::uint8_t> archive) {
+    return without_exceptions([&]() -> Result<document::Project> {
+        const auto entries = detail::read_zip_entry(archive, kJsonEntry, kMaxDesignJsonBytes);
+        if (!entries) {
+            return std::unexpected(entries.error());
+        }
+        auto project = read_document(*entries, nullptr);
+        if (project) {
+            // Sans leurs étiquettes, ces sections seraient incohérentes.
+            project->segmentation.reset();
+            project->image_sources.clear();
+        }
+        return project;
+    });
 }
 
 std::string fragment_to_json(const document::ObjectFragment& fragment) {

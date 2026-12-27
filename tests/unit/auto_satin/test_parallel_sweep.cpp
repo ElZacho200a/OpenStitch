@@ -31,7 +31,7 @@ as::SkeletonSatinResult sweep(const std::string& shape,
                               const as::SkeletonSatinParameters& p = sweep_params()) {
     const auto region = as::make_shape(shape);
     REQUIRE(region.has_value());
-    const auto r = as::generate_parallel_sweep(*region, p);
+    const auto r = as::generate_satin(as::SatinStrategy::ParallelSweep, *region, p);
     REQUIRE(r.has_value());
     return *r;
 }
@@ -254,7 +254,8 @@ TEST_CASE("sweep: la facade route la strategie, y compris pour une forme compact
     const auto region = as::make_shape("circle");
     REQUIRE(region.has_value());
     const auto viaFacade = as::generate_satin(as::SatinStrategy::ParallelSweep, *region, {});
-    const auto direct = as::generate_parallel_sweep(*region, sweep_params());
+    const auto direct =
+        as::generate_satin(as::SatinStrategy::ParallelSweep, *region, sweep_params());
     REQUIRE(viaFacade.has_value());
     REQUIRE(direct.has_value());
     CHECK(viaFacade->columns.size() == direct->columns.size());
@@ -320,7 +321,7 @@ TEST_CASE("sweep: a sub-pitch region with brodable width keeps two stations", "[
     auto p = sweep_params();
     p.sweep_auto_angle = false;
     p.sweep_angle_rad = 0.0;
-    const auto r = as::generate_parallel_sweep(region, p);
+    const auto r = as::generate_satin(as::SatinStrategy::ParallelSweep, region, p);
     REQUIRE(r.has_value());
     REQUIRE(r->columns.size() == 1);
     REQUIRE(r->columns.front().crossings.size() == 2);
@@ -344,7 +345,7 @@ TEST_CASE("sweep: one-row split at a hole keeps both isolated traversals", "[par
     auto p = sweep_params();
     p.sweep_auto_angle = false;
     p.sweep_angle_rad = 0.0;
-    const auto r = as::generate_parallel_sweep(region, p);
+    const auto r = as::generate_satin(as::SatinStrategy::ParallelSweep, region, p);
     REQUIRE(r.has_value());
     CHECK(crossings_of(*r) == 6);
     int isolated = 0;

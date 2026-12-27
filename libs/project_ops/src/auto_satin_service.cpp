@@ -6,19 +6,12 @@
 #include "openstitch/project_ops/auto_satin_service.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "openstitch/auto_satin/auto_satin.hpp"
-#include "openstitch/auto_satin/edge_pairing.hpp"
 #include "openstitch/auto_satin/satin_strategy.hpp"
-#include "openstitch/auto_satin/skeleton_satin.hpp"
-#include "openstitch/core/parallel.hpp"
-#include "openstitch/geometry/boolean.hpp"
-#include "openstitch/project_ops/satin_dir_guides.hpp"
 #include "openstitch/stitch_generation/auto_satin_engine.hpp"
 #include "openstitch/vectorization/vectorize.hpp"
 
@@ -143,6 +136,7 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     }
 
     AutoSatinPlan plan;
+    plan.params = request.base;
     if (request.spacing) {
         plan.params.spacing = *request.spacing;
     }
@@ -266,115 +260,6 @@ Result<AutoSatinPlan> plan_auto_satin(const document::Project& project, ObjectId
     }
     plan.accepted = true;
     return plan;
-}
-
-double auto_satin_score(const AutoSatinPlan& plan) {
-    constexpr double kLongStitchMm = 7.0; // au-delà, le fil accroche et le satin se fractionne
-    double score = 100.0 * plan.coverage_ratio;
-    score -= 4.0 * static_cast<double>(plan.columns > 0 ? plan.columns - 1 : 0);
-    score -= 5.0 * std::max(0.0, plan.max_crossing_mm - kLongStitchMm);
-    score -= 2.0 * static_cast<double>(plan.crossing_pairs + plan.outside_threads);
-    // Allure : à couverture voisine, un éventail ou des fils couchés le long de la forme se voient
-    // plus qu'un point de couverture. L'inclinaison normale d'une forme en coin reste gratuite.
-    constexpr double kFreeSlant = 0.25;
-    score -= 10.0 * plan.pinched_ratio;
-    score -= 10.0 * std::max(0.0, plan.slant_ratio - kFreeSlant);
-    return score;
-}
-
-namespace {
-
-// Forme d'un seul morceau cousue d'un seul tenant, bords appariés ; absent si elle ne s'y prête
-// pas.
-std::optional<AutoSatinPlan> plan_paired_edges(const document::Project& project,
-                                               ObjectId vector_object,
-                                               const AutoSatinPlanRequest& request,
-                                               const std::vector<geometry::PathSet>& contour) {
-    if (contour.size() != 1) {
-        return std::nullopt; // un barreau n'appartient qu'à un morceau
-    }
-    document::AutoSatinParams probe;
-    if (request.spacing) {
-        probe.spacing = *request.spacing;
-    }
-    AutoSatinPlanRequest attempt = request;
-    attempt.strategy = document::AutoSatinStrategy::Directional;
-    attempt.compact_axis = false;
-    attempt.guides.clear();
-    std::uint32_t id = 0;
-    for (const auto& bar :
-         auto_satin::pair_edges(contour.front(), stitch_generation::auto_satin_engine(probe))) {
-        auto guide = make_satin_dir_bar(bar.a, bar.b, ++id, document::GuideOrigin::Automatic);
-        if (!guide) {
-            return std::nullopt;
-        }
-        attempt.guides.push_back(std::move(*guide));
-    }
-    if (attempt.guides.empty()) {
-        return std::nullopt;
-    }
-    auto plan = plan_auto_satin(project, vector_object, attempt);
-    if (!plan || !plan->accepted) {
-        return std::nullopt;
-    }
-    return std::move(*plan);
-}
-
-} // namespace
-
-Result<AutoSatinPlan> plan_best_auto_satin(const document::Project& project, ObjectId vector_object,
-                                           const AutoSatinPlanRequest& asked) {
-    // Des barreaux automatiques viennent d'un calcul précédent : ils ne contraignent pas celui-ci.
-    AutoSatinPlanRequest request = asked;
-    std::erase_if(request.guides, [](const document::AutoSatinGuide& g) {
-        return g.bar_end && g.origin == document::GuideOrigin::Automatic;
-    });
-    using S = document::AutoSatinStrategy;
-    constexpr std::array<std::pair<S, bool>, 5> kCandidates{{{S::Skeleton, false},
-                                                             {S::ParallelSweep, false},
-                                                             {S::MedialAxis, false},
-                                                             {S::Guided, false},
-                                                             {S::Skeleton, true}}};
-    // Chaque essai lit le projet constant et écrit sa case ; le choix est séquentiel.
-    std::vector<std::optional<Result<AutoSatinPlan>>> trials(kCandidates.size());
-    parallel_for(kCandidates.size(), [&](std::size_t i) {
-        AutoSatinPlanRequest attempt = request;
-        attempt.strategy = kCandidates[i].first;
-        attempt.compact_axis = kCandidates[i].second;
-        trials[i] = plan_auto_satin(project, vector_object, attempt);
-    });
-    // Une méthode qui laisse à nu ce qu'une autre couvre n'est jamais « la meilleure », même en
-    // une seule colonne (sinon la pénalité par colonne fait gagner un satin à trous).
-    constexpr double kCoverageMargin = 0.10;
-    double best_coverage = 0.0;
-    for (const auto& trial : trials) {
-        if (*trial && (*trial)->accepted) {
-            best_coverage = std::max(best_coverage, (*trial)->coverage_ratio);
-        }
-    }
-    const AutoSatinPlan* best = nullptr;
-    for (const auto& trial : trials) {
-        const auto& plan = *trial;
-        if (plan && plan->accepted && plan->coverage_ratio >= best_coverage - kCoverageMargin &&
-            (best == nullptr || auto_satin_score(*plan) >= auto_satin_score(*best) + 1.0)) {
-            best = &*plan;
-        }
-    }
-    if (best == nullptr) {
-        return std::move(*trials.front());
-    }
-    // Dernier recours contre un satin haché : la forme d'un seul tenant, bords appariés.
-    if (best->columns >= kChoppedColumns && request.guides.empty()) {
-        const auto* shape = project.findObject(vector_object);
-        const auto paired =
-            plan_paired_edges(project, vector_object, request,
-                              best->restored_contour ? *best->restored_contour : shape->paths);
-        if (paired && paired->coverage_ratio >= best_coverage - kCoverageMargin &&
-            auto_satin_score(*paired) >= auto_satin_score(*best) + 1.0) {
-            return *paired;
-        }
-    }
-    return *best;
 }
 
 std::optional<SatinWidth> satin_width(const document::Project& project, ObjectId vector_object) {

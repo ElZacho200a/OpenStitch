@@ -2,37 +2,30 @@
 #include "openstitch/auto_satin/skeleton_satin.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
-#include <iterator>
 #include <limits>
-#include <list>
 #include <map>
-#include <mutex>
 #include <numbers>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include "axis.hpp"
 #include "axis_sampler.hpp"
 #include "chord.hpp"
-#include "coverage.hpp"
 #include "geometry_detail.hpp"
 #include "medial_axis.hpp"
-#include "openstitch/auto_satin/directional_satin.hpp"
 #include "openstitch/auto_satin/graph_cleanup.hpp"
-#include "openstitch/auto_satin/guided_satin.hpp"
 #include "openstitch/auto_satin/medial_axis_satin.hpp"
 #include "openstitch/auto_satin/parallel_sweep.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
 #include "openstitch/geometry/simplify.hpp"
 #include "orientation.hpp"
+#include "skeleton_columns.hpp"
 
 namespace openstitch::auto_satin {
 
@@ -46,15 +39,7 @@ using detail::P2;
 using detail::Poly;
 using detail::SamplerContext;
 using detail::SamplerParams;
-
-P2 to_p2(Vec2um v) {
-    return {static_cast<double>(v.x.value), static_cast<double>(v.y.value)};
-}
-
-Vec2um to_um(P2 p) {
-    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
+using detail::to_p2;
 
 // Éventail à la jonction de deux pièces. Un coude coupé en deux pièces perd la rotation
 // qui se produit juste à la coupe : la dernière corde de la première pièce et la première
@@ -1056,235 +1041,6 @@ std::pair<double, double> project_on_axis(const Axis& axis, P2 q) {
 
 } // namespace
 
-Result<SkeletonSatinResult> generate_skeleton_satin_uncached(const geometry::PathSet& region,
-                                                             const SkeletonSatinParameters& params);
-
-namespace {
-
-// Clé EXACTE d'une génération : tous les nœuds (positions, types, tangentes) de
-// l'extérieur et des trous, et tous les paramètres. Comparée intégralement : aucune
-// collision de hachage possible, donc un résultat en cache est identique octet pour octet
-// à un recalcul.
-using CacheKey = std::vector<std::int64_t>;
-
-void push_path(CacheKey& key, const geometry::Path& path) {
-    key.push_back(path.closed ? 1 : 0);
-    key.push_back(static_cast<std::int64_t>(path.nodes.size()));
-    for (const auto& n : path.nodes) {
-        key.push_back(n.pos.x.value);
-        key.push_back(n.pos.y.value);
-        key.push_back(static_cast<std::int64_t>(n.type));
-        for (const auto& t : {n.tan_in, n.tan_out}) {
-            key.push_back(t ? 1 : 0);
-            key.push_back(t ? t->x.value : 0);
-            key.push_back(t ? t->y.value : 0);
-        }
-    }
-}
-
-CacheKey make_key(const geometry::PathSet& region, const SkeletonSatinParameters& p) {
-    CacheKey key;
-    push_path(key, region.outer);
-    key.push_back(static_cast<std::int64_t>(region.holes.size()));
-    for (const auto& h : region.holes) {
-        push_path(key, h);
-    }
-    const auto bits = [](double v) { return std::bit_cast<std::int64_t>(v); };
-    const auto& a = p.analysis;
-    key.insert(key.end(),
-               {a.raster.pixel_size.value, a.raster.max_dimension, a.raster.margin_px,
-                a.raster.keep_diagonal_tips ? 1 : 0, a.cleanup.minimum_branch_length.value,
-                bits(a.cleanup.minimum_length_to_radius_ratio), a.cleanup.maximum_iterations,
-                a.cleanup.max_protrusion.value, bits(a.cleanup.max_protrusion_to_radius),
-                bits(a.cleanup.corner_ray_slope), a.thresholds.min_satin_width.value,
-                a.thresholds.max_satin_width.value, bits(a.thresholds.min_elongation),
-                p.compact_axis ? 1 : 0, p.spacing.value, p.min_thread_length.value,
-                p.cell_overlap.value, bits(p.bend_threshold_deg)});
-    key.push_back(static_cast<std::int64_t>(p.strategy));
-    key.push_back(p.sweep_auto_angle ? 1 : 0);
-    key.push_back(bits(p.sweep_angle_rad));
-    key.push_back(static_cast<std::int64_t>(p.guides.size()));
-    for (const auto& g : p.guides) {
-        key.insert(key.end(),
-                   {g.anchor.x.value, g.anchor.y.value, bits(g.angle_rad), g.absolute ? 1 : 0});
-        key.push_back(static_cast<std::int64_t>(g.path.size()));
-        for (const auto& pt : g.path) {
-            key.insert(key.end(), {pt.x.value, pt.y.value});
-        }
-    }
-    key.push_back(static_cast<std::int64_t>(p.bars.size()));
-    for (const auto& bar : p.bars) {
-        key.insert(key.end(), {bar.a.x.value, bar.a.y.value, bar.b.x.value, bar.b.y.value,
-                               bar.terminal ? 1 : 0});
-    }
-    return key;
-}
-
-// Empreinte 64 bits (FNV-1a) de la clé : sert SEULEMENT à trouver les candidats ; l'égalité est
-// toujours confirmée sur la clé entière (aucune collision possible sur le résultat).
-std::uint64_t key_hash(const CacheKey& key) {
-    std::uint64_t h = 1469598103934665603ULL;
-    for (const std::int64_t v : key) {
-        h ^= static_cast<std::uint64_t>(v);
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
-
-// Taille approximative (octets) d'un résultat mémorisé : sert au budget du cache.
-std::size_t result_bytes(const SkeletonSatinResult& r) {
-    std::size_t bytes = sizeof(SkeletonSatinResult);
-    for (const auto& c : r.columns) {
-        bytes += sizeof(c) + c.crossings.capacity() * sizeof(SkeletonSatinCrossing);
-    }
-    for (const auto& a : r.axes) {
-        bytes += sizeof(a) + a.capacity() * sizeof(Vec2um);
-    }
-    for (const auto& m : r.diagnostics.messages) {
-        bytes += sizeof(m) + m.capacity();
-    }
-    return bytes;
-}
-
-// Mémoire bornée (LRU) partagée par la génération de points, l'aperçu, le résumé de
-// l'inspecteur et la couche de guides : une modification qui ne change pas la forme ou ses
-// paramètres ne relance plus le squelette (~7 ms par objet en Release, jusqu'à 100-300 ms sur
-// une forme complexe).
-//
-// Borne en OCTETS, pas en nombre d'entrées : avec 128 entrées, un projet de plus de 128 auto-satin
-// parcourait ses objets dans l'ordre et chaque objet évincait celui qu'on relirait 128 pas plus
-// tard (balayage séquentiel d'un LRU trop petit : 0 succès, 1,9 s à chaque modification sur un
-// projet de 275 auto-satin). Les entrées sont retrouvées par empreinte, pas par balayage.
-struct ResultCache {
-    struct Entry {
-        CacheKey key;
-        std::uint64_t hash{0};
-        std::size_t bytes{0};
-        SkeletonSatinResult value; // couverture mesurée ou non selon `value.diagnostics`
-    };
-    using List = std::list<Entry>;
-    std::mutex mutex;
-    List entries; // le plus récent en tête
-    std::unordered_multimap<std::uint64_t, List::iterator> index;
-    std::size_t total_bytes{0};
-    std::size_t hits{0};
-    std::size_t misses{0};
-    static constexpr std::size_t kCapacityBytes = 192U * 1024U * 1024U;
-    // Une entrée seule plus grosse que la moitié du budget n'est pas mémorisée.
-    static constexpr std::size_t kMaxEntryBytes = kCapacityBytes / 2U;
-
-    void erase_back() {
-        auto last = std::prev(entries.end());
-        auto range = index.equal_range(last->hash);
-        for (auto it = range.first; it != range.second; ++it) {
-            if (it->second == last) {
-                index.erase(it);
-                break;
-            }
-        }
-        total_bytes -= last->bytes;
-        entries.pop_back();
-    }
-};
-
-ResultCache& result_cache() {
-    static ResultCache cache;
-    return cache;
-}
-
-} // namespace
-
-SkeletonResultCacheStats skeleton_result_cache_stats() {
-    auto& cache = result_cache();
-    const std::lock_guard<std::mutex> lock(cache.mutex);
-    return {cache.entries.size(), cache.total_bytes, cache.hits, cache.misses};
-}
-
-Result<SkeletonSatinResult> generate_cached_satin(const geometry::PathSet& region,
-                                                  const SkeletonSatinParameters& params) {
-    CacheKey key = make_key(region, params);
-    auto& cache = result_cache();
-    {
-        const std::lock_guard<std::mutex> lock(cache.mutex);
-        const std::uint64_t hash = key_hash(key);
-        const auto range = cache.index.equal_range(hash);
-        for (auto found = range.first; found != range.second; ++found) {
-            const auto it = found->second;
-            if (it->key != key) {
-                continue;
-            }
-            ++cache.hits;
-            cache.entries.splice(cache.entries.begin(), cache.entries, it);
-            auto& entry = cache.entries.front().value;
-            // La couverture est un diagnostic ajouté À LA DEMANDE : une entrée sans
-            // couverture est complétée (puis conservée), une entrée avec couverture est
-            // rendue sans elle à qui n'en veut pas (même résultat qu'un calcul à neuf).
-            if (params.measure_coverage && !entry.diagnostics.coverage_measured) {
-                if (params.strategy == SatinStrategy::Skeleton) {
-                    detail::measure_coverage(region, entry);
-                } else {
-                    const auto flat = geometry::flatten_to_polygon(region, Micrometers{50});
-                    detail::measure_coverage(flat, entry);
-                }
-            }
-            SkeletonSatinResult out = entry;
-            if (!params.measure_coverage) {
-                out.diagnostics.coverage_measured = false;
-                out.diagnostics.coverage_ratio = 0.0;
-                out.diagnostics.overlap_ratio = 0.0;
-                out.diagnostics.uncovered_area_mm2 = 0.0;
-                out.diagnostics.overlap_peak = 0;
-                out.diagnostics.uncovered_min = Vec2um{};
-                out.diagnostics.uncovered_max = Vec2um{};
-            }
-            return out;
-        }
-    }
-    {
-        const std::lock_guard<std::mutex> lock(cache.mutex);
-        ++cache.misses;
-    }
-    auto computed = [&]() -> Result<SkeletonSatinResult> {
-        switch (params.strategy) {
-        case SatinStrategy::ParallelSweep:
-            return generate_parallel_sweep(region, params);
-        case SatinStrategy::MedialAxis:
-            return generate_medial_axis_satin(region, params);
-        case SatinStrategy::Guided:
-            return generate_guided_satin(region, params);
-        case SatinStrategy::Directional:
-            return generate_directional_satin(region, params);
-        case SatinStrategy::Skeleton:
-            return generate_skeleton_satin_uncached(region, params);
-        }
-        return generate_skeleton_satin_uncached(region, params);
-    }();
-    if (computed) {
-        const std::size_t bytes = result_bytes(*computed) + key.capacity() * sizeof(std::int64_t);
-        if (bytes <= ResultCache::kMaxEntryBytes) {
-            const std::uint64_t hash = key_hash(key);
-            const std::lock_guard<std::mutex> lock(cache.mutex);
-            cache.entries.push_front({std::move(key), hash, bytes, *computed});
-            cache.index.emplace(hash, cache.entries.begin());
-            cache.total_bytes += bytes;
-            while (cache.total_bytes > ResultCache::kCapacityBytes && cache.entries.size() > 1) {
-                cache.erase_back();
-            }
-        }
-    }
-    return computed;
-}
-
-Result<SkeletonSatinResult> generate_skeleton_satin(const geometry::PathSet& region,
-                                                    const SkeletonSatinParameters& params) {
-    if (params.strategy == SatinStrategy::Skeleton) {
-        return generate_cached_satin(region, params);
-    }
-    auto skeletonParams = params;
-    skeletonParams.strategy = SatinStrategy::Skeleton;
-    return generate_cached_satin(region, skeletonParams);
-}
-
 namespace {
 
 // Micro-satin : une petite forme pleine peut être brodable en satin sans avoir d'axe
@@ -1364,7 +1120,6 @@ void recover_micro_column(const geometry::PathSet& region, const SkeletonSatinPa
         return;
     }
     auto options = params;
-    options.measure_coverage = false;
     options.sweep_auto_angle = true;
     auto candidate = generate_parallel_sweep(region, options);
     if (!candidate || candidate->columns.size() != 1 ||
@@ -1391,14 +1146,9 @@ without_pinholes(const geometry::PathSet& region, const SkeletonSatinParameters&
     if (dropped == 0) {
         return std::nullopt;
     }
-    auto options = params;
-    options.measure_coverage = false;
-    auto result = generate(filled, options);
+    auto result = generate(filled, params);
     if (result) {
         result->diagnostics.ignored_pinholes = dropped;
-        if (params.measure_coverage) {
-            detail::measure_coverage(region, *result);
-        }
     }
     return result;
 }
@@ -1633,18 +1383,14 @@ Result<SkeletonSatinResult> finish_from_chains(const geometry::PathSet& region,
             " deg/mm requis) : borne relevee entre ces guides seulement");
     }
     recover_micro_column(region, params, result);
-    if (params.measure_coverage) {
-        detail::measure_coverage(region, result);
-    }
     return result;
 }
 
 } // namespace
 
-Result<SkeletonSatinResult>
-generate_skeleton_satin_uncached(const geometry::PathSet& region,
-                                 const SkeletonSatinParameters& params) {
-    if (auto without = without_pinholes(region, params, generate_skeleton_satin_uncached)) {
+Result<SkeletonSatinResult> generate_skeleton_columns(const geometry::PathSet& region,
+                                                      const SkeletonSatinParameters& params) {
+    if (auto without = without_pinholes(region, params, generate_skeleton_columns)) {
         return std::move(*without);
     }
     SkeletonSatinResult result;
@@ -1668,9 +1414,6 @@ generate_skeleton_satin_uncached(const geometry::PathSet& region,
         // meaningful skeleton. Try the bounded convex fallback before refusing.
         recover_micro_column(region, params, result);
         if (!result.columns.empty()) {
-            if (params.measure_coverage) {
-                detail::measure_coverage(region, result);
-            }
             return result;
         }
         diag.messages.push_back("region compacte : direction du satin ambigue ; choisissez "

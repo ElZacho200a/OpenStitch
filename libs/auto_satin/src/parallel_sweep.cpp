@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -11,7 +10,6 @@
 #include <vector>
 
 #include "chord.hpp"
-#include "coverage.hpp"
 #include "geometry_detail.hpp"
 #include "openstitch/geometry/moments.hpp"
 #include "openstitch/geometry/polyline.hpp"
@@ -24,11 +22,6 @@ using detail::ChordInterval;
 using detail::P2;
 
 constexpr double kMinOverlapUm = 1.0; // recouvrement minimal pour relier deux intervalles
-
-Vec2um to_um(P2 p) {
-    return Vec2um{Micrometers{static_cast<std::int32_t>(std::lround(p.x))},
-                  Micrometers{static_cast<std::int32_t>(std::lround(p.y))}};
-}
 
 // Angle des traversées : explicite, ou perpendiculaire à l'axe principal d'inertie quand la
 // forme est assez allongée (les fils traversent sa largeur), horizontal sinon.
@@ -465,9 +458,6 @@ Result<SkeletonSatinResult> generate_parallel_sweep(const geometry::PathSet& cur
     }
     if (result.columns.empty()) {
         diag.messages.push_back("balayage parallèle : aucune bande continue");
-    }
-    if (params.measure_coverage) {
-        detail::measure_coverage(region, result);
     }
     return result;
 }

@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <span>
+#include <vector>
 
 #include "openstitch/formats/dst.hpp"
 #include "openstitch/project_io/machine_file.hpp"
@@ -377,4 +380,34 @@ TEST_CASE("project_start : point zero du projet, sinon premier point") {
     CHECK(a->commands != c->commands); // le saut d'approche change
     fs::remove(viaProject);
     fs::remove(plain);
+}
+
+TEST_CASE("load_project_design : memes points que load_project, sans les images") {
+    document::Project project = square_project();
+    project.original.width = 2;
+    project.original.height = 2;
+    project.original.rgba.assign(16, 200);
+    segmentation::Segmentation segmentation;
+    segmentation.width = 2;
+    segmentation.height = 2;
+    segmentation.labels.assign(4, 0);
+    project.segmentation = segmentation;
+    const auto path = fs::temp_directory_path() / "openstitch_design_only.osp";
+    REQUIRE(project_io::save_project(path, project).has_value());
+    std::ifstream file(path, std::ios::binary);
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)),
+                                          std::istreambuf_iterator<char>());
+
+    const auto full = project_io::load_project(path);
+    const auto design = project_io::load_project_design(bytes);
+    REQUIRE(full.has_value());
+    REQUIRE(design.has_value());
+    CHECK_FALSE(full->original.empty());
+    CHECK(design->original.empty());
+    CHECK_FALSE(design->segmentation.has_value());
+    CHECK(stitch_generation::effective_sequence(*design)->commands ==
+          stitch_generation::effective_sequence(*full)->commands);
+
+    CHECK_FALSE(project_io::load_project_design({}).has_value());
+    CHECK_FALSE(project_io::load_project_design(std::span(bytes).first(40)).has_value());
 }

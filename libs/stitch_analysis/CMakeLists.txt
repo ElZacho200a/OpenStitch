@@ -22,6 +22,7 @@ add_library(openstitch_stitch_analysis
     src/sheet_deformation.cpp
     src/sheet_registration.cpp
     src/thread_orientation.cpp
+    src/satin_visual.cpp
 )
 add_library(openstitch::stitch_analysis ALIAS openstitch_stitch_analysis)
 

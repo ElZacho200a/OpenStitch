@@ -39,6 +39,7 @@ TEST_CASE("a user thread chart is imported, searchable, assignable, persisted an
 
     // Il apparaît dans la liste, avec ses fils cherchables par nom ou référence.
     const auto infos = chartInfos();
+    CHECK(infos.front().id == "generic"); // seul nuancier livré
     CHECK(std::any_of(infos.begin(), infos.end(),
                       [&](const ChartInfo& c) { return c.id == imported->id && c.user; }));
     const auto found = searchThreads(imported->id, "bleu");
@@ -64,6 +65,16 @@ TEST_CASE("a user thread chart is imported, searchable, assignable, persisted an
     CHECK(session.undoNames().size() == depth + 1);
     CHECK(threadEntries(session.project()).front().rgb == std::array<std::uint8_t, 3>{200, 16, 46});
     CHECK_FALSE(assignChartThread(session, 0, imported->id, "9999").ok); // fil inconnu
+    // La liste de fils nomme les fils d'un nuancier importé, pas seulement leur référence.
+    const fs::path list = fs::temp_directory_path() / "os_v2_fils_importes_test.csv";
+    REQUIRE(exportThreadListCsv(session.project(), list).ok);
+    {
+        std::ifstream in(list, std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        CHECK(text.str().find("1001;Rouge vif") != std::string::npos);
+    }
+    fs::remove(list);
 
     // Le même fichier ne s'importe pas deux fois (jamais de remplacement silencieux).
     const auto again = importThreadChart(csv, dir);

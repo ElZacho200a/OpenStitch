@@ -669,10 +669,6 @@ void StudioViewTest::mainQmlHostsEveryPanel() {
     auto* threadPanel = named(window, "threadPanel");
     QVERIFY(threadPanel);
     QVERIFY(press(window, "threadTab_catalog"));
-    auto* demoWarning = named(window, "demoChartWarning");
-    QVERIFY(demoWarning);
-    QTRY_VERIFY(demoWarning->isVisible());
-    QVERIFY(demoWarning->property("text").toString().contains(QStringLiteral("fictifs")));
     for (const char* flowName : {"threadChartActionsFlow", "threadSearchActionsFlow"}) {
         auto* flow = named(window, flowName);
         QVERIFY2(flow, flowName);

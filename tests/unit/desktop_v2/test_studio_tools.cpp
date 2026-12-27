@@ -207,6 +207,7 @@ private slots:
     void nodeEditByMouse();
     void nodeDragFromSelectTool();
     void offscreenNodeHandlesDoNotFillQmlCanvas();
+    void openStrokeIsNotClosedInTheSelection();
     void denseNodeHandlesUseDisplayLodButRemainEditable();
     void perfDenseNodeSelectionOverlay();
     void perfDenseNodeSelectionNative();
@@ -862,6 +863,37 @@ void StudioToolsTest::offscreenNodeHandlesDoNotFillQmlCanvas() {
     // may cross the viewport in other pan/zoom configurations.
     QVERIFY(!outside.isEmpty());
     QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+}
+
+// La sélection d'un trait le refermait par une ligne entre ses deux bouts.
+void StudioToolsTest::openStrokeIsNotClosedInTheSelection() {
+    Rig rig;
+    open(rig);
+    auto project = anchorProject();
+    auto& nodes = project.vector_objects.front().paths.front().outer.nodes;
+    nodes.push_back({{Micrometers{30'000}, Micrometers{-10'000}}});
+    rig.session.replaceProject(project, true);
+    const auto kinds = [&](std::uint64_t id) {
+        rig.session.selection().replace({Target{TargetKind::EmbroideryObject, id}});
+        rig.tools.setActiveTool(QStringLiteral("select"));
+        std::vector<ToolOverlayItem> out;
+        for (const auto& item : rig.tools.overlay()) {
+            if (item.kind == ToolOverlayItem::Kind::Line ||
+                item.kind == ToolOverlayItem::Kind::Closed) {
+                out.push_back(item);
+            }
+        }
+        return out;
+    };
+    const auto stroke = kinds(101);
+    QCOMPARE(stroke.size(), std::size_t{1});
+    QVERIFY(stroke.front().kind == ToolOverlayItem::Kind::Line);
+    QCOMPARE(stroke.front().points.size(), std::size_t{3});
+
+    rig.session.replaceProject(denseNodeProject(12), true);
+    const auto ring = kinds(51);
+    QCOMPARE(ring.size(), std::size_t{1});
+    QVERIFY(ring.front().kind == ToolOverlayItem::Kind::Closed);
 }
 
 void StudioToolsTest::denseNodeHandlesUseDisplayLodButRemainEditable() {

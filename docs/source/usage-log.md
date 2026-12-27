@@ -27,7 +27,7 @@ dans un même dossier.
 Une ligne JSON par événement :
 
 ```json
-{"v":1,"t":"2026-11-12T10:00:00.123","sid":"9f3a1c0b2d4e5a60","app":"studio","ver":"0.1 experimental","os":"windows","k":"tool","id":"draw.ellipse"}
+{"v":1,"t":"2026-11-12T10:00:00.123","sid":"9f3a1c0b2d4e5a60","app":"studio","ver":"1.0.0","os":"windows","k":"tool","id":"draw.ellipse"}
 ```
 
 | Champ | Sens |
