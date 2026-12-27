@@ -111,3 +111,49 @@ micro-région donne 35°/mm sur quelques fils seulement (9 fils).
 ~~~bash
 python3 -m unittest discover -s tests/scripts -p test_satin_recette.py
 ~~~
+
+## Mesures visuelles (SATIN-VISUEL-01)
+
+*État : testé sur points simulés, seuils provisoires, rien n'a été cousu.*
+
+La couverture est une moyenne de surface : elle reste à 99 % quand un bout de colonne manque
+ou qu'un coin se hérisse. `scripts/satin_visual_metrics.py` (bibliothèque standard seule)
+cherche le **pire endroit**, à partir des points de `osp2svg --only` et du contour de
+`project inspect --geometry`. Par ordre d'importance visuelle :
+
+| Mesure | Ce qu'elle voit | Seuil provisoire |
+|---|---|---|
+| `gap_mm` | profondeur du plus grand trou, là où un fil peut tenir | 0,2 mm |
+| `spill_mm` | plus grande sortie de l'axe du fil hors du contour | 0,2 mm |
+| `break_ratio` | part de surface où le fil tourne de plus de 25° en 0,5 mm (reflet cassé) | 1 % |
+| `density_peak` | 95e centile / médiane de l'épaisseur de fil lissée sur 1 mm (paquets) | 1,5 |
+| `oblique_ratio` | part des bouts de fil à moins de 45° du bord (bord en escalier) | 10 % |
+
+`run` les ajoute à chaque essai (clé `visual`, colonnes du CSV), `compare` signale leurs
+régressions, et `measure` les applique aux satins de vrais projets, sans les modifier :
+
+~~~bash
+python3 scripts/satin_recette.py measure mes-projets/*.osp --cli build/.../openstitch-cli \
+    --out-dir out/satins
+~~~
+
+`measure` sépare les **miettes** (moins de 1 mm²) des colonnes et compte à part les satins qui
+ne produisent aucun point (`empty`). La référence `baseline-visuelle/results.json` est épinglée
+à `main` f8d38682 (binaire Windows, moteur satin identique à ce commit) ; l'ancienne
+`baseline/` n'a pas ces mesures et reste inchangée.
+
+**Constats** (mesures, pas des verdicts textiles) :
+
+- 25 des 93 essais du corpus couverts à 99 % ou plus ont au moins un défaut visuel.
+- La PR #543 améliore le corpus : essais sans défaut 13 → 15 sur 22 en squelette, 11 → 15 en
+  axe médian. Mais `courbe_serree` en squelette recule (trou 0,55 → 0,85 mm) et `coude` garde
+  un trou de 0,46 mm.
+- Elle n'améliore pas 25 projets réels de 50 mm (451 satins en squelette) : colonnes sans défaut
+  141 → 137 sur 195, et trois petits satins (0,17 à 0,8 mm²) ne produisent plus aucun point.
+- Sur ces mêmes colonnes, le balayage parallèle donne 169 sans défaut sur 191 mesurées, l'axe
+  médian 144 sur 195. Le balayage reste mauvais sur les anneaux et les S (`oblique_ratio`).
+- 57 % de ces 451 satins font moins de 1 mm² : trop petits pour former une colonne.
+
+**Limites.** Le fil est un trait de 0,4 mm, sans tirage ni gonflement. Un satin de moins de deux
+fils n'est pas mesuré. Une compensation de tirage volontaire compte dans `spill_mm`. Les seuils
+n'ont pas été calés sur un jugement humain ni sur un essai brodé.
