@@ -28,7 +28,9 @@
 #include <windows.h>
 #endif
 
+#include "install_paths.hpp"
 #include "preferences_controller.hpp"
+#include "studio_fonts.hpp"
 
 #ifndef OPENSTITCH_THEMES_SOURCE_DIR
 #define OPENSTITCH_THEMES_SOURCE_DIR ""
@@ -142,8 +144,7 @@ ThemeController::ThemeController(std::filesystem::path builtinDir, std::filesyst
 ThemeController::~ThemeController() = default;
 
 std::filesystem::path ThemeController::defaultBuiltinDir() {
-    const auto deployed =
-        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("themes"));
+    const auto deployed = desktop::installedResource(QStringLiteral("themes"));
     if (QFileInfo(deployed).isDir()) {
         return std::filesystem::path(deployed.toStdWString());
     }
@@ -218,6 +219,9 @@ QString ThemeController::resolveFamily(const std::string& list) const {
             if (family.compare(candidate, Qt::CaseInsensitive) == 0) {
                 return family;
             }
+        }
+        if (const auto substitute = substituteFamily(candidate); !substitute.isEmpty()) {
+            return substitute; // hors Windows : Selawik à la place de Segoe UI
         }
     }
     return QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();

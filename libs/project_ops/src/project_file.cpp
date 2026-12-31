@@ -6,6 +6,7 @@
 #include <cmath>
 #include <system_error>
 
+#include "openstitch/core/parse_number.hpp"
 #include "openstitch/geometry/boolean.hpp"
 #include "openstitch/project_ops/inspect.hpp"
 
@@ -114,7 +115,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 bool parse_double(const std::string& s, double& out) {
     const char* first = s.data();
     const char* last = s.data() + s.size();
-    const auto [ptr, ec] = std::from_chars(first, last, out);
+    const auto [ptr, ec] = openstitch::parse_double(first, last, out);
     return ec == std::errc{} && ptr == last;
 }
 

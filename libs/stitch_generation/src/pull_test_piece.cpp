@@ -2,11 +2,11 @@
 #include "openstitch/stitch_generation/pull_test_piece.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <numbers>
 #include <utility>
 
+#include "openstitch/core/parse_number.hpp"
 #include "openstitch/stitch_generation/pull_map.hpp"
 
 namespace openstitch::stitch_generation {
@@ -316,7 +316,8 @@ std::size_t apply_measurements_csv(std::vector<PullMetricResult>& results, std::
         std::string value(fields[5]);
         std::replace(value.begin(), value.end(), ',', '.');
         double measured = 0.0;
-        const auto parsed = std::from_chars(value.data(), value.data() + value.size(), measured);
+        const auto parsed =
+            openstitch::parse_double(value.data(), value.data() + value.size(), measured);
         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
             !(measured > 0.0) || !std::isfinite(measured)) {
             continue;

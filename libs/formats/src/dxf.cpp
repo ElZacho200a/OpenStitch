@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "openstitch/formats/dxf.hpp"
 #include "openstitch/core/atomic_file.hpp"
+#include "openstitch/core/parse_number.hpp"
 
 #include <fmt/format.h>
 
@@ -84,7 +85,7 @@ std::optional<double> parse_double(const std::string& s) {
         start = 1; // std::from_chars n'accepte pas de '+' initial
     }
     double v{};
-    const auto res = std::from_chars(s.data() + start, s.data() + s.size(), v);
+    const auto res = openstitch::parse_double(s.data() + start, s.data() + s.size(), v);
     if (res.ec != std::errc{}) {
         return std::nullopt;
     }

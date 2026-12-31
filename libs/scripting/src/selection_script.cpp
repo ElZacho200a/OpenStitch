@@ -11,6 +11,7 @@
 #include "openstitch/scripting/selection_script.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <mutex>
 #include <optional>
@@ -28,6 +29,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 #include "openstitch/project_ops/inspect.hpp"
@@ -105,6 +108,16 @@ fs::path executable_dir() {
     const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
     buffer.resize(n);
     return fs::path(buffer).parent_path();
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string buffer(size, '\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+        return {};
+    }
+    std::error_code ec;
+    const auto self = fs::canonical(fs::path(buffer.c_str()), ec);
+    return ec ? fs::path{} : self.parent_path();
 #else
     std::error_code ec;
     const auto self = fs::read_symlink("/proc/self/exe", ec);
@@ -119,7 +132,15 @@ fs::path resolve_home() {
     if (const auto env = env_value("OPENSTITCH_PYTHONHOME"); !env.empty()) {
         return fs::path(env);
     }
-    return executable_dir() / "python";
+    const auto dir = executable_dir();
+#ifdef __APPLE__
+    // Paquet .app : les données sont dans Contents/Resources.
+    std::error_code ec;
+    if (const auto bundled = dir.parent_path() / "Resources" / "python"; fs::exists(bundled, ec)) {
+        return bundled;
+    }
+#endif
+    return dir / "python";
 }
 
 Error unavailable(std::string message) {
@@ -155,7 +176,16 @@ Result<void> start_locked() {
     config.write_bytecode = 0;
     config.site_import = 0; // ni site-packages ni .pth : seule la bibliothèque standard
     config.user_site_directory = 0;
-    const PyStatus status = PyConfig_SetString(&config, &config.home, home.wstring().c_str());
+    PyStatus status = PyConfig_SetString(&config, &config.home, home.wstring().c_str());
+#ifndef _WIN32
+    // Même disposition que sous Windows (python/Lib) : Python chercherait lib/python3.X.
+    config.module_search_paths_set = 1;
+    for (const auto& path : {home / "Lib", home / "Lib" / "lib-dynload"}) {
+        if (PyStatus_Exception(status) == 0) {
+            status = PyWideStringList_Append(&config.module_search_paths, path.wstring().c_str());
+        }
+    }
+#endif
     if (PyStatus_Exception(status) != 0) {
         PyConfig_Clear(&config);
         g_failure = unavailable("Python embarqué : configuration refusée");

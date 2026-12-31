@@ -12,8 +12,15 @@ compilation depuis les sources ne concerne que les développeurs
 | Système | Statut |
 |---|---|
 | Windows 10 / 11 (x64) | Cible principale (application complète) |
-| Linux | Cœur + CLI uniquement (garde-fou de portabilité, vérifié en CI) — **pas** l'interface Qt à ce stade |
-| macOS | Prévu, non vérifié |
+| Linux x86-64 (glibc ≥ 2.39 : Ubuntu 24.04, Mint 22, Fedora 40…) | Application complète, compilée, testée et lancée en CI ; pas encore essayée sur une machine d'utilisateur |
+| macOS 13.3 ou plus récent (puce Apple ou Intel) | Application complète, compilée, testée et lancée en CI ; pas encore essayée sur une machine d'utilisateur |
+
+L'interface est la même partout : mêmes écrans, mêmes panneaux, mêmes thèmes. Trois différences viennent du système :
+
+- la police est *Segoe UI* sous Windows et *Selawik* ailleurs (Segoe UI n'est pas redistribuable ; Selawik
+  a été dessinée par Microsoft avec les mêmes largeurs de lettres) ;
+- sur Mac, les raccourcis notés *Ctrl* se font avec la touche **⌘** ;
+- les boîtes *Ouvrir* et *Enregistrer* sont celles du système.
 
 ## 1. Installer sans compiler
 
@@ -24,6 +31,8 @@ Sur la page *Releases* du dépôt, trois sortes de téléchargements existent :
 | `OpenStitchStudio-Setup-X.Y.Z.exe` (installeur) | publiée sur chaque version `vX.Y.Z` | **recommandé** : installation par utilisateur (sans droits administrateur), raccourci Bureau en option, désinstallation dans « Applications installées » |
 | `openstitch-windows-x64.zip` | release « Dernier build (main) », remplacée à chaque validation de `main` | essayer la version la plus récente sans installer |
 | ZIP `openstitch-beta-windows-x64` | onglet *Actions* → exécution concernée → *Artifacts* (30 jours) | builds bêta, **pas forcément validés par les tests** |
+| `OpenStitchStudio-X.Y.Z-linux-x86_64.AppImage` ou `.tar.gz` | release « Dernier build (main) », puis chaque version après la 1.0.0 | Linux, application complète |
+| `OpenStitchStudio-X.Y.Z-macos-arm64.dmg` / `-macos-x86_64.dmg` | idem | Mac à puce Apple / Mac Intel |
 | `openstitch-cli-linux-x86_64.tar.gz` | release « Dernier build (main) » et artefacts CI après tests verts | client en ligne de commande Linux, sans interface graphique |
 
 **Avec l'installeur** : lancez-le, choisissez la langue et le dossier, puis
@@ -38,6 +47,32 @@ lancez pas l'exécutable depuis l'aperçu de l'archive), puis lancez
 dont l'application a besoin : **ne déplacez pas `openstitch.exe` seul**. L'outil
 en ligne de commande `openstitch-cli.exe` est dans `cli\Release\` (voir
 [Ligne de commande](cli.md)).
+
+### Linux
+
+**AppImage** : un seul fichier, rien à installer.
+
+```bash
+chmod +x OpenStitchStudio-*-linux-x86_64.AppImage
+./OpenStitchStudio-*-linux-x86_64.AppImage
+```
+
+S'il refuse de démarrer faute de FUSE, ajoutez `--appimage-extract-and-run`.
+
+**Archive** : extrayez-la à sa place définitive et lancez `./openstitch`. `./install-desktop-entry.sh`
+ajoute Studio au menu des applications et lui associe les projets `.osp`, pour votre compte seulement et
+sans `sudo` ; `./install-desktop-entry.sh --remove` annule.
+
+Qt est inclus. Le système doit fournir OpenGL et X11 ou Wayland, présents sur tout bureau courant.
+Avec l'AppImage, le serveur MCP du compagnon IA n'existe que pendant que Studio est ouvert : préférez
+l'archive si vous l'utilisez depuis un autre logiciel.
+
+### macOS
+
+Ouvrez l'image disque et glissez **OpenStitch Studio** dans *Applications*. L'application n'est pas signée
+par un compte développeur Apple : au premier lancement, macOS la bloque. Ouvrez alors *Réglages Système ▸
+Confidentialité et sécurité*, puis **Ouvrir quand même**. Cette autorisation n'est demandée qu'une fois par
+version. Un double-clic sur un projet `.osp` ouvre ensuite Studio.
 
 ### Vignettes dans l'Explorateur Windows
 
@@ -105,7 +140,7 @@ Le dossier extrait contient aussi `README.txt`, `dependencies.txt` et les
 licences. Le binaire est compilé en Release sur Ubuntu 24.04, pour Linux x86-64.
 Il dépend des bibliothèques système : `ldd ./openstitch-cli` permet de détecter
 des dépendances absentes. Un Linux plus ancien ou une distribution sans glibc
-peut ne pas le lancer. **Aucune interface graphique Linux n'est incluse.**
+peut ne pas le lancer. **Cette archive ne contient pas l'interface graphique** (voir *Linux* plus haut).
 La documentation du CLI : [Ligne de commande](cli.md) et
 [Projets .osp en ligne de commande](cli-project.md).
 
@@ -150,7 +185,10 @@ fichier ou d'une forme. Continuez avec le [Guide de prise en main](getting-start
 | Réglages | `%APPDATA%\OpenStitch Studio\` | préférences, projets récents, disposition, cadres, thèmes et nuanciers importés |
 | Sauvegarde automatique | `%APPDATA%\OpenStitch Studio\autosave\` | une copie du document modifié, écrite chaque minute |
 | Journal d'usage | `%LOCALAPPDATA%\OpenStitch\usage\` | outils et commandes utilisés, **sur votre ordinateur seulement** ; se désactive dans *Préférences ▸ Usage* (voir [Journal d'usage](usage-log.md)) |
-| Clé du compagnon IA | Gestionnaire d'identifiants Windows | seulement si vous en enregistrez une |
+| Clé du compagnon IA | Gestionnaire d'identifiants Windows, trousseau de macOS ou trousseau du bureau Linux | seulement si vous en enregistrez une |
+
+Sous Linux et macOS, `%APPDATA%\OpenStitch Studio\` devient `~/.local/share/OpenStitch Studio/` et
+`~/Library/Application Support/OpenStitch Studio/`.
 
 Après un arrêt anormal, Studio propose au démarrage suivant de **récupérer** le travail interrompu.
 
@@ -162,6 +200,8 @@ Après un arrêt anormal, Studio propose au démarrage suivant de **récupérer*
 - **Installeur** : *Paramètres → Applications → Applications installées* →
   OpenStitch Studio → Désinstaller.
 - **ZIP** : supprimez le dossier extrait.
+- **Linux** : `./install-desktop-entry.sh --remove` si vous l'avez utilisé, puis supprimez le dossier ou l'AppImage.
+- **macOS** : mettez *OpenStitch Studio* à la corbeille.
 - La désinstallation retire aussi la clé du compagnon IA. Elle conserve vos réglages : supprimez si
   vous le souhaitez les dossiers `%APPDATA%\OpenStitch Studio`, `%APPDATA%\OpenStitch` et
   `%LOCALAPPDATA%\OpenStitch`. Vos projets `.osp` ne sont jamais supprimés.

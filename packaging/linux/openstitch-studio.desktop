@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=OpenStitch Studio
+GenericName=Embroidery digitizer
+GenericName[fr]=Numérisation de broderie
+Comment=Turn images, text and shapes into machine embroidery files
+Comment[fr]=Transformer une image, un texte ou une forme en fichier pour machine à broder
+Exec=openstitch %f
+Icon=openstitch-studio
+Terminal=false
+Categories=Graphics;VectorGraphics;
+MimeType=application/x-openstitch-project;
+StartupWMClass=openstitch

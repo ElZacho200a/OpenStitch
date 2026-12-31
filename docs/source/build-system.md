@@ -16,6 +16,7 @@ Public : développeur, mainteneur.
 | `msvc` (configure) | Windows, application complète |
 | `msvc-debug` / `msvc-release` (build/test) | Debug / Release |
 | `linux-core` | Cœur + CLI **sans Qt** (garde-fou de portabilité) |
+| `linux-studio` / `macos-studio` | Studio complet (Qt, scripts Python) sous Linux / macOS |
 
 ## Commandes
 
@@ -41,11 +42,22 @@ cmake --build --preset msvc-release # Release
 L'application lie dynamiquement Qt et OpenCV. `windeployqt` copie les DLL Qt à
 côté de l'exécutable (étape POST_BUILD) ; vcpkg copie ses propres DLL.
 
-## Linux (cœur uniquement)
+## Linux et macOS
 
 Le preset `linux-core` compile les libs cœur et la CLI **sans Qt** — c'est un
 garde-fou pour éviter toute dépendance Windows/Qt involontaire dans le cœur.
-L'interface graphique n'est pas construite sous Linux à ce stade.
+
+Les presets `linux-studio` et `macos-studio` construisent Studio (job `studio-unix`, paquets compris) :
+
+- **Même interface** : hors Windows, `cmake/OpenStitchFonts.cmake` embarque Selawik, aux chasses de Segoe UI,
+  et `studio_fonts.cpp` la substitue. Le panneau Script est présent grâce à la fonctionnalité vcpkg `scripting`.
+- **Mêmes points** : `-ffp-contract=off` interdit au compilateur ARM de fusionner multiplication et addition,
+  ce qui changerait les arrondis.
+- **Nombres** : `openstitch::parse_double` remplace `std::from_chars` pour les réels, absent de la libc++ d'Apple.
+- **Fichiers livrés** : `installedResource` les cherche à côté de l'exécutable, ou dans `Contents/Resources`
+  d'une application macOS.
+- **Paquets** : `packaging/linux/package-studio.sh` (archive et AppImage) et `packaging/macos/package-studio.sh`
+  (`.app` et `.dmg` ; `MACOS_SIGN_IDENTITY` pour une vraie signature, sinon signature ad hoc).
 
 ## Workflow de build rapide (BUILD-OPT-01)
 
@@ -74,7 +86,7 @@ section « Existant aujourd'hui » sont garanties ; le reste est la **méthode p
   ou ordre d'évaluation sont touchés ; clang-format **18** sur les fichiers modifiés ;
   garde `check_no_raw_sequence_bypass`. Jamais de reconstruction complète entre deux itérations.
 - **Presets existants** : `msvc`, `msvc-relwithdebinfo` (configure), `msvc-debug`,
-  `msvc-release`, `msvc-release-relwithdebinfo`, `linux-core`.
+  `msvc-release`, `msvc-release-relwithdebinfo`, `linux-core`, `linux-studio`, `macos-studio`.
 - QML de Studio : `apps/desktop_v2/studio/qml/`. Aujourd'hui, toute modification QML passe
   par une reconstruction de la cible Studio.
 

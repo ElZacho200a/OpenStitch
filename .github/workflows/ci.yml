@@ -485,6 +485,197 @@ jobs:
           retention-days: 30
           path: dist/linux-cli/*
 
+  # Studio (interface Qt Quick) sous Linux et macOS : mêmes sources, mêmes tests et même projet
+  # capturé que sous Windows. Les paquets publiés sont ceux qui ont été lancés ici.
+  studio-unix:
+    name: studio (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04, preset: linux-studio, qt_host: linux, qt_arch: linux_gcc_64 }
+          - { name: macos-arm64, os: macos-15, preset: macos-studio, qt_host: mac, qt_arch: clang_64 }
+          - { name: macos-x86_64, os: macos-15-intel, preset: macos-studio, qt_host: mac, qt_arch: clang_64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm ninja-build autoconf autoconf-archive automake libtool patchelf \
+            desktop-file-utils shellcheck libgl-dev libegl-dev libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-util1 fontconfig xvfb
+
+      - name: System dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install coreutils nasm ninja autoconf autoconf-archive automake libtool
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: ${{ matrix.qt_host }}
+          arch: ${{ matrix.qt_arch }}
+          modules: qtshadertools
+
+      - name: Identify runner image
+        id: image
+        run: echo "version=${ImageVersion:?absent}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache
+          key: vcpkg-studio-${{ matrix.name }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}-${{ env.VCPKG_COMMIT }}-${{ steps.image.outputs.version }}
+          restore-keys: vcpkg-studio-${{ matrix.name }}-
+
+      - name: Set up vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout --detach "$VCPKG_COMMIT"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-bincache"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TEMP/vcpkg-bincache,readwrite" >> "$GITHUB_ENV"
+          bash .github/vcpkg-downloads/seed.sh "$RUNNER_TEMP/vcpkg"
+
+      # Mêmes reprises que linux-core : seulement les téléchargements des dépendances.
+      - name: Configure
+        run: |
+          export QT_ROOT="$QT_ROOT_DIR"
+          for attempt in 1 2 3; do
+            if cmake --preset ${{ matrix.preset }}; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || break
+            bash .github/vcpkg-downloads/prefetch.sh "$RUNNER_TEMP/vcpkg" ||
+              echo '::warning::prefetch.sh a échoué ; vcpkg réessaiera seul'
+            sleep 15
+          done
+          echo 'CMake/vcpkg configuration failed after 3 attempts' >&2
+          exit 1
+
+      - name: Upload vcpkg logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcpkg-logs-${{ matrix.name }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/vcpkg/buildtrees/*/*.log
+
+      - name: Save vcpkg binary cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.vcpkg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: cmake --build build/${{ matrix.preset }} --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --preset ${{ matrix.preset }}
+
+      # Même projet et mêmes options que la capture Windows, pour comparer les interfaces.
+      - name: Capture Studio
+        if: ${{ !cancelled() }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          build="build/${{ matrix.preset }}"
+          mkdir -p dist/captures
+          bench="$(find "$build" -type f -name openstitch-studio-bench | head -n 1)"
+          "$bench" --generate-project dist/captures/tentabrode-300mm.osp \
+            --image tests/fixtures/tentabrode.png --height-mm 300
+          "$build/apps/desktop_v2/studio/openstitch" "$PWD/dist/captures/tentabrode-300mm.osp" \
+            --software --screenshot "$PWD/dist/captures/studio-${{ matrix.name }}.png"
+          test -s "dist/captures/studio-${{ matrix.name }}.png"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck packaging/linux/package-studio.sh packaging/linux/install-desktop-entry.sh
+          desktop-file-validate packaging/linux/openstitch-studio.desktop
+          fetch() { # URL SHA256 fichier
+            curl --fail --location --retry 5 --retry-all-errors --output "$3" "$1"
+            echo "$2  $3" | sha256sum --check
+            chmod +x "$3"
+          }
+          fetch https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+            ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 "$RUNNER_TEMP/appimagetool"
+          fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+            2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$RUNNER_TEMP/runtime"
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime" \
+            bash packaging/linux/package-studio.sh build/linux-studio/apps/desktop_v2/studio dist/studio "$QT_ROOT_DIR"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/package-studio.sh build/macos-studio/apps/desktop_v2/studio dist/studio "$QT_ROOT_DIR"
+
+      # Le paquet doit démarrer sans le Qt de la machine de construction : il est mis de côté.
+      - name: Run the packages without the build Qt
+        run: |
+          mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.off"
+          project="$PWD/dist/captures/tentabrode-300mm.osp"
+          captures="$PWD/dist/captures"
+          clean=(env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u LD_LIBRARY_PATH -u QT_ROOT_DIR)
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p "$RUNNER_TEMP/essai avec espace"
+            tar -C "$RUNNER_TEMP/essai avec espace" -xzf dist/studio/*.tar.gz
+            app="$(echo "$RUNNER_TEMP/essai avec espace"/OpenStitchStudio-*)"
+            "${clean[@]}" xvfb-run -a "$app/openstitch" "$project" --software --screenshot "$captures/paquet-tar.png"
+            APPIMAGE_EXTRACT_AND_RUN=1 "${clean[@]}" xvfb-run -a dist/studio/*.AppImage "$project" \
+              --software --screenshot "$captures/paquet-appimage.png"
+            test -s "$captures/paquet-tar.png"
+            test -s "$captures/paquet-appimage.png"
+            "$app/mcp/openstitch-mcp" --doctor
+            bash "$app/install-desktop-entry.sh"
+            desktop-file-validate "$HOME/.local/share/applications/openstitch-studio.desktop"
+            bash "$app/install-desktop-entry.sh" --remove
+          else
+            hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dist/studio/*.dmg
+            cp -R "$RUNNER_TEMP/dmg/OpenStitch Studio.app" "$RUNNER_TEMP/"
+            hdiutil detach "$RUNNER_TEMP/dmg"
+            app="$RUNNER_TEMP/OpenStitch Studio.app"
+            "${clean[@]}" "$app/Contents/MacOS/openstitch" "$project" --software \
+              --screenshot "$captures/paquet-app.png"
+            test -s "$captures/paquet-app.png"
+            "$app/Contents/MacOS/openstitch-mcp" --doctor
+            codesign --verify --deep --strict "$app"
+          fi
+
+      - name: Upload Studio captures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: openstitch-studio-screenshots-${{ matrix.name }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: dist/captures/*.png
+
+      - name: Upload Studio packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: openstitch-studio-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 90
+          path: dist/studio/*
+
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -501,12 +692,12 @@ jobs:
           esac
           git ls-files '*.cpp' '*.hpp' | xargs clang-format-18 --dry-run --Werror
 
-  # Point de contrôle unique (à exiger dans la protection de branche) : vert seulement si les trois
+  # Point de contrôle unique (à exiger dans la protection de branche) : vert seulement si tous les
   # jobs ont réussi, ou s'ils ont été sautés par l'aiguillage `changes` (PR sans code). Un job
   # échoué, annulé ou un aiguillage en erreur rend ce contrôle rouge : rien n'est masqué.
   ci-gate:
     name: CI complète
-    needs: [changes, windows-msvc, linux-core, format]
+    needs: [changes, windows-msvc, linux-core, studio-unix, format]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -517,15 +708,16 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           WINDOWS: ${{ needs.windows-msvc.result }}
           LINUX: ${{ needs.linux-core.result }}
+          STUDIO: ${{ needs.studio-unix.result }}
           FORMAT: ${{ needs.format.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE windows=$WINDOWS linux=$LINUX format=$FORMAT"
+          echo "changes=$CHANGES code=$CODE windows=$WINDOWS linux=$LINUX studio=$STUDIO format=$FORMAT"
           [ "$CHANGES" = success ] || { echo 'aiguillage en échec' >&2; exit 1; }
           [ "$FORMAT" = success ] || { echo 'format en échec' >&2; exit 1; }
           if [ "$CODE" = true ]; then
-            [ "$WINDOWS" = success ] && [ "$LINUX" = success ] || { echo 'build/tests en échec' >&2; exit 1; }
+            [ "$WINDOWS" = success ] && [ "$LINUX" = success ] && [ "$STUDIO" = success ] || { echo 'build/tests en échec' >&2; exit 1; }
           else
-            [ "$WINDOWS" = skipped ] && [ "$LINUX" = skipped ] || { echo 'résultat inattendu' >&2; exit 1; }
+            [ "$WINDOWS" = skipped ] && [ "$LINUX" = skipped ] && [ "$STUDIO" = skipped ] || { echo 'résultat inattendu' >&2; exit 1; }
           fi
 
   # Publie l'exécutable Windows sur une release GitHub "latest", uniquement
@@ -534,7 +726,7 @@ jobs:
   # tag et les binaires précédents.
   release:
     name: Release GitHub (dernier build de main)
-    needs: [windows-msvc, linux-core, format, ci-gate]
+    needs: [windows-msvc, linux-core, studio-unix, format, ci-gate]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -570,6 +762,13 @@ jobs:
           name: openstitch-mcp-linux-x86_64
           path: dist/linux-mcp
 
+      - name: Télécharger Studio pour Linux et macOS
+        uses: actions/download-artifact@v4
+        with:
+          pattern: openstitch-studio-@(linux|macos)-*
+          path: dist/studio
+          merge-multiple: true
+
       - name: Empaqueter
         run: |
           cd dist
@@ -589,6 +788,7 @@ jobs:
               dist/linux-cli/openstitch-cli-linux-x86_64.tar.gz.sha256 \
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz \
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz.sha256 \
+              dist/studio/* \
               --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create latest \
@@ -599,6 +799,7 @@ jobs:
               dist/linux-cli/openstitch-cli-linux-x86_64.tar.gz.sha256 \
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz \
               dist/linux-mcp/openstitch-mcp-linux-x86_64.tar.gz.sha256 \
+              dist/studio/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "Dernier build (main)" --latest=false \
               --notes "Build automatique généré depuis le commit ${{ github.sha }}." \

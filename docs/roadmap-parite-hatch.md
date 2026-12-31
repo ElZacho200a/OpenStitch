@@ -3953,12 +3953,17 @@ release « latest » publiée par la CI (`ci.yml`) ; installateur non signé.
 - À faire : vérification de version au démarrage (opt-in), lien de
   téléchargement.
 
-### HP-DIST-003 — macOS [P2] — ☐ À faire
-- Hatch est Windows seulement : un portage macOS serait un **avantage** net.
+### HP-DIST-003 — macOS [P2] — ◐ Partiel (2026-12-31)
+- Hatch est Windows seulement : un portage macOS est un **avantage** net.
+- Livré : Studio complet pour puce Apple et Intel (macOS 13.3+), même interface que sous Windows, image disque
+  construite, testée et lancée par la CI (job `studio-unix`).
+- Reste : signature Developer ID et notarisation (compte Apple payant), libellés de raccourcis en ⌘, essai sur un
+  vrai Mac.
 
-### HP-DIST-004 — Linux desktop [P2] — ☐ À faire
-- État OpenStitch : cœur + CLI compilent sous Linux ; pas de desktop.
-- À faire : build desktop Linux, AppImage/Flatpak.
+### HP-DIST-004 — Linux desktop [P2] — ◐ Partiel (2026-12-31)
+- Livré : Studio complet en AppImage et en archive autonome x86-64 (Qt inclus), entrée de menu et association
+  `.osp`, même interface que sous Windows ; construit, testé et lancé par la CI (job `studio-unix`).
+- Reste : Flatpak, ARM, distributions à glibc < 2.39, essai sur un vrai bureau.
 
 ### HP-DIST-005 — Site web, téléchargement, communauté [P1] — ◐ Partiel (2026-10-21)
 - Livré (2026-10-21, PR) : fichiers GitHub dédiés aux contributions (guide à la racine, formulaire de bug et demande, modèle de PR) avec quatre tests automatisés des champs obligatoires. Reste : véritable site vitrine, forum/Discussions et captures de téléchargement.
@@ -5110,3 +5115,4 @@ ouvrant le lot (§0.1).
 | 2026-12-26 | Claude (UX-NOVICE-02 : couleurs d'abord en mode Simple) | Aucune entrée HP créée ni changée de statut. Plan de couleurs : chaque couleur est remplie, dessinée au trait ou laissée au tissu, avec aperçu ; traits cousus sur leur ligne centrale par-dessus les aplats ; marges vides retirées. CLI `--colour-plan`, désactivé par défaut. Corrigés : dernier côté d'un satin de bordure fermé non cousu, onglet infini d'un demi-tour, traits affichés en surfaces dans l'espace Vecteur. Jugé à l'œil sur 32 images, jamais brodé. Détail : `docs/desktop-v2/41-mode-simple.md`. |
 | 2026-12-27 | Claude (plan de vitesse) | **HP-SEQ-009 créé, ◐** : 29 optimisations mesurées pour coudre plus vite (points, coupes, sauts), Studio et `optimize_speed`. Même rendu : −8,5 % de temps estimé, −8,1 % de points, −11,4 % de coupes sur 25 projets réels ; points allégés : −20,5 %, −23,8 %, −23,0 %. Débord caché (`underlap`) écarté du plan : il élargit la silhouette. Aucun essai brodé. |
 | 2026-12-26 | Claude (satins des projets réels) | Aucune entrée HP créée ni changée de statut. Colonnes cousues jusqu'au bout de la forme pour toutes les méthodes d'auto-satin ; mesures visuelles dans le moteur (`project inspect --satin-quality`) ; `auto_satin strategy=best` choisit sur les points réellement cousus ; nouvelle opération `improve_satins` pour tout un projet. Sur 265 projets réels, formes uniques sans défaut visible : 63 → 97 % au-dessus de 10 mm², 84 → 99 % entre 1 et 10 mm², aucun projet en recul. Contours en escalier de pixels lissés et branches séparées de leur tronc si le satin y gagne nettement. Auto-satin abordé par l'autre bout : mêmes fils cousus à l'envers. Mesures simulées, seuils provisoires, aucun essai brodé. Restent les formes très ramifiées. |
+| 2026-12-31 | Claude (Studio pour Linux et macOS) | HP-DIST-003 et HP-DIST-004 passent à ◐ : Studio complet sous Linux (AppImage, archive) et macOS (Apple, Intel), même interface que sous Windows (police Selawik aux chasses de Segoe UI, panneau Script présent), paquets construits, testés et lancés en CI. Non fait : signature Apple, essai sur de vraies machines. |

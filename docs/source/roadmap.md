@@ -53,7 +53,7 @@ La liste exacte et l'ordre sont dans les deux documents ci-dessus.
 - Autres formats (VP3, HUS, …), import SVG/DXF plus complet, migrations `.osp` systématiques.
 - Internationalisation (infrastructure puis anglais) : volontairement **en toute fin**, un
   seul balayage `tr()` une fois le reste fonctionnel.
-- Portage macOS et publication publique.
+- Signature et notarisation Apple, recette de Studio sur de vraies machines Linux et macOS.
 
 ## Sources
 

@@ -123,7 +123,23 @@
         "CMAKE_PREFIX_PATH": "$env{QT_ROOT}",
         "OPENSTITCH_BUILD_DESKTOP": "ON",
         "OPENSTITCH_BUILD_STUDIO": "ON",
-        "OPENSTITCH_BUILD_LEGACY_V1": "OFF"
+        "OPENSTITCH_BUILD_LEGACY_V1": "OFF",
+        "VCPKG_MANIFEST_FEATURES": "scripting"
+      }
+    },
+    {
+      "name": "macos-studio",
+      "displayName": "macOS (OpenStitch Studio, Qt 6.8+)",
+      "inherits": "linux-studio",
+      "binaryDir": "${sourceDir}/build/macos-studio",
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
       }
     }
   ],
@@ -182,6 +198,11 @@
       "name": "linux-studio",
       "configurePreset": "linux-studio",
       "targets": ["openstitch_v2_studio"]
+    },
+    {
+      "name": "macos-studio",
+      "configurePreset": "macos-studio",
+      "targets": ["openstitch_v2_studio"]
     }
   ],
   "testPresets": [
@@ -204,6 +225,20 @@
     {
       "name": "linux-core",
       "configurePreset": "linux-core",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-studio",
+      "configurePreset": "linux-studio",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-studio",
+      "configurePreset": "macos-studio",
       "output": {
         "outputOnFailure": true
       }

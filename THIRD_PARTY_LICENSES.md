@@ -15,15 +15,17 @@ Ce fichier est mis à jour à **chaque** ajout ou retrait de dépendance.
 | minizip-ng | via vcpkg | zlib | Archive ZIP du format projet .osp (encapsulée dans libs/project_io) | https://github.com/zlib-ng/minizip-ng |
 | FreeType | via vcpkg (sans fonctionnalités optionnelles) | **FTL** (FreeType License, BSD-like ; l'option GPLv2 n'est pas utilisée) | Lecture des contours de glyphes TrueType/OpenType (encapsulée dans libs/lettering) | https://freetype.org |
 | Bitstream Vera Sans (Roman, Gras) | fichiers dans `resources/fonts/` | Licence Bitstream Vera (redistribution libre, incluse : `resources/fonts/bitstream-vera-license.txt`) | Polices intégrées du lettrage | https://www.gnome.org/fonts/ |
+| Selawik 1.01 | archive officielle vérifiée par SHA-256 (`cmake/OpenStitchFonts.cmake`) | **OFL-1.1** (`packaging/licenses/selawik-ofl-1.1.txt`) | Police de l'interface sous Linux et macOS, aux mêmes chasses que Segoe UI | https://github.com/microsoft/Selawik |
 | Runtime Microsoft Visual C++ (`vcruntime140*.dll`, `msvcp140*.dll`…) | celle du compilateur | Conditions de redistribution de Visual Studio | Exécution sous Windows, copié à côté des exécutables | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files |
 | Catch2 v3 | via vcpkg | BSL-1.0 | Tests (dev uniquement) | https://github.com/catchorg/Catch2 |
 | Qt 6.8 LTS (Quick, Qml, Gui, Core, Network, OpenGL ; Widgets pour l'ancienne interface) | binaires officiels | **LGPL-3.0** | Interface graphique | https://www.qt.io |
 
 ## Note sur Qt (LGPL-3.0)
 
-Qt est utilisé en **liaison dynamique** avec les DLL officielles non modifiées, conformément à la LGPLv3 :
+Qt est utilisé en **liaison dynamique** avec les bibliothèques officielles, conformément à la LGPLv3 (sous macOS,
+`macdeployqt` adapte seulement leurs chemins de chargement et leur signature) :
 
-- les DLL Qt distribuées avec l'application sont remplaçables par l'utilisateur ;
+- les bibliothèques Qt distribuées avec l'application sont remplaçables par l'utilisateur ;
 - aucune modification n'est apportée aux sources de Qt ;
 - seuls des modules Qt sous licence LGPL sont utilisés (pas de module GPL-only ni commercial) ;
 - les sources de Qt sont publiées par The Qt Company : https://download.qt.io/archive/qt/6.8/ ;

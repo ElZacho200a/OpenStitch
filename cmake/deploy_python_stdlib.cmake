@@ -15,4 +15,5 @@ file(COPY "${SOURCE}/" DESTINATION "${DESTINATION}"
     PATTERN "turtledemo" EXCLUDE
     PATTERN "ensurepip" EXCLUDE
     PATTERN "site-packages" EXCLUDE
+    PATTERN "config-3*" EXCLUDE # bibliothèque statique de développement (Unix)
     PATTERN "*.pyc" EXCLUDE)
