@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include <charconv>
 #include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
+
+#include "openstitch/core/parse_number.hpp"
 
 namespace openstitch::desktop_v2 {
 
@@ -23,7 +25,7 @@ inline std::optional<double> parseMachineNumber(std::string_view text) {
     }
     double value;
     const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
+    const auto result = openstitch::parse_double(text.data(), end, value);
     if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value)) {
         return std::nullopt;
     }

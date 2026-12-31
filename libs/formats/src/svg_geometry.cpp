@@ -3,11 +3,11 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <map>
 #include <numbers>
 
+#include "openstitch/core/parse_number.hpp"
 #include "openstitch/geometry/polyline.hpp"
 
 namespace openstitch::formats::svg {
@@ -55,7 +55,7 @@ std::optional<double> parse_number(std::string_view s, std::size_t& i) {
             i = expStart; // "1e" sans chiffre : pas un exposant
     }
     double value = 0.0;
-    const auto res = std::from_chars(s.data() + start, s.data() + i, value);
+    const auto res = openstitch::parse_double(s.data() + start, s.data() + i, value);
     if (res.ec != std::errc{}) {
         i = start;
         return std::nullopt;

@@ -14,6 +14,23 @@ option(OPENSTITCH_BUILD_STUDIO "Build OpenStitch Studio, the default Qt Quick ap
 option(OPENSTITCH_BUILD_LEGACY_V1 "Also build the legacy Qt Widgets V1 application (apps/desktop, openstitch-v1.exe)" OFF)
 option(OPENSTITCH_BUILD_TESTS "Build unit tests" ON)
 
+if(NOT MSVC)
+    # Déterminisme entre processeurs : sur ARM, le compilateur fusionnerait « a * b + c » en une
+    # opération (FMA) dont l'arrondi diffère de x86-64, donc les points cousus aussi.
+    add_compile_options(-ffp-contract=off)
+endif()
+if(APPLE)
+    # std::jthread / std::stop_token : derrière une option dans certaines libc++ d'Apple.
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles(
+        "#include <thread>\n#include <stop_token>\nint main() { std::jthread t([](std::stop_token) {}); }"
+        OPENSTITCH_HAS_JTHREAD)
+    if(NOT OPENSTITCH_HAS_JTHREAD)
+        add_compile_options(-fexperimental-library)
+        add_link_options(-fexperimental-library)
+    endif()
+endif()
+
 # Cible d'interface portant les options de warnings communes.
 # Liée en PRIVATE par chaque cible du projet (jamais par third_party).
 add_library(openstitch_warnings INTERFACE)
@@ -58,8 +75,8 @@ add_subdirectory(libs/autodigitize)
 add_subdirectory(libs/project_io)
 add_subdirectory(libs/commands)
 add_subdirectory(libs/project_ops)
-# SCRIPT-01 : script Python sur la sélection (CPython embarqué via pybind11, vcpkg Windows
-# seulement). Absent = lib non compilée, commande CLI et panneau Studio masqués.
+# SCRIPT-01 : script Python sur la sélection (CPython embarqué via pybind11 ; hors Windows,
+# fonctionnalité vcpkg `scripting`). Absent = lib non compilée, commande CLI et panneau Studio masqués.
 include(OpenStitchPython)
 if(OPENSTITCH_WITH_PYTHON)
     add_subdirectory(libs/scripting)

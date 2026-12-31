@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <QCommandLineParser>
+#include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -53,6 +54,7 @@
 #include "satin_controller.hpp"
 #include "segmentation_space_controller.hpp"
 #include "studio_controller.hpp"
+#include "studio_fonts.hpp"
 #include "theme_controller.hpp"
 #include "thread_controller.hpp"
 #include "tool_controller.hpp"
@@ -64,6 +66,29 @@
 
 using namespace openstitch::desktop_v2;
 using namespace openstitch::desktop_v2::studio;
+
+namespace {
+
+// macOS : un double-clic dans le Finder n'arrive pas en argument mais par cet événement. Le
+// fichier suit le même chemin qu'un fichier déposé dans la fenêtre.
+class FileOpenFilter final : public QObject {
+public:
+    explicit FileOpenFilter(FileController& files) : files_(files) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::FileOpen) {
+            files_.openDropped({static_cast<QFileOpenEvent*>(event)->url()});
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    FileController& files_;
+};
+
+} // namespace
 
 int main(int argc, char** argv) {
     // Qt garde le QML compilé dans un cache commun à toutes les versions de Studio. Quand une autre
@@ -151,13 +176,10 @@ int main(int argc, char** argv) {
     {
         // Default font of every Qt control (Theme.fontFamily / Theme.bodySize): a control that is
         // not a Studio* component must still use the Studio type face, never the Qt default.
-        QFont base(
-#ifdef Q_OS_WIN
-            QStringLiteral("Segoe UI Variable")
-#else
-            QStringLiteral("sans-serif")
-#endif
-        );
+        registerStudioFonts();
+        const auto family = QStringLiteral("Segoe UI Variable");
+        const auto substitute = substituteFamily(family);
+        QFont base(substitute.isEmpty() ? family : substitute);
         base.setPixelSize(12);
         QGuiApplication::setFont(base);
     }
@@ -594,6 +616,8 @@ int main(int argc, char** argv) {
         });
     }
 #endif
+    FileOpenFilter fileOpenFilter(files);
+    app.installEventFilter(&fileOpenFilter);
     QString startupPath;
     if (!parser.positionalArguments().isEmpty()) {
         startupPath = QDir::current().absoluteFilePath(parser.positionalArguments().first());

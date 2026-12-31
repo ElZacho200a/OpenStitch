@@ -3,10 +3,13 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QObject>
 #include <QProcess> // security-ok: lancement volontaire de la CLI de l'utilisateur (menu Aide)
 #include <QStandardPaths>
+
+#include <utility>
 
 #include "openstitch/agent/agent.hpp"
 #include "openstitch/mcp/live.hpp"
@@ -20,7 +23,21 @@ QString ClaudeCodeLauncher::workspaceDir(const QString& dataDir) {
 
 ClaudeCodeLauncher::Env ClaudeCodeLauncher::systemEnv() {
     Env env;
-    env.findExecutable = [](const QString& name) { return QStandardPaths::findExecutable(name); };
+    env.findExecutable = [](const QString& name) {
+        const QString found = QStandardPaths::findExecutable(name);
+#ifdef _WIN32
+        return found;
+#else
+        // Lancée depuis le Finder ou un menu, l'application n'a pas le PATH du terminal.
+        const QDir home = QDir::home();
+        return !found.isEmpty() ? found
+                                : QStandardPaths::findExecutable(
+                                      name, {home.filePath(QStringLiteral(".local/bin")),
+                                             home.filePath(QStringLiteral(".claude/local")),
+                                             QStringLiteral("/opt/homebrew/bin"),
+                                             QStringLiteral("/usr/local/bin")});
+#endif
+    };
     env.startDetached = [](const QString& program, const QStringList& args,
                            const QString& workDir) {
         // security-ok: action explicite de l'utilisateur, programme = terminal ou claude trouves
@@ -49,7 +66,8 @@ QString findMcpExe(const QString& appDir) {
                                                 QStringLiteral("/openstitch-mcp.exe"));
         }
     }
-    candidates << QDir(appDir).filePath(QStringLiteral("openstitch-mcp"));
+    candidates << QDir(appDir).filePath(QStringLiteral("mcp/openstitch-mcp")) // Linux
+               << QDir(appDir).filePath(QStringLiteral("openstitch-mcp"));    // paquet macOS
     for (const QString& c : candidates) {
         if (QFileInfo::exists(c)) {
             return QDir::cleanPath(QFileInfo(c).absoluteFilePath());
@@ -57,6 +75,13 @@ QString findMcpExe(const QString& appDir) {
     }
     return {};
 }
+
+#ifdef __APPLE__
+QString shellQuoted(QString text) {
+    text.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + text + QLatin1Char('\'');
+}
+#endif
 
 } // namespace
 
@@ -111,9 +136,37 @@ ClaudeCodeLauncher::Result ClaudeCodeLauncher::launch(const Env& env) {
                                      QStringLiteral("Claude Code"), QStringLiteral("/D"), dir,
                                      QStringLiteral("cmd"), QStringLiteral("/k"), claude},
                                     dir);
+#elif defined(__APPLE__)
+        // Terminal n'accepte ni dossier ni commande en argument : il ouvre un script .command.
+        const QString script = QDir(dir).filePath(QStringLiteral("claude.command"));
+        QFile file(script);
+        const QByteArray body = "#!/bin/sh\ncd " + shellQuoted(dir).toUtf8() + " && exec " +
+                                shellQuoted(claude).toUtf8() + "\n";
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            file.write(body) != body.size()) {
+            return Result::LaunchFailed;
+        }
+        file.close();
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        started =
+            env.startDetached(QStringLiteral("/usr/bin/open"),
+                              {QStringLiteral("-a"), QStringLiteral("Terminal"), script}, dir);
 #else
-        started = env.startDetached(QStringLiteral("x-terminal-emulator"),
-                                    {QStringLiteral("-e"), claude}, dir);
+        // `x-terminal-emulator` n'existe que sur Debian et dérivés.
+        QString terminal = QStringLiteral("x-terminal-emulator");
+        QString option = QStringLiteral("-e");
+        for (const auto& [name, flag] :
+             {std::pair{"x-terminal-emulator", "-e"}, std::pair{"gnome-terminal", "--"},
+              std::pair{"konsole", "-e"}, std::pair{"xfce4-terminal", "-x"},
+              std::pair{"kitty", "--"}, std::pair{"alacritty", "-e"}, std::pair{"xterm", "-e"}}) {
+            if (const QString found = env.findExecutable(QString::fromLatin1(name));
+                !found.isEmpty()) {
+                terminal = found;
+                option = QString::fromLatin1(flag);
+                break;
+            }
+        }
+        started = env.startDetached(terminal, {option, claude}, dir);
 #endif
     }
     return started ? Result::Started : Result::LaunchFailed;

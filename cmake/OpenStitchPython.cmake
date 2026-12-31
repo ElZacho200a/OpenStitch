@@ -1,7 +1,8 @@
 # SCRIPT-01 : CPython embarqué (pybind11) pour le script de sélection.
 #
-# OPENSTITCH_WITH_PYTHON est vrai quand pybind11 est trouvé (dépendance vcpkg limitée à
-# Windows dans vcpkg.json) ; la CI linux-core compile donc sans Python.
+# OPENSTITCH_WITH_PYTHON est vrai quand pybind11 est trouvé : toujours sous Windows, et avec la
+# fonctionnalité vcpkg `scripting` ailleurs (presets linux-studio et macos-studio) ; la CI
+# linux-core compile donc sans Python.
 # openstitch_deploy_python(<cible>) copie la bibliothèque standard à côté de l'exécutable
 # (`<dossier>/python/Lib`, sans la suite de tests ni les modules graphiques) : c'est là que
 # libs/scripting la cherche par défaut. La DLL python3XX est copiée par le déploiement
@@ -27,6 +28,9 @@ if(OPENSTITCH_WITH_PYTHON AND NOT OPENSTITCH_PYTHON_STDLIB)
         list(APPEND _openstitch_stdlib_candidates
              "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/python3/Lib"
              "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib/python3.12")
+        file(GLOB _openstitch_unix_stdlib
+             "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib/python3.*")
+        list(APPEND _openstitch_stdlib_candidates ${_openstitch_unix_stdlib})
     endif()
     foreach(_candidate IN LISTS _openstitch_stdlib_candidates)
         if(EXISTS "${_candidate}/encodings/__init__.py")
@@ -45,6 +49,10 @@ endif()
 function(openstitch_deploy_python target)
     if(NOT OPENSTITCH_WITH_PYTHON OR NOT OPENSTITCH_PYTHON_STDLIB)
         return()
+    endif()
+    if(NOT WIN32)
+        # Python est lié en statique : ses modules (lib-dynload) cherchent l'API dans l'exécutable.
+        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND}

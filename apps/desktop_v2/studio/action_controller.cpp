@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "action_controller.hpp"
 
+#include "install_paths.hpp"
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
@@ -508,8 +510,7 @@ QVariantMap ActionController::textDraft(const QString& vectorId) const {
     }
     const auto values = defaultValues(*find(QStringLiteral("text.add")));
     // Le binaire installé dispose de sa police, même hors du dépôt.
-    const auto bundled =
-        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("fonts/VeraBd.ttf"));
+    const auto bundled = desktop::installedResource(QStringLiteral("fonts/VeraBd.ttf"));
     draft.insert(QStringLiteral("font_file"),
                  QFileInfo(bundled).isFile() ? bundled : qs(values.at("font_file")));
     draft.insert(QStringLiteral("font_family"), tr("Vera Sans Gras"));

@@ -44,6 +44,7 @@ add_library(openstitch_studio_ui STATIC
     companion_controller.cpp companion_controller.hpp
     preferences_controller.cpp preferences_controller.hpp
     theme_controller.cpp theme_controller.hpp
+    studio_fonts.cpp studio_fonts.hpp
     help_controller.cpp help_controller.hpp
     digitize_gestures.cpp digitize_gestures.hpp
     pull_controller.cpp pull_controller.hpp
@@ -164,6 +165,11 @@ qt_add_resources(openstitch_studio_ui studio_brand PREFIX "/studio/brand"
         "${studio_brand_dir}/icone-clair-64.png"
         "${studio_brand_dir}/signature-horizontale-clair-512.png"
         "${studio_brand_dir}/signature-horizontale-sombre-512.png")
+include(OpenStitchFonts)
+if(OPENSTITCH_UI_FONT_FILES)
+    qt_add_resources(openstitch_studio_ui studio_ui_fonts PREFIX "/studio/fonts"
+        BASE "${CMAKE_BINARY_DIR}/ui-fonts" FILES ${OPENSTITCH_UI_FONT_FILES})
+endif()
 if(WIN32)
     enable_language(RC)
     configure_file(branding.rc.in branding.rc @ONLY)

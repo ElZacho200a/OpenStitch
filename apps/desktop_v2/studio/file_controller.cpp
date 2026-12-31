@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "file_controller.hpp"
 
+#include "install_paths.hpp"
+
 #include "task_pump.hpp"
 
 #include <QCoreApplication>
@@ -1199,8 +1201,8 @@ QString raytraceScript() {
     if (!forced.isEmpty()) {
         return forced;
     }
-    const QString deployed = QCoreApplication::applicationDirPath() +
-                             QStringLiteral("/tools/raytrace/render_mitsuba.py");
+    const QString deployed =
+        desktop::installedResource(QStringLiteral("tools/raytrace/render_mitsuba.py"));
     if (QFileInfo::exists(deployed)) {
         return deployed;
     }

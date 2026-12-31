@@ -27,3 +27,8 @@ target_include_directories(openstitch_companion_backends PUBLIC ${CMAKE_CURRENT_
 target_link_libraries(openstitch_companion_backends
     PUBLIC Qt6::Widgets Qt6::Network openstitch::agent openstitch::mcp
     PRIVATE openstitch::warnings)
+if(APPLE)
+    # Clé API dans le trousseau.
+    target_link_libraries(openstitch_companion_backends
+        PRIVATE "-framework Security" "-framework CoreFoundation")
+endif()

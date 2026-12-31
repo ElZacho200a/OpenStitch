@@ -19,6 +19,11 @@
 #endif
 #include <windows.h>
 #include <wincred.h> // après windows.h : l'ordre alphabétique casse la compilation
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
+#else
+#include <QLibrary>
 #endif
 // clang-format on
 
@@ -161,16 +166,130 @@ private:
         return QString::fromStdString(s).toStdWString();
     }
 };
-#else
-class UnavailableSecretStore final : public agent::ISecretStore {
+#elif defined(__APPLE__)
+// Trousseau de session de macOS.
+class KeychainSecretStore final : public agent::ISecretStore {
 public:
-    [[nodiscard]] bool available() const override { return false; }
-    [[nodiscard]] std::optional<std::string> read(const std::string&) override {
-        return std::nullopt;
+    [[nodiscard]] bool available() const override { return true; }
+
+    [[nodiscard]] std::optional<std::string> read(const std::string& key) override {
+        const Ref query = makeQuery(key);
+        CFDictionarySetValue(query.dict(), kSecReturnData, kCFBooleanTrue);
+        CFTypeRef result = nullptr;
+        if (SecItemCopyMatching(query.dict(), &result) != errSecSuccess || result == nullptr) {
+            return std::nullopt;
+        }
+        const Ref owner{result};
+        const auto data = static_cast<CFDataRef>(result);
+        return std::string(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                           static_cast<std::size_t>(CFDataGetLength(data)));
     }
-    bool write(const std::string&, const std::string&) override { return false; }
-    bool remove(const std::string&) override { return false; }
+
+    bool write(const std::string& key, const std::string& secret) override {
+        remove(key);
+        const Ref item = makeQuery(key);
+        const Ref data{CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(secret.data()),
+                                    static_cast<CFIndex>(secret.size()))};
+        CFDictionarySetValue(item.dict(), kSecValueData, data.value);
+        return SecItemAdd(item.dict(), nullptr) == errSecSuccess;
+    }
+
+    bool remove(const std::string& key) override {
+        return SecItemDelete(makeQuery(key).dict()) == errSecSuccess;
+    }
+
+private:
+    struct Ref {
+        explicit Ref(CFTypeRef v) : value(v) {}
+        ~Ref() {
+            if (value != nullptr) {
+                CFRelease(value);
+            }
+        }
+        Ref(const Ref&) = delete;
+        Ref& operator=(const Ref&) = delete;
+        [[nodiscard]] CFMutableDictionaryRef dict() const {
+            return static_cast<CFMutableDictionaryRef>(const_cast<void*>(value));
+        }
+        CFTypeRef value;
+    };
+
+    static Ref makeQuery(const std::string& key) {
+        const auto dict = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
+                                                    &kCFTypeDictionaryValueCallBacks);
+        const Ref service{CFStringCreateWithCString(nullptr, key.c_str(), kCFStringEncodingUTF8)};
+        CFDictionarySetValue(dict, kSecClass, kSecClassGenericPassword);
+        CFDictionarySetValue(dict, kSecAttrService, service.value);
+        CFDictionarySetValue(dict, kSecAttrAccount, CFSTR("OpenStitch"));
+        return Ref{dict};
+    }
 };
+using SystemSecretStore = KeychainSecretStore;
+#else
+// Trousseau du bureau Linux (GNOME, KDE…) par libsecret, chargée à l'exécution : une session sans
+// trousseau garde l'application utilisable, sans enregistrement de clé.
+class LibsecretStore final : public agent::ISecretStore {
+public:
+    LibsecretStore() : library_(QStringLiteral("secret-1"), 0) {
+        lookup_ = reinterpret_cast<Lookup>(library_.resolve("secret_password_lookup_sync"));
+        store_ = reinterpret_cast<Store>(library_.resolve("secret_password_store_sync"));
+        clear_ = reinterpret_cast<Clear>(library_.resolve("secret_password_clear_sync"));
+        free_ = reinterpret_cast<Free>(library_.resolve("secret_password_free"));
+    }
+
+    [[nodiscard]] bool available() const override {
+        return lookup_ != nullptr && store_ != nullptr && clear_ != nullptr && free_ != nullptr;
+    }
+
+    [[nodiscard]] std::optional<std::string> read(const std::string& key) override {
+        if (!available()) {
+            return std::nullopt;
+        }
+        char* found = lookup_(&kSchema, nullptr, nullptr, "key", key.c_str(), nullptr);
+        if (found == nullptr) {
+            return std::nullopt;
+        }
+        std::string secret(found);
+        free_(found);
+        return secret;
+    }
+
+    bool write(const std::string& key, const std::string& secret) override {
+        return available() && store_(&kSchema, nullptr, "OpenStitch Studio", secret.c_str(),
+                                     nullptr, nullptr, "key", key.c_str(), nullptr) != 0;
+    }
+
+    bool remove(const std::string& key) override {
+        return available() && clear_(&kSchema, nullptr, nullptr, "key", key.c_str(), nullptr) != 0;
+    }
+
+private:
+    // Disposition publique et stable de SecretSchema (libsecret/secret-schema.h).
+    struct Attribute {
+        const char* name;
+        int type; // 0 = chaîne
+    };
+    struct Schema {
+        const char* name;
+        int flags;
+        Attribute attributes[32];
+        int reserved;
+        void* reservedPointers[7];
+    };
+    using Lookup = char* (*)(const Schema*, void*, void**, ...);
+    using Store = int (*)(const Schema*, const char*, const char*, const char*, void*, void**, ...);
+    using Clear = int (*)(const Schema*, void*, void**, ...);
+    using Free = void (*)(char*);
+
+    static constexpr Schema kSchema{"io.github.elzacho200a.openstitch", 0, {{"key", 0}}, 0, {}};
+
+    QLibrary library_;
+    Lookup lookup_{nullptr};
+    Store store_{nullptr};
+    Clear clear_{nullptr};
+    Free free_{nullptr};
+};
+using SystemSecretStore = LibsecretStore;
 #endif
 
 } // namespace
@@ -179,7 +298,7 @@ std::unique_ptr<agent::ISecretStore> makeSystemSecretStore() {
 #ifdef _WIN32
     return std::make_unique<WindowsCredentialStore>();
 #else
-    return std::make_unique<UnavailableSecretStore>();
+    return std::make_unique<SystemSecretStore>();
 #endif
 }
 

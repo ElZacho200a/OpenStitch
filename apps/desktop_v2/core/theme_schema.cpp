@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "theme_schema.hpp"
 
+#include "openstitch/core/parse_number.hpp"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -329,7 +331,7 @@ std::optional<TokenValue> parseTypedValue(TokenType type, double min, double max
     case TokenType::Number: {
         double v = 0;
         const auto* end = text.data() + text.size();
-        const auto [ptr, ec] = std::from_chars(text.data(), end, v);
+        const auto [ptr, ec] = openstitch::parse_double(text.data(), end, v);
         if (ec != std::errc{} || ptr != end) {
             return std::nullopt;
         }

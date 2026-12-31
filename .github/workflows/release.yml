@@ -1,7 +1,7 @@
 name: Release
 
-# Publie une version stable. Rien n'est recompilé : le tag « vX.Y.Z » reprend l'installateur construit
-# et testé par la CI de `main` sur ce même commit (ci.yml, job windows-msvc). Conditions vérifiées :
+# Publie une version stable. Rien n'est recompilé : le tag « vX.Y.Z » reprend l'installateur Windows et
+# les paquets Linux et macOS construits et testés par la CI de `main` sur ce même commit (ci.yml). Conditions vérifiées :
 #   - le tag correspond à kAppVersion (app_info.hpp) ;
 #   - docs/releases/vX.Y.Z.md existe (notes de version) ;
 #   - la CI de push sur `main` est verte pour ce commit.
@@ -43,10 +43,15 @@ jobs:
             --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           test -n "$run" || { echo "::error::Aucune CI verte de main pour $sha"; exit 1; }
           for name in openstitch-setup-windows-x64 openstitch-mcp-windows-x64 \
-                      openstitch-mcp-linux-x86_64 openstitch-cli-linux-x86_64; do
+                      openstitch-mcp-linux-x86_64 openstitch-cli-linux-x86_64 \
+                      openstitch-studio-linux-x86_64 openstitch-studio-macos-arm64 \
+                      openstitch-studio-macos-x86_64; do
             gh run download "$run" --name "$name" --dir dist
           done
           test -f "dist/OpenStitchStudio-Setup-$VERSION.exe"
+          test -f "dist/OpenStitchStudio-$VERSION-linux-x86_64.AppImage"
+          test -f "dist/OpenStitchStudio-$VERSION-macos-arm64.dmg"
+          test -f "dist/OpenStitchStudio-$VERSION-macos-x86_64.dmg"
           (cd dist && sha256sum -c ./*.sha256 && ls -l)
 
       - name: Publier la release GitHub

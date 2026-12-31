@@ -27,6 +27,10 @@
     }
   ],
   "features": {
+    "scripting": {
+      "description": "Embed CPython for selection scripts (already a default dependency on Windows)",
+      "dependencies": ["pybind11"]
+    },
     "tests": {
       "description": "Build unit tests",
       "dependencies": ["catch2"]
